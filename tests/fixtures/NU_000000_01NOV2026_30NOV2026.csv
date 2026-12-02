@@ -1,0 +1,10 @@
+Data,Valor,Identificador,Descrição
+01/11/2026,5200.00,6a1f,Transferência recebida pelo Pix - EMPRESA EXEMPLO LTDA - 12.345.678/0001-90 - BCO DO BRASIL S.A. (0001) Agência: 1234 Conta: 5678-9
+01/11/2026,-2800.00,6a20,Pagamento de fatura
+03/11/2026,-23.50,6a21,Compra no débito - PADARIA PAO QUENTE
+03/11/2026,-150.00,6a22,Transferência enviada pelo Pix - MARIANA COSTA - •••.123.456-•• - NU PAGAMENTOS - IP (0260) Agência: 1 Conta: 1234-5
+03/11/2026,-500.00,6a23,Aplicação RDB
+10/11/2026,-189.77,6a24,Pagamento de boleto efetuado - ENEL DISTRIBUICAO SAO PAULO
+10/11/2026,-321.10,6a25,Compra no débito - SUPERMERCADO EXTRA
+10/11/2026,49.90,6a26,Reembolso recebido pelo Pix - LOJA EXEMPLO
+15/11/2026,-39.90,6a27,Compra no débito - NETFLIX.COM
