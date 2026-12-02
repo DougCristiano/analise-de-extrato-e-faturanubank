@@ -152,8 +152,9 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
   const catCtx = { rules, overrides: data.overrides };
 
   const txs: TxView[] = st.txs.map((t) => {
-    const info = detectSubscription(t, st, all, data.subs);
-    const v: TxView = { ...t, category: categorize(t, catCtx), sub: info.sub };
+    const category = categorize(t, catCtx);
+    const info = detectSubscription(t, st, all, data.subs, category);
+    const v: TxView = { ...t, category, sub: info.sub };
     if (info.reason) v.subReason = info.reason;
     if (info.name) v.subName = info.name;
     if (info.streaming) v.streaming = true;

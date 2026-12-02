@@ -68,7 +68,7 @@ export function buildTx(id: string, r: RawTx, kind: DocKind): Tx {
   const tx: Tx = {
     id,
     date: r.date,
-    desc: cleanDescription(rawClean),
+    desc: counterpart ? cleanDescription(rawClean.slice(rawClean.length - counterpart[2].length)) : cleanDescription(rawClean),
     raw: r.raw,
     key: counterpart ? merchantKey(counterpart[2]) : merchantKey(rawClean),
     amount: r.amount,

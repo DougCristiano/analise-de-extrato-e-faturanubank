@@ -1,0 +1,81 @@
+import type { Bar } from '../core/analysis.ts';
+import { brl, pct } from '../core/format.ts';
+import { esc } from './dom.ts';
+
+export interface HBarOptions {
+  total?: number;
+  action?: string; // data-action para clique (filtra transações)
+  active?: string;
+  labelFn?: (b: Bar) => string;
+  max?: number;
+  showCount?: boolean;
+}
+
+/** Barras horizontais (uma série, azul), com rótulo, valor e % em texto. */
+export function hbars(bars: Bar[], opt: HBarOptions = {}): string {
+  const list = bars.slice(0, opt.max ?? 12).filter((b) => b.value > 0);
+  if (!list.length) return '<div class="empty-chart">Sem dados para mostrar.</div>';
+  const peak = Math.max(...list.map((b) => b.value));
+  const total = opt.total ?? list.reduce((a, b) => a + b.value, 0);
+  const rows = list.map((b) => {
+    const label = opt.labelFn ? opt.labelFn(b) : b.label;
+    const w = Math.max(0.5, (b.value / peak) * 100);
+    const tip = `${label}\n${brl(b.value)} · ${pct(b.value, total, 1)} do total\n${b.count} lançamento${b.count === 1 ? '' : 's'}${b.hint ? '\n' + b.hint : ''}`;
+    const tag = opt.action ? 'button' : 'div';
+    const attrs = opt.action ? ` type="button" data-action="${opt.action}" data-value="${esc(b.label)}" aria-pressed="${opt.active === b.label}"` : '';
+    return `<${tag} class="hbar${opt.active === b.label ? ' active' : ''}"${attrs} data-tip="${esc(tip)}">
+      <span class="lbl">${esc(label)}</span>
+      <span class="track"><span class="fill" style="width:${w.toFixed(2)}%"></span></span>
+      <span class="val num">${brl(b.value)}<small>${pct(b.value, total)}</small></span>
+    </${tag}>`;
+  });
+  return `<div class="hbars">${rows.join('')}</div>`;
+}
+
+function niceStep(max: number): number {
+  const raw = max / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw || 1));
+  const n = raw / mag;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+}
+
+function compact(cents: number): string {
+  const v = cents / 100;
+  if (Math.abs(v) >= 10000) return `${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`;
+  return v.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+}
+
+export interface ColOptions {
+  height?: number;
+  labelFn?: (b: Bar) => string;
+  tipFn?: (b: Bar) => string;
+  /** rótulos do eixo X a cada N colunas */
+  every?: number;
+}
+
+/** Colunas verticais em HTML/CSS (uma série, azul), com eixo Y em valores redondos. */
+export function columns(bars: Bar[], opt: ColOptions = {}): string {
+  if (!bars.length) return '<div class="empty-chart">Sem dados para mostrar.</div>';
+  const H = opt.height ?? 180;
+  const peak = Math.max(1, ...bars.map((b) => b.value));
+  const step = niceStep(peak);
+  const yMax = Math.ceil(peak / step) * step;
+  const ticks: string[] = [];
+  for (let t = 0; t <= yMax + 0.5; t += step) {
+    const bottom = (t / yMax) * 100;
+    ticks.push(`<div class="tick${t === 0 ? ' base' : ''}" style="bottom:${bottom.toFixed(2)}%"><span>${compact(t)}</span></div>`);
+  }
+  const every = opt.every ?? Math.max(1, Math.ceil(bars.length / 12));
+  const maxIdx = bars.findIndex((b) => b.value === peak);
+  const cols = bars.map((b, i) => {
+    const label = opt.labelFn ? opt.labelFn(b) : b.label;
+    const tip = opt.tipFn ? opt.tipFn(b) : `${label}\n${brl(b.value)}`;
+    const h = Math.max(0, (b.value / yMax) * 100);
+    const showLabel = i % every === 0 || i === bars.length - 1;
+    return `<div class="col" data-tip="${esc(tip)}">
+      <div class="col-plot">${i === maxIdx ? `<span class="vlabel num" style="bottom:${h.toFixed(2)}%">${compact(b.value)}</span>` : ''}${b.value > 0 ? `<span class="colbar" style="height:${h.toFixed(2)}%"></span>` : ''}</div>
+      <div class="xlabel">${showLabel ? esc(label) : ''}</div>
+    </div>`;
+  });
+  return `<div class="colchart" style="--plot-h:${H}px" role="img" aria-label="Gráfico de colunas"><div class="ticks">${ticks.join('')}</div><div class="cols">${cols.join('')}</div></div>`;
+}

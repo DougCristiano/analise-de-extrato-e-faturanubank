@@ -59,11 +59,20 @@ export interface SubInfo {
   manual?: boolean;
 }
 
+/** Categorias de gasto variável que não viram assinatura só por recorrência. */
+const NOT_RECURRING_CATS = new Set(['Mercado', 'Combustível', 'Restaurantes e delivery', 'Transporte', 'Pessoas (Pix/maquininha)', 'Saúde e farmácia', 'Compras online', 'Vestuário', 'Encargos e IOF']);
+
 /**
  * Decide se uma transação é assinatura: escolha manual > nome conhecido > recorrência
  * (mesmo estabelecimento em 2+ documentos, valor ±15%, sem parcela).
  */
-export function detectSubscription(tx: Tx, st: Statement, all: Statement[], manual: Record<string, boolean>): SubInfo {
+export function detectSubscription(
+  tx: Tx,
+  st: Statement,
+  all: Statement[],
+  manual: Record<string, boolean>,
+  category?: string,
+): SubInfo {
   if (tx.type !== 'compra' && tx.type !== 'encargo') return { sub: false };
   const known = knownSubscription(tx.desc);
   const m = manual[tx.key];
@@ -71,6 +80,7 @@ export function detectSubscription(tx: Tx, st: Statement, all: Statement[], manu
   if (m === true) return { sub: true, reason: 'Marcada por você', manual: true, name: known?.name, streaming: known?.streaming };
   if (tx.inst) return { sub: false };
   if (known) return { sub: true, reason: `Serviço conhecido (${known.name})`, name: known.name, streaming: known.streaming };
+  if (category && NOT_RECURRING_CATS.has(category)) return { sub: false };
   const others = new Set<string>();
   for (const o of all) {
     if (o.id === st.id || o.kind !== st.kind) continue;

@@ -1,0 +1,957 @@
+import './styles.css';
+import type { AppData, DocKind, Statement } from './core/types.ts';
+import { analyze, history, type Analysis, type Bar, type TxView } from './core/analysis.ts';
+import { DEFAULT_RULES, INVEST_CAT, PAYMENT_CAT, PEOPLE, REFUND_CAT, UNCLASSIFIED, parseRules } from './core/categories.ts';
+import { brl, dateBR, dateShort, decimalBR, monthLabel, pct, plural } from './core/format.ts';
+import { addMonths } from './core/text.ts';
+import { columns, hbars } from './ui/charts.ts';
+import { esc, installTooltip, toast } from './ui/dom.ts';
+import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
+import { saveTextFile } from './ui/save.ts';
+
+type Tab = 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+
+const TAB_LABELS: Record<Tab, string> = {
+  resumo: 'Resumo',
+  parcelas: 'Parcelas',
+  assinaturas: 'Assinaturas',
+  transacoes: 'Transações',
+  historico: 'Histórico',
+  regras: 'Regras',
+};
+
+const TYPE_LABELS: Record<string, string> = {
+  compra: 'Compra',
+  estorno: 'Estorno',
+  pagamento: 'Pagamento',
+  encargo: 'Encargo',
+  receita: 'Entrada',
+  fatura: 'Fatura do cartão',
+  investimento: 'Investimento',
+};
+
+// ---------------------------------------------------------------------------
+// Estado
+// ---------------------------------------------------------------------------
+
+let data: AppData = loadData();
+const prefs = loadPrefs();
+let selectedId: string | undefined = prefs.selectedId;
+let tab: Tab = (prefs.tab as Tab) in TAB_LABELS ? (prefs.tab as Tab) : 'resumo';
+let histKind: DocKind = 'fatura';
+let rulesDraft: string | null = null;
+const filters = { q: '', cat: '', holder: '', type: '', inst: false, sub: false, unc: false };
+let current: Analysis | null = null;
+
+const app = document.getElementById('app')!;
+const theme = getTheme();
+if (theme) document.documentElement.dataset.theme = theme;
+
+function persist(): void {
+  if (!saveData(data)) toast('Não consegui salvar no armazenamento local (espaço cheio?). Exporte um backup.', 'error');
+  savePrefs({ selectedId, tab });
+}
+
+function sortedStatements(): Statement[] {
+  return data.statements
+    .slice()
+    .sort((a, b) => (a.period === b.period ? (a.kind < b.kind ? -1 : 1) : a.period < b.period ? 1 : -1));
+}
+
+function selected(): Statement | undefined {
+  return data.statements.find((s) => s.id === selectedId) ?? sortedStatements()[0];
+}
+
+function docTitle(s: Statement): string {
+  if (s.kind === 'fatura') return `Fatura ${monthLabel(s.period)}`;
+  return `Extrato ${s.startDate ? dateShort(s.startDate) : ''} – ${s.endDate ? dateBR(s.endDate) : ''}`;
+}
+
+function bankLabel(s: Statement): string {
+  return s.bank === 'nubank' ? 'Nubank' : 'Outro banco';
+}
+
+// ---------------------------------------------------------------------------
+// Importação
+// ---------------------------------------------------------------------------
+
+async function importFiles(files: File[]): Promise<void> {
+  if (!files.length) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'loading';
+  overlay.textContent = `Lendo ${plural(files.length, 'arquivo')}…`;
+  document.body.appendChild(overlay);
+  try {
+    const [{ importBytes }, { pdfjs }] = await Promise.all([import('./io/importFile.ts'), import('./io/pdf.ts')]);
+    let lastId: string | undefined;
+    for (const f of files) {
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const st = await importBytes(bytes, f.name, pdfjs);
+        const replaced = data.statements.some((s) => s.id === st.id);
+        data.statements = data.statements.filter((s) => s.id !== st.id).concat(st);
+        lastId = st.id;
+        const a = analyze(st, { data });
+        const checks = a.checks.length ? (a.checksOk ? ' — conferências ✓' : ' — atenção: conferência não bateu') : '';
+        toast(`${docTitle(st)} ${replaced ? (st.kind === 'fatura' ? 'atualizada' : 'atualizado') : st.kind === 'fatura' ? 'importada' : 'importado'}: ${plural(st.txs.length, 'lançamento')}${checks}.`, a.checksOk ? 'ok' : 'error');
+      } catch (e) {
+        toast(`${f.name}: ${(e as Error).message}`, 'error');
+      }
+    }
+    if (lastId) {
+      selectedId = lastId;
+      if (tab === 'regras' || tab === 'historico') tab = 'resumo';
+      resetFilters();
+      persist();
+      render();
+    }
+  } finally {
+    overlay.remove();
+  }
+}
+
+function pickFiles(accept: string, multiple: boolean, cb: (files: File[]) => void): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = accept;
+  input.multiple = multiple;
+  input.style.display = 'none';
+  input.addEventListener('change', () => {
+    cb([...(input.files ?? [])]);
+    input.remove();
+  });
+  document.body.appendChild(input);
+  input.click();
+}
+
+const ACCEPT = '.pdf,.csv,.txt,.xls,.xlsx,.ods,application/pdf,text/csv';
+
+function resetFilters(): void {
+  Object.assign(filters, { q: '', cat: '', holder: '', type: '', inst: false, sub: false, unc: false });
+}
+
+// ---------------------------------------------------------------------------
+// Renderização
+// ---------------------------------------------------------------------------
+
+const ICON_LOGO = `<svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="6" width="28" height="20" rx="4" fill="var(--accent)"/><rect x="7" y="17" width="3" height="5" fill="#fff"/><rect x="12" y="13" width="3" height="9" fill="#fff"/><rect x="17" y="15" width="3" height="7" fill="#fff"/><rect x="22" y="10" width="3" height="12" fill="#fff" opacity=".85"/></svg>`;
+const ICON_LOCK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+const ICON_UPLOAD = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>`;
+const ICON_THEME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
+
+function render(): void {
+  const st = selected();
+  if (st && st.id !== selectedId) selectedId = st.id;
+  current = st ? analyze(st, { data }) : null;
+  if (current && tab === 'parcelas' && st!.kind === 'extrato') tab = 'resumo';
+
+  const docOptions = sortedStatements()
+    .map((s) => `<option value="${esc(s.id)}"${s.id === st?.id ? ' selected' : ''}>${esc(docTitle(s))} · ${esc(bankLabel(s))}</option>`)
+    .join('');
+
+  const tabs = (Object.keys(TAB_LABELS) as Tab[])
+    .filter((t) => !(t === 'parcelas' && st?.kind === 'extrato'))
+    .map((t) => {
+      let count = '';
+      if (current && t === 'parcelas' && current.installments.length) count = `<span class="count">${current.installments.length}</span>`;
+      if (current && t === 'assinaturas' && current.subscriptions.length) count = `<span class="count">${current.subscriptions.length}</span>`;
+      if (current && t === 'transacoes') count = `<span class="count">${current.txs.length}</span>`;
+      return `<button class="tab" role="tab" aria-selected="${t === tab}" data-action="tab" data-value="${t}">${TAB_LABELS[t]}${count}</button>`;
+    })
+    .join('');
+
+  const top = `<header class="topbar">
+    <div class="brand">${ICON_LOGO}<span>Raio-X da Fatura</span></div>
+    ${st ? `<select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>` : ''}
+    <span class="spacer"></span>
+    <button class="btn primary" data-action="import">${ICON_UPLOAD} Importar arquivos</button>
+    <button class="btn icon" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
+  </header>`;
+
+  let body: string;
+  if (!st && tab !== 'regras') {
+    body = emptyState();
+  } else {
+    body = `<nav class="tabs" role="tablist">${tabs}</nav><main>${renderTab(st)}</main>`;
+  }
+  if (!st && tab === 'regras') body = `<nav class="tabs" role="tablist">${tabs}</nav><main>${renderRules()}</main>`;
+
+  app.innerHTML = top + body + `<div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
+  persist();
+}
+
+function emptyState(): string {
+  return `<main><div class="empty">
+    <div class="dropzone" data-action="import" role="button" tabindex="0">
+      ${ICON_LOGO.replace('width="28" height="28"', 'width="56" height="56"')}
+      <h1>Arraste sua fatura ou extrato aqui</h1>
+      <p>ou clique para escolher os arquivos. Pode soltar vários de uma vez — em qualquer lugar da janela.</p>
+      <div class="formats"><span class="badge muted">PDF</span><span class="badge muted">CSV</span><span class="badge muted">XLS</span><span class="badge muted">XLSX</span></div>
+      <p class="muted" style="margin-top:14px">Lê faturas do cartão e extratos da conta do Nubank (PDF ou CSV) e planilhas/CSV de outros bancos.</p>
+    </div>
+    <div class="privacy">${ICON_LOCK} Tudo é processado neste computador. Nenhum dado sai daqui.</div>
+  </div></main>`;
+}
+
+function renderTab(st: Statement | undefined): string {
+  if (tab === 'regras') return renderRules();
+  if (!st || !current) return emptyState();
+  switch (tab) {
+    case 'resumo':
+      return renderSummary(current);
+    case 'parcelas':
+      return renderInstallments(current);
+    case 'assinaturas':
+      return renderSubscriptions(current);
+    case 'transacoes':
+      return renderTransactions(current);
+    case 'historico':
+      return renderHistory();
+    default:
+      return '';
+  }
+}
+
+function pageHead(a: Analysis, extra = ''): string {
+  const s = a.st;
+  const meta = [
+    bankLabel(s),
+    s.source === 'pdf' ? 'PDF' : s.source === 'csv' ? 'CSV' : 'Planilha',
+    s.dueDate ? `vence ${dateBR(s.dueDate)}` : '',
+    s.kind === 'extrato' && s.startDate && s.endDate ? `${dateBR(s.startDate)} a ${dateBR(s.endDate)}` : '',
+    plural(s.txs.length, 'lançamento'),
+  ].filter(Boolean);
+  return `<div class="page-head"><div><h1>${esc(docTitle(s))}</h1><div class="meta">${esc(meta.join(' · '))} · <span title="${esc(s.fileName)}">${esc(s.fileName)}</span></div></div>${extra}</div>`;
+}
+
+function kpi(label: string, value: string, sub = ''): string {
+  return `<div class="card kpi"><div class="kpi-label">${label}</div><div class="kpi-value num">${value}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div>`;
+}
+
+// ----- Resumo -----
+
+function renderSummary(a: Analysis): string {
+  const s = a.st;
+  const kpis =
+    s.kind === 'fatura'
+      ? [
+          kpi('Gasto do período', brl(a.spend), 'compras + encargos − estornos'),
+          kpi('Parcelas nesta fatura', brl(a.instTotal), `${pct(a.instTotal, a.spend)} do gasto · ${plural(a.installments.length, 'parcela')}`),
+          kpi('Assinaturas / mês', brl(a.subsMonthly), `${brl(a.subsMonthly * 12)} por ano`),
+          kpi('Parcelas futuras', brl(a.futureInst), a.futureSchedule.length ? `até ${a.futureSchedule[a.futureSchedule.length - 1].label}` : 'nada comprometido'),
+        ]
+      : [
+          kpi('Entradas', brl(a.income), 'salário, Pix recebidos…'),
+          kpi('Gastos', brl(a.spend), 'saídas − reembolsos'),
+          kpi('Faturas de cartão pagas', brl(a.cardBills), 'fora do gasto (já está na fatura)'),
+          kpi('Assinaturas / mês', brl(a.subsMonthly), `${brl(a.subsMonthly * 12)} por ano`),
+        ];
+
+  const alerts = a.alerts.length
+    ? `<ul class="list">${a.alerts.map((t) => `<li class="callout ${/não bateu/.test(t) ? 'bad' : 'warn'}"><span class="ico" aria-hidden="true">⚠</span><span>${esc(t)}</span></li>`).join('')}</ul>`
+    : '';
+  const highlights = a.highlights.length ? `<ul class="list highlights">${a.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : '';
+
+  const charts: string[] = [];
+  if (a.byHolder.length > 1) charts.push(card('Por pessoa', hbars(a.byHolder, { total: a.spend, action: 'filter-holder', active: filters.holder }), 'clique para filtrar'));
+  if (a.byCard.length > 1) charts.push(card('Por cartão', hbars(a.byCard, { total: a.spend })));
+  charts.push(card('Top estabelecimentos', hbars(a.topMerchants, { total: a.spend, max: 10 }), 'sem estornos'));
+  charts.push(card(s.kind === 'fatura' ? 'Compras por dia' : 'Gastos por dia', dailyChart(a), s.kind === 'fatura' ? 'sem parcelas de compras antigas' : ''));
+
+  return `${pageHead(a)}
+  <div class="stack">
+    <div class="grid kpis">${kpis.join('')}</div>
+    <div class="grid main-side">
+      ${card('Gastos por categoria', hbars(a.byCategory, { total: a.spend, action: 'filter-cat', max: 30 }), 'clique para ver as transações')}
+      <div class="stack">
+        ${s.kind === 'fatura' ? closingCard(a) : extratoClosingCard(a)}
+        ${alerts || highlights ? `<div class="card"><header><h2>Destaques</h2></header><div class="stack" style="gap:12px">${alerts}${highlights}</div></div>` : ''}
+      </div>
+    </div>
+    <div class="grid two">${charts.join('')}</div>
+    ${checksCard(a)}
+  </div>`;
+}
+
+function card(title: string, content: string, sub = ''): string {
+  return `<section class="card"><header><h2>${esc(title)}</h2>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</header>${content}</section>`;
+}
+
+function dailyChart(a: Analysis): string {
+  if (!a.byDay.length) return '<div class="empty-chart">Sem compras no período.</div>';
+  const first = a.byDay[0].label;
+  const last = a.byDay[a.byDay.length - 1].label;
+  const map = new Map(a.byDay.map((b) => [b.label, b]));
+  const days: Bar[] = [];
+  const d = new Date(first + 'T12:00:00Z');
+  const end = new Date(last + 'T12:00:00Z');
+  while (d <= end && days.length < 400) {
+    const iso = d.toISOString().slice(0, 10);
+    days.push(map.get(iso) ?? { label: iso, value: 0, count: 0 });
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return columns(days, {
+    labelFn: (b) => b.label.slice(8, 10) + (b.label.slice(8, 10) === '01' || b === days[0] ? '/' + b.label.slice(5, 7) : ''),
+    tipFn: (b) => `${dateBR(b.label)}\n${brl(b.value)} · ${plural(b.count, 'compra')}`,
+    every: Math.max(1, Math.ceil(days.length / 10)),
+  });
+}
+
+function closingCard(a: Analysis): string {
+  const p = a.payments;
+  const rows: string[] = [];
+  rows.push(`<tr><td class="op"></td><td>Gasto do período</td><td class="num">${brl(a.spend)}</td></tr>`);
+  if (p.previousBalance !== undefined) {
+    rows.push(`<tr><td class="op">−</td><td>Adiantamentos desta fatura</td><td class="num">${brl(p.advances)}</td></tr>`);
+    if (p.previousUnpaid) {
+      rows.push(
+        `<tr><td class="op">${p.previousUnpaid > 0 ? '+' : '−'}</td><td>${p.previousUnpaid > 0 ? 'Saldo da fatura anterior não pago' : 'Crédito da fatura anterior'}</td><td class="num">${brl(Math.abs(p.previousUnpaid))}</td></tr>`,
+      );
+    }
+  }
+  const total = a.due !== undefined ? brl(a.due) : '—';
+  rows.push(`<tr class="total"><td class="op">=</td><td>Total a pagar</td><td class="num">${total}</td></tr>`);
+
+  let badge = '';
+  if (a.dueMatches === true) badge = '<span class="badge good">✓ bate com a fatura</span>';
+  else if (a.dueMatches === false) badge = `<span class="badge bad">✗ impresso: ${brl(a.printedDue!)}</span>`;
+  else if (a.due !== undefined) badge = `<span class="badge info">${a.previousEstimated ? 'estimado' : 'calculado'}</span>`;
+
+  const notes: string[] = [];
+  const prevPays = p.allocations.filter((x) => x.toPrevious > 0);
+  if (prevPays.length) {
+    const amount = prevPays.reduce((s, x) => s + x.toPrevious, 0);
+    const dates = prevPays.map((x) => dateBR(x.date)).join(' e ');
+    notes.push(
+      `O pagamento de ${brl(amount)} da fatura anterior (${dates}) ficou de fora da análise — ele quitou ${p.previousBalance !== undefined ? `o saldo de ${brl(p.previousBalance)}` : 'a fatura passada'}, não é gasto deste mês.`,
+    );
+  }
+  if (a.previousSource === 'historico' && a.previousFrom) {
+    notes.push(`Saldo anterior obtido da fatura de ${monthLabel(a.previousFrom)} já importada${a.previousEstimated ? ' (estimado)' : ''}.`);
+  }
+  let warn = '';
+  if (p.previousBalance === undefined) {
+    warn = `<div class="callout warn" style="margin-top:10px"><span class="ico">⚠</span><span>Não sei o saldo da fatura anterior, então não dá para separar o que foi pagamento dela e o que foi adiantamento${
+      p.allocations.length ? ` (${plural(p.allocations.length, 'pagamento')} de ${brl(p.allocations.reduce((s, x) => s + x.amount, 0))})` : ''
+    }. <button class="btn small" data-action="import">Importar a fatura de ${monthLabel(addMonths(a.st.period, -1))}</button></span></div>`;
+  }
+  return `<section class="card"><header><h2>Como fecha a conta</h2>${badge}</header>
+    <table class="ledger"><tbody>${rows.join('')}</tbody></table>
+    ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}${warn}</section>`;
+}
+
+function extratoClosingCard(a: Analysis): string {
+  const sm = a.st.summary;
+  const outflow = a.spend + a.cardBills + a.invest;
+  const rows: string[] = [];
+  if (sm.openingBalance !== undefined) rows.push(`<tr><td class="op"></td><td>Saldo inicial</td><td class="num">${brl(sm.openingBalance)}</td></tr>`);
+  rows.push(`<tr><td class="op">+</td><td>Entradas</td><td class="num">${brl(a.income)}</td></tr>`);
+  rows.push(`<tr><td class="op">−</td><td>Gastos</td><td class="num">${brl(a.spend)}</td></tr>`);
+  if (a.cardBills) rows.push(`<tr><td class="op">−</td><td>Faturas de cartão</td><td class="num">${brl(a.cardBills)}</td></tr>`);
+  if (a.invest) rows.push(`<tr><td class="op">${a.invest > 0 ? '−' : '+'}</td><td>Aplicações / resgates</td><td class="num">${brl(Math.abs(a.invest))}</td></tr>`);
+  const result = (sm.openingBalance ?? 0) + a.income - outflow;
+  rows.push(`<tr class="total"><td class="op">=</td><td>${sm.openingBalance !== undefined ? 'Saldo final' : 'Resultado do período'}</td><td class="num">${brl(result)}</td></tr>`);
+  let badge = '';
+  if (sm.closingBalance !== undefined) {
+    badge = sm.closingBalance === result ? '<span class="badge good">✓ bate com o extrato</span>' : `<span class="badge bad">✗ extrato: ${brl(sm.closingBalance)}</span>`;
+  }
+  return `<section class="card"><header><h2>Como fecha a conta</h2>${badge}</header>
+    <table class="ledger"><tbody>${rows.join('')}</tbody></table>
+    <p class="note">Pagamentos de fatura e aplicações não entram no gasto: o detalhe das compras do cartão está na fatura.</p></section>`;
+}
+
+function checksCard(a: Analysis): string {
+  if (!a.checks.length) return '';
+  const ok = a.checksOk;
+  return `<section class="card"><details class="checks"${ok ? '' : ' open'}>
+    <summary>${ok ? '✓' : '✗'} Conferências com os totais impressos — ${a.checks.filter((c) => c.ok).length} de ${a.checks.length} batem</summary>
+    <ul class="list">${a.checks
+      .map(
+        (c) =>
+          `<li><span>${c.ok ? '<span class="badge good">✓</span>' : '<span class="badge bad">✗</span>'} ${esc(c.label)}</span><span class="num muted">impresso ${brl(c.expected)} · calculado ${brl(c.actual)}</span></li>`,
+      )
+      .join('')}</ul></details></section>`;
+}
+
+// ----- Parcelas -----
+
+function renderInstallments(a: Analysis): string {
+  if (!a.installments.length) return `${pageHead(a)}<div class="card">Nenhuma compra parcelada nesta fatura.</div>`;
+  const rows = a.installments
+    .map((i) => {
+      const progress = (i.n / i.total) * 100;
+      return `<tr class="${i.endsNow ? 'ends-now' : ''}">
+        <td><div class="desc">${esc(i.tx.desc)}</div><div class="tags">${i.tx.holder ? `<span class="badge muted">${esc(i.tx.holder)}</span>` : ''}<span class="badge muted">${esc(i.tx.category)}</span></div></td>
+        <td class="num">${i.n}/${i.total}</td>
+        <td><span class="progress" data-tip="${i.n} de ${i.total} parcelas pagas"><span style="width:${progress}%"></span></span></td>
+        <td class="num">${brl(i.value)}</td>
+        <td class="num">${brl(i.totalApprox)}</td>
+        <td class="num">${i.remaining ? brl(i.remaining) : '—'}</td>
+        <td>${i.endsNow ? '<span class="badge good">✓ termina nesta fatura</span>' : `${monthLabel(i.endPeriod)} <span class="muted">(${plural(i.remainingCount, 'fatura')})</span>`}</td>
+      </tr>`;
+    })
+    .join('');
+  const ending = a.installments.filter((i) => i.endsNow);
+  return `${pageHead(a)}<div class="stack">
+    <div class="grid kpis">
+      ${kpi('Parcelas nesta fatura', brl(a.instTotal), `${pct(a.instTotal, a.spend)} do gasto`)}
+      ${kpi('Ainda falta pagar', brl(a.futureInst), 'parcelas já comprometidas')}
+      ${kpi('Terminam agora', plural(ending.length, 'compra'), ending.length ? `liberam ${brl(ending.reduce((s, i) => s + i.value, 0))}/mês` : '')}
+      ${kpi('Próxima fatura', brl(a.futureSchedule[0]?.value ?? 0), 'só em parcelas')}
+    </div>
+    ${card('Parcelas já comprometidas nas próximas faturas', columns(a.futureSchedule, { tipFn: (b) => `${b.label}\n${brl(b.value)} · ${plural(b.count, 'parcela')}` }), 'considera apenas compras parceladas desta fatura')}
+    <section class="card"><div class="table-wrap"><table class="data">
+      <thead><tr><th>Compra</th><th class="num">Parcela</th><th>Progresso</th><th class="num">Valor da parcela</th><th class="num">Total aprox.</th><th class="num">Falta</th><th>Termina em</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td>Total</td><td></td><td></td><td class="num">${brl(a.instTotal)}</td><td class="num">${brl(a.installments.reduce((s, i) => s + i.totalApprox, 0))}</td><td class="num">${brl(a.futureInst)}</td><td></td></tr></tfoot>
+    </table></div></section>
+  </div>`;
+}
+
+// ----- Assinaturas -----
+
+function renderSubscriptions(a: Analysis): string {
+  const list = a.subscriptions;
+  const rows = list
+    .map(
+      (s) => `<tr>
+      <td><div class="desc">${esc(s.desc)}</div><div class="tags">${s.holders.map((h) => `<span class="badge muted">${esc(h)}</span>`).join('')}${s.count > 1 ? `<span class="badge warn">cobrada ${s.count}×</span>` : ''}</div></td>
+      <td class="muted">${esc(s.reason)}</td>
+      <td class="num">${brl(s.value)}</td>
+      <td class="num">${brl(s.annual)}</td>
+      <td class="right">${s.manual ? `<button class="btn small" data-action="unmark-sub" data-key="${esc(s.key)}">Desfazer marcação</button>` : `<button class="btn small" data-action="not-sub" data-key="${esc(s.key)}">Não é assinatura</button>`}</td>
+    </tr>`,
+    )
+    .join('');
+  const subAlerts = a.alerts.filter((t) => /Assinatura|streaming/.test(t));
+  return `${pageHead(a)}<div class="stack">
+    <div class="grid kpis">
+      ${kpi('Assinaturas / mês', brl(a.subsMonthly), plural(list.length, 'serviço'))}
+      ${kpi('Projeção anual', brl(a.subsMonthly * 12), 'se nada mudar')}
+      ${kpi('Peso no gasto', pct(a.subsMonthly, a.spend), 'do gasto do período')}
+      ${kpi('Maior assinatura', list[0] ? brl(list[0].value) : '—', list[0] ? esc(list[0].desc) : '')}
+    </div>
+    ${subAlerts.map((t) => `<div class="callout warn"><span class="ico">⚠</span><span>${esc(t)}</span></div>`).join('')}
+    <section class="card">
+      ${list.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Serviço</th><th>Por que foi detectada</th><th class="num">Neste mês</th><th class="num">Por ano</th><th></th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td>Total</td><td></td><td class="num">${brl(a.subsMonthly)}</td><td class="num">${brl(a.subsMonthly * 12)}</td><td></td></tr></tfoot></table></div>` : '<p>Nenhuma assinatura detectada.</p>'}
+      <p class="note">Detectamos por nome conhecido (streaming, apps, academia, seguros, operadoras…) ou por recorrência: o mesmo estabelecimento em 2+ ${a.st.kind === 'fatura' ? 'faturas' : 'extratos'} com valor parecido (±15%) e sem parcela. Para marcar outra, use a caixa “Assinatura” na aba Transações.</p>
+    </section>
+  </div>`;
+}
+
+// ----- Transações -----
+
+function categoryOptions(): string[] {
+  const set = new Set<string>();
+  for (const r of parseRules(data.rulesText).rules) set.add(r.category);
+  for (const v of Object.values(data.overrides)) set.add(v);
+  if (current) for (const t of current.txs) set.add(t.category);
+  [UNCLASSIFIED, PEOPLE, REFUND_CAT].forEach((c) => set.add(c));
+  [PAYMENT_CAT, INVEST_CAT].forEach((c) => set.delete(c));
+  return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+function filteredTxs(a: Analysis): TxView[] {
+  const q = filters.q
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim();
+  return a.txs.filter((t) => {
+    if (filters.type === 'todos') {
+      // tudo
+    } else if (filters.type) {
+      if (t.type !== filters.type) return false;
+    } else if (!['compra', 'estorno', 'encargo'].includes(t.type)) return false;
+    if (filters.cat && t.category !== filters.cat) return false;
+    if (filters.holder && (t.holder ?? (a.st.kind === 'extrato' ? 'Conta' : 'Titular')) !== filters.holder) return false;
+    if (filters.inst && !t.inst) return false;
+    if (filters.sub && !t.sub) return false;
+    if (filters.unc && t.category !== UNCLASSIFIED) return false;
+    if (q) {
+      const hay = `${t.desc} ${t.raw} ${t.category} ${t.holder ?? ''} ${t.card ?? ''}`
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+const PAY_ROLE_LABEL: Record<string, string> = {
+  anterior: 'fatura anterior',
+  adiantamento: 'adiantamento',
+  misto: 'misto',
+  indefinido: 'saldo anterior desconhecido',
+};
+
+/** No extrato: "Compra no débito", "Transferência enviada pelo Pix"… (o que vem antes da contraparte). */
+function viaLabel(t: TxView): string {
+  const raw = t.raw.replace(/\s+/g, ' ').trim();
+  if (raw === t.desc || !raw.endsWith(t.desc)) return '';
+  return raw.slice(0, raw.length - t.desc.length).replace(/\s*[-–]\s*$/, '').trim();
+}
+
+function txRow(t: TxView, cats: string[]): string {
+  const tags: string[] = [];
+  if (t.inst) tags.push(`<span class="badge info">parcela ${t.inst.n}/${t.inst.total}</span>`);
+  const via = viaLabel(t);
+  if (via) tags.push(`<span class="badge muted">${esc(via)}</span>`);
+  if (t.type !== 'compra') tags.push(`<span class="badge muted">${TYPE_LABELS[t.type]}</span>`);
+  if (t.payRole) {
+    const extra = t.payRole === 'misto' ? `: ${brl(t.payPrev ?? 0)} anterior + ${brl(t.payCur ?? 0)} adiantamento` : '';
+    tags.push(`<span class="badge ${t.payRole === 'adiantamento' || t.payRole === 'misto' ? 'info' : 'muted'}">${PAY_ROLE_LABEL[t.payRole]}${extra}</span>`);
+  }
+  if (t.holder) tags.push(`<span class="badge muted">${esc(t.holder)}</span>`);
+  if (t.card) tags.push(`<span class="badge muted">•••• ${esc(t.card)}</span>`);
+  const fixedCat = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
+  const catCell = fixedCat
+    ? `<span class="muted">${esc(t.category)}</span>`
+    : `<select data-action="set-cat" data-key="${esc(t.key)}" aria-label="Categoria de ${esc(t.desc)}">${cats
+        .map((c) => `<option${c === t.category ? ' selected' : ''}>${esc(c)}</option>`)
+        .join('')}<option value="__new__">+ Nova categoria…</option></select>`;
+  const canSub = t.type === 'compra' || t.type === 'encargo';
+  return `<tr>
+    <td class="date">${dateBR(t.date)}</td>
+    <td><div class="desc" title="${esc(t.raw)}">${esc(t.desc)}</div>${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</td>
+    <td>${catCell}</td>
+    <td class="right">${canSub ? `<input type="checkbox" data-action="toggle-sub" data-key="${esc(t.key)}"${t.sub ? ' checked' : ''} aria-label="Assinatura" title="${esc(t.subReason ?? 'Marcar como assinatura')}">` : ''}</td>
+    <td class="num ${t.amount < 0 ? 'neg' : ''}">${brl(t.amount)}</td>
+  </tr>`;
+}
+
+function renderTxTable(a: Analysis): string {
+  const rows = filteredTxs(a);
+  const cats = categoryOptions();
+  const total = rows.reduce((s, t) => s + t.amount, 0);
+  return `<div class="table-wrap"><table class="data">
+    <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="right">Assinatura</th><th class="num">Valor</th></tr></thead>
+    <tbody>${rows.length ? rows.map((t) => txRow(t, cats)).join('') : '<tr><td colspan="5" class="muted">Nenhum lançamento com esses filtros.</td></tr>'}</tbody>
+    <tfoot><tr><td colspan="4">${plural(rows.length, 'lançamento')}</td><td class="num">${brl(total)}</td></tr></tfoot>
+  </table></div>`;
+}
+
+function renderTransactions(a: Analysis): string {
+  const cats = [...new Set(a.txs.map((t) => t.category))].sort((x, y) => x.localeCompare(y, 'pt-BR'));
+  const holders = [...new Set(a.txs.map((t) => t.holder ?? (a.st.kind === 'extrato' ? 'Conta' : 'Titular')))];
+  const typeOpts =
+    a.st.kind === 'fatura'
+      ? [
+          ['', 'Gastos (sem pagamentos)'],
+          ['compra', 'Compras'],
+          ['estorno', 'Estornos'],
+          ['encargo', 'Encargos'],
+          ['pagamento', 'Adiantamentos e pagamentos'],
+          ['todos', 'Todos os lançamentos'],
+        ]
+      : [
+          ['', 'Gastos'],
+          ['compra', 'Saídas'],
+          ['receita', 'Entradas'],
+          ['estorno', 'Reembolsos'],
+          ['fatura', 'Faturas de cartão'],
+          ['investimento', 'Investimentos'],
+          ['todos', 'Todos os lançamentos'],
+        ];
+  const sel = (action: string, value: string, opts: string[][], label: string) =>
+    `<select data-action="${action}" aria-label="${label}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  return `${pageHead(a, '<button class="btn" data-action="export-csv">Exportar CSV</button>')}
+  <section class="card">
+    <div class="filters">
+      <input type="search" id="tx-search" data-action="search" placeholder="Buscar descrição, categoria, pessoa…" value="${esc(filters.q)}" aria-label="Buscar">
+      ${sel('f-cat', filters.cat, [['', 'Todas as categorias'], ...cats.map((c) => [c, c])], 'Categoria')}
+      ${holders.length > 1 ? sel('f-holder', filters.holder, [['', 'Todas as pessoas'], ...holders.map((h) => [h, h])], 'Pessoa') : ''}
+      ${sel('f-type', filters.type, typeOpts, 'Tipo')}
+      <label class="check"><input type="checkbox" data-action="f-inst"${filters.inst ? ' checked' : ''}> Só parceladas</label>
+      <label class="check"><input type="checkbox" data-action="f-sub"${filters.sub ? ' checked' : ''}> Só assinaturas</label>
+      <label class="check"><input type="checkbox" data-action="f-unc"${filters.unc ? ' checked' : ''}> Só a classificar</label>
+      ${Object.values(filters).some(Boolean) ? '<button class="btn small" data-action="clear-filters">Limpar filtros</button>' : ''}
+    </div>
+    <div id="tx-table">${renderTxTable(a)}</div>
+    <p class="note">Ao trocar a categoria de uma linha, a escolha vale para todas as compras desse estabelecimento, em todas as faturas.</p>
+  </section>`;
+}
+
+async function exportCsv(a: Analysis): Promise<void> {
+  const rows = filteredTxs(a);
+  const q = (v: string) => (/[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const lines = [['Data', 'Descrição', 'Categoria', 'Tipo', 'Portador', 'Cartão', 'Parcela', 'Assinatura', 'Valor'].join(';')];
+  for (const t of rows) {
+    lines.push(
+      [
+        dateBR(t.date),
+        q(t.desc),
+        q(t.category),
+        TYPE_LABELS[t.type],
+        q(t.holder ?? ''),
+        t.card ?? '',
+        t.inst ? `${t.inst.n}/${t.inst.total}` : '',
+        t.sub ? 'sim' : '',
+        decimalBR(t.amount),
+      ].join(';'),
+    );
+  }
+  const name = `raio-x-${a.st.kind}-${a.st.period}.csv`;
+  try {
+    if (await saveTextFile(name, '﻿' + lines.join('\r\n') + '\r\n', 'text/csv;charset=utf-8', 'csv')) toast(`CSV exportado (${plural(rows.length, 'linha')}).`);
+  } catch (e) {
+    toast(`Não consegui salvar: ${(e as Error).message}`, 'error');
+  }
+}
+
+// ----- Histórico -----
+
+function renderHistory(): string {
+  const kinds = new Set(data.statements.map((s) => s.kind));
+  if (!kinds.has(histKind)) histKind = kinds.has('fatura') ? 'fatura' : 'extrato';
+  const { rows, categories } = history(data, histKind);
+  const toggle =
+    kinds.size > 1
+      ? `<div><button class="btn small${histKind === 'fatura' ? ' primary' : ''}" data-action="hist-kind" data-value="fatura">Faturas</button> <button class="btn small${histKind === 'extrato' ? ' primary' : ''}" data-action="hist-kind" data-value="extrato">Extratos</button></div>`
+      : '';
+  const label = (s: Statement) => (s.kind === 'fatura' ? monthLabel(s.period) : `${s.startDate ? dateShort(s.startDate) : ''}–${s.endDate ? dateShort(s.endDate) : ''}`);
+  const chart = columns(
+    rows.map((r) => ({ label: label(r.st), value: r.spend, count: r.st.txs.length })),
+    { tipFn: (b) => `${b.label}\nGasto ${brl(b.value)}`, every: 1 },
+  );
+  const last = rows.slice(-12);
+  const catHead = last.map((r) => `<th class="num">${esc(label(r.st))}</th>`).join('');
+  const catRows = categories
+    .map((c) => {
+      const cells = last.map((r, i) => {
+        const v = r.byCategory.get(c) ?? 0;
+        let delta = '';
+        if (i > 0) {
+          const prev = last[i - 1].byCategory.get(c) ?? 0;
+          if (prev > 0 && v !== prev) {
+            const up = v > prev;
+            delta = ` <span class="${up ? 'up' : 'down'}" title="${up ? 'subiu' : 'caiu'} ${pct(Math.abs(v - prev), prev)}">${up ? '▲' : '▼'}${pct(Math.abs(v - prev), prev)}</span>`;
+          } else if (prev === 0 && v > 0) delta = ' <span class="up" title="novo">▲</span>';
+        }
+        return `<td class="num">${v ? brl(v) : '<span class="muted">—</span>'}${delta}</td>`;
+      });
+      return `<tr><td>${esc(c)}</td>${cells.join('')}</tr>`;
+    })
+    .join('');
+  const totals = last.map((r) => `<td class="num">${brl(r.spend)}</td>`).join('');
+  const docs = sortedStatements()
+    .map((s) => {
+      const a = analyze(s, { data });
+      return `<tr>
+        <td><div class="desc">${esc(docTitle(s))}</div><div class="tags"><span class="badge muted">${esc(bankLabel(s))}</span><span class="badge muted">${esc(s.source.toUpperCase())}</span>${
+          a.checks.length ? (a.checksOk ? '<span class="badge good">✓ conferida</span>' : '<span class="badge bad">✗ conferência</span>') : ''
+        }</div></td>
+        <td class="muted">${esc(s.fileName)}</td>
+        <td class="num">${s.txs.length}</td>
+        <td class="num">${brl(a.spend)}</td>
+        <td class="right" style="white-space:nowrap"><button class="btn small" data-action="open-doc" data-value="${esc(s.id)}">Abrir</button> <button class="btn small danger" data-action="remove-doc" data-value="${esc(s.id)}">Remover</button></td>
+      </tr>`;
+    })
+    .join('');
+  return `<div class="page-head"><div><h1>Histórico</h1><div class="meta">${plural(data.statements.length, 'documento importado', 'documentos importados')}</div></div>${toggle}</div>
+  <div class="stack">
+    ${card(histKind === 'fatura' ? 'Gasto por fatura' : 'Gasto por extrato', chart)}
+    <section class="card"><header><h2>Categorias mês a mês</h2><span class="sub">▲▼ variação em relação ao anterior</span></header>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Categoria</th>${catHead}</tr></thead><tbody>${catRows}</tbody>
+      <tfoot><tr><td>Total</td>${totals}</tr></tfoot></table></div></section>
+    <section class="card"><header><h2>Documentos importados</h2></header>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Documento</th><th>Arquivo</th><th class="num">Lançamentos</th><th class="num">Gasto</th><th></th></tr></thead><tbody>${docs}</tbody></table></div></section>
+  </div>`;
+}
+
+// ----- Regras -----
+
+function renderRules(): string {
+  const text = rulesDraft ?? data.rulesText;
+  const { rules, errors } = parseRules(text);
+  const overrides = Object.entries(data.overrides).sort((a, b) => a[0].localeCompare(b[0]));
+  const subs = Object.entries(data.subs).sort((a, b) => a[0].localeCompare(b[0]));
+  return `<div class="page-head"><div><h1>Regras e preferências</h1><div class="meta">Tudo fica salvo apenas neste computador.</div></div></div>
+  <div class="grid main-side">
+    <section class="card"><header><h2>Regras de categoria</h2><span class="sub">${plural(rules.length, 'regra')}</span></header>
+      <p class="note" style="margin-top:0">Uma por linha: <code>trecho =&gt; Categoria</code>. A primeira que casar vence; acentos e maiúsculas são ignorados; <code>~</code> no início usa expressão regular (ex.: <code>~\\btim\\b =&gt; Contas e telefonia</code>). Linhas com <code>#</code> são comentários.</p>
+      <textarea class="rules-editor" id="rules-text" spellcheck="false" aria-label="Regras de categoria">${esc(text)}</textarea>
+      ${errors.length ? `<div class="callout bad" style="margin-top:8px"><span class="ico">✗</span><span>${errors.map(esc).join('<br>')}</span></div>` : ''}
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn primary" data-action="rules-save">Salvar regras</button>
+        <button class="btn" data-action="rules-reset">Restaurar padrão</button>
+      </div>
+    </section>
+    <div class="stack">
+      <section class="card"><header><h2>Escolhas por estabelecimento</h2><span class="sub">têm prioridade sobre as regras</span></header>
+        <div class="scroll">${overrides.length ? overrides.map(([k, v]) => `<div class="kv"><code title="${esc(k)}">${esc(k)}</code><span>${esc(v)} <button class="btn small" data-action="override-remove" data-key="${esc(k)}" aria-label="Remover escolha">✕</button></span></div>`).join('') : '<p class="muted">Nenhuma ainda. Troque a categoria de uma linha na aba Transações.</p>'}</div>
+      </section>
+      <section class="card"><header><h2>Assinaturas marcadas à mão</h2></header>
+        <div class="scroll">${subs.length ? subs.map(([k, v]) => `<div class="kv"><code title="${esc(k)}">${esc(k)}</code><span>${v ? '<span class="badge info">é assinatura</span>' : '<span class="badge muted">não é assinatura</span>'} <button class="btn small" data-action="sub-remove" data-key="${esc(k)}" aria-label="Remover marcação">✕</button></span></div>`).join('') : '<p class="muted">Nenhuma marcação manual.</p>'}</div>
+      </section>
+      <section class="card"><header><h2>Backup</h2></header>
+        <p class="note" style="margin-top:0">Exporte faturas, regras e escolhas em JSON para guardar ou levar para outro computador.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" data-action="backup-export">Exportar backup</button>
+          <button class="btn" data-action="backup-import">Importar backup</button>
+          <button class="btn danger" data-action="wipe">Apagar tudo</button>
+        </div>
+      </section>
+    </div>
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Eventos
+// ---------------------------------------------------------------------------
+
+function refreshTable(): void {
+  const host = document.getElementById('tx-table');
+  if (host && current) host.innerHTML = renderTxTable(current);
+}
+
+app.addEventListener('click', async (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (!el || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'button')) return;
+  const action = el.dataset.action!;
+  const value = el.dataset.value ?? '';
+  const key = el.dataset.key ?? '';
+  switch (action) {
+    case 'tab':
+      tab = value as Tab;
+      rulesDraft = null;
+      render();
+      window.scrollTo(0, 0);
+      break;
+    case 'import':
+      pickFiles(ACCEPT, true, (files) => void importFiles(files));
+      break;
+    case 'theme': {
+      const dark = document.documentElement.dataset.theme
+        ? document.documentElement.dataset.theme === 'dark'
+        : matchMedia('(prefers-color-scheme: dark)').matches;
+      const next = dark ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      setTheme(next);
+      break;
+    }
+    case 'filter-cat':
+      resetFilters();
+      filters.cat = value;
+      filters.type = '';
+      tab = 'transacoes';
+      render();
+      window.scrollTo(0, 0);
+      break;
+    case 'filter-holder':
+      resetFilters();
+      filters.holder = value;
+      tab = 'transacoes';
+      render();
+      window.scrollTo(0, 0);
+      break;
+    case 'clear-filters':
+      resetFilters();
+      render();
+      break;
+    case 'not-sub':
+      data.subs[key] = false;
+      toast('Marcado como “não é assinatura”.');
+      render();
+      break;
+    case 'unmark-sub':
+    case 'sub-remove':
+      delete data.subs[key];
+      render();
+      break;
+    case 'override-remove':
+      delete data.overrides[key];
+      toast('Escolha removida; voltam a valer as regras.');
+      render();
+      break;
+    case 'export-csv':
+      if (current) await exportCsv(current);
+      break;
+    case 'hist-kind':
+      histKind = value as DocKind;
+      render();
+      break;
+    case 'open-doc':
+      selectedId = value;
+      tab = 'resumo';
+      resetFilters();
+      render();
+      break;
+    case 'remove-doc': {
+      const st = data.statements.find((s) => s.id === value);
+      if (st && confirm(`Remover “${docTitle(st)}” (${st.fileName})?`)) {
+        data.statements = data.statements.filter((s) => s.id !== value);
+        if (selectedId === value) selectedId = undefined;
+        toast('Documento removido.');
+        render();
+      }
+      break;
+    }
+    case 'rules-save': {
+      const text = (document.getElementById('rules-text') as HTMLTextAreaElement).value;
+      const { errors } = parseRules(text);
+      if (errors.length) {
+        rulesDraft = text;
+        render();
+        toast('Corrija os erros antes de salvar.', 'error');
+        return;
+      }
+      data.rulesText = text;
+      rulesDraft = null;
+      render();
+      toast('Regras salvas. As categorias foram recalculadas.');
+      break;
+    }
+    case 'rules-reset':
+      if (confirm('Substituir suas regras pelas regras padrão?')) {
+        data.rulesText = DEFAULT_RULES;
+        rulesDraft = null;
+        render();
+        toast('Regras padrão restauradas.');
+      }
+      break;
+    case 'backup-export': {
+      const name = `raio-x-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      try {
+        if (await saveTextFile(name, backupJson(data), 'application/json', 'json')) toast('Backup exportado.');
+      } catch (err) {
+        toast(`Não consegui salvar: ${(err as Error).message}`, 'error');
+      }
+      break;
+    }
+    case 'backup-import':
+      pickFiles('.json,application/json', false, async ([f]) => {
+        if (!f) return;
+        try {
+          const parsed = JSON.parse(await f.text());
+          const incoming = sanitize(parsed);
+          if (!incoming.statements.length && !Object.keys(incoming.overrides).length && !parsed.rulesText) throw new Error('arquivo sem dados do Raio-X');
+          data = incoming;
+          selectedId = undefined;
+          render();
+          toast(`Backup importado: ${plural(data.statements.length, 'documento')}.`);
+        } catch (err) {
+          toast(`Backup inválido: ${(err as Error).message}`, 'error');
+        }
+      });
+      break;
+    case 'wipe':
+      if (confirm('Apagar todas as faturas, regras e escolhas deste computador? Isso não pode ser desfeito.')) {
+        data = { version: 1, statements: [], rulesText: DEFAULT_RULES, overrides: {}, subs: {} };
+        selectedId = undefined;
+        tab = 'resumo';
+        render();
+        toast('Tudo apagado.', 'info');
+      }
+      break;
+  }
+});
+
+app.addEventListener('keydown', (e) => {
+  const el = e.target as HTMLElement;
+  if ((e.key === 'Enter' || e.key === ' ') && el.classList.contains('dropzone')) {
+    e.preventDefault();
+    el.click();
+  }
+});
+
+app.addEventListener('change', (e) => {
+  const el = e.target as HTMLInputElement | HTMLSelectElement;
+  const action = el.dataset?.action;
+  if (!action) return;
+  switch (action) {
+    case 'select-doc':
+      selectedId = el.value;
+      resetFilters();
+      render();
+      break;
+    case 'set-cat': {
+      let cat = el.value;
+      const key = el.dataset.key!;
+      if (cat === '__new__') {
+        const name = prompt('Nome da nova categoria:')?.trim();
+        if (!name) {
+          refreshTable();
+          return;
+        }
+        cat = name;
+      }
+      data.overrides[key] = cat;
+      persist();
+      current = current ? analyze(current.st, { data }) : null;
+      refreshTable();
+      toast(`“${cat}” salvo para todas as compras de “${key}”.`);
+      break;
+    }
+    case 'toggle-sub': {
+      const key = el.dataset.key!;
+      data.subs[key] = (el as HTMLInputElement).checked;
+      persist();
+      current = current ? analyze(current.st, { data }) : null;
+      refreshTable();
+      toast((el as HTMLInputElement).checked ? 'Marcado como assinatura.' : 'Marcado como “não é assinatura”.');
+      break;
+    }
+    case 'f-cat':
+      filters.cat = el.value;
+      render();
+      break;
+    case 'f-holder':
+      filters.holder = el.value;
+      render();
+      break;
+    case 'f-type':
+      filters.type = el.value;
+      render();
+      break;
+    case 'f-inst':
+    case 'f-sub':
+    case 'f-unc':
+      filters[action.slice(2) as 'inst' | 'sub' | 'unc'] = (el as HTMLInputElement).checked;
+      render();
+      break;
+  }
+});
+
+app.addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.dataset?.action === 'search') {
+    filters.q = el.value;
+    refreshTable();
+  }
+});
+
+// Arrastar e soltar em qualquer lugar da janela
+let dragDepth = 0;
+const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+window.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  document.getElementById('drop')?.classList.add('show');
+});
+window.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+});
+window.addEventListener('dragleave', (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) document.getElementById('drop')?.classList.remove('show');
+});
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  document.getElementById('drop')?.classList.remove('show');
+  const files = [...(e.dataTransfer?.files ?? [])];
+  if (files.length) void importFiles(files);
+});
+
+installTooltip();
+render();
+
+// Exposto para testes manuais no console do navegador
+(window as unknown as { raioX: unknown }).raioX = { get data() { return data; } };
