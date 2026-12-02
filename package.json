@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --no-warnings tests/payments.ts && node --experimental-strip-types --no-warnings tests/core.ts && node --experimental-strip-types --no-warnings tests/fixtures.ts",
     "analisar": "node --experimental-strip-types --no-warnings tests/run.ts",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "linhas": "node --experimental-strip-types --no-warnings tests/linhas.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.9.0",
