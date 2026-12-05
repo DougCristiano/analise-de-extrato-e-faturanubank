@@ -3,7 +3,9 @@ import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
 import { baseline, monthPeriods, monthView } from '../src/core/month.ts';
 import { budgetStatus, levelOf, suggestBudgets } from '../src/core/budgets.ts';
-import { assertEq, done, test } from './assert.ts';
+import { projection } from '../src/core/projection.ts';
+import { anomalies } from '../src/core/anomalies.ts';
+import { assert, assertEq, done, test } from './assert.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const fatura = (due: string, rows: string[]) => parseCsvBytes(enc(['date,title,amount', ...rows].join('\n')), `Nubank_${due}.csv`);
@@ -76,6 +78,52 @@ test('sugestão de orçamento arredonda a média para cima (R$ 10)', () => {
     ['Pagamento de fatura', 999],
   ]);
   assertEq(suggestBudgets(avg), { Mercado: 40000, 'Streaming e apps': 6000 });
+});
+
+function sample2() {
+  const data = emptyData();
+  data.statements = [
+    fatura('2026-10-06', ['2026-09-10,Supermercado Bom Preço,300.00', '2026-09-12,Netflix.Com,55.90', '2026-09-20,Ifood *Restaurante,100.00']),
+    fatura('2026-11-06', ['2026-10-10,Supermercado Bom Preço,500.00', '2026-10-12,Netflix.Com,55.90', '2026-10-20,Ifood *Restaurante,100.00']),
+    fatura('2026-12-06', [
+      '2026-11-10,Supermercado Bom Preço,420.00',
+      '2026-11-12,Netflix.Com,59.90',
+      '2026-11-20,Ifood *Restaurante,250.00',
+      '2026-11-21,Hotel Ibis Centro,400.00',
+      '2026-11-22,Loja Eletro - Parcela 1/3,100.00',
+      '2026-08-22,Loja Moveis - Parcela 4/5,50.00',
+    ]),
+  ];
+  return data;
+}
+
+test('projeção: parcelas que continuam, assinaturas e gasto variável', () => {
+  const p = projection(sample2(), '2026-11', 4);
+  assertEq(p.rows.map((r) => r.period), ['2026-12', '2027-01', '2027-02', '2027-03']);
+  assertEq(p.rows.map((r) => r.installments), [15000, 10000, 0, 0]);
+  assertEq(p.rows.map((r) => r.ending.map((e) => e.tx.desc)), [['Loja Moveis'], ['Loja Eletro'], [], []]);
+  assertEq(p.subscriptions, 5990);
+  // variável = gasto − parcelas − assinaturas, média de nov, out e set
+  const nov = 42000 + 25000 + 40000;
+  const out = 50000 + 10000;
+  const set = 30000 + 10000;
+  assertEq(p.variable, Math.round((nov + out + set) / 3));
+  assertEq(p.rows[0].total, 15000 + 5990 + p.variable);
+  assertEq(p.income, undefined);
+});
+
+test('fora do padrão: categoria acima da média, gasto novo, assinatura mais cara, compra grande', () => {
+  const list = anomalies(sample2(), '2026-11');
+  const kinds = list.map((a) => a.kind).sort();
+  assert(kinds.includes('categoria'), 'faltou categoria acima da média');
+  assert(kinds.includes('assinatura'), 'faltou assinatura mais cara');
+  assert(kinds.includes('compra'), 'faltou compra grande');
+  const cat = list.find((a) => a.kind === 'categoria')!;
+  assertEq(cat.category, 'Restaurantes e delivery');
+  assertEq(cat.excess, 15000);
+  assert(!list.some((a) => a.category === 'Mercado'), 'mercado está dentro do normal');
+  assert(list.find((a) => a.kind === 'assinatura')!.text.includes('R$ 55,90 → R$ 59,90'), 'texto da assinatura');
+  assertEq(anomalies(sample2(), '2026-09'), []);
 });
 
 await done();

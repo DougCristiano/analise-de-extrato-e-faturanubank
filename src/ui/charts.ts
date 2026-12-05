@@ -79,3 +79,48 @@ export function columns(bars: Bar[], opt: ColOptions = {}): string {
   });
   return `<div class="colchart" style="--plot-h:${H}px" role="img" aria-label="Gráfico de colunas"><div class="ticks">${ticks.join('')}</div><div class="cols">${cols.join('')}</div></div>`;
 }
+
+export interface StackPart {
+  value: number;
+  name: string;
+  /** classe de cor: s1 (sólida), s2 (clara), s3 (estimada/hachurada) */
+  cls: 's1' | 's2' | 's3';
+}
+
+export interface StackCol {
+  label: string;
+  parts: StackPart[];
+  tip?: string;
+}
+
+/** Colunas empilhadas (HTML/CSS) com legenda; o total aparece em cima de cada coluna. */
+export function stackedColumns(cols: StackCol[], opt: { height?: number } = {}): string {
+  if (!cols.length) return '<div class="empty-chart">Sem dados para mostrar.</div>';
+  const H = opt.height ?? 180;
+  const totals = cols.map((c) => c.parts.reduce((s, p) => s + Math.max(0, p.value), 0));
+  const peak = Math.max(1, ...totals);
+  const step = niceStep(peak);
+  const yMax = Math.ceil(peak / step) * step;
+  const ticks: string[] = [];
+  for (let t = 0; t <= yMax + 0.5; t += step) {
+    ticks.push(`<div class="tick${t === 0 ? ' base' : ''}" style="bottom:${((t / yMax) * 100).toFixed(2)}%"><span>${compact(t)}</span></div>`);
+  }
+  const names = new Map<string, StackPart['cls']>();
+  const html = cols.map((c, i) => {
+    const segs = c.parts
+      .filter((p) => p.value > 0)
+      .map((p) => {
+        names.set(p.name, p.cls);
+        return `<span class="seg ${p.cls}" style="height:${((p.value / yMax) * 100).toFixed(2)}%"></span>`;
+      })
+      .join('');
+    const tip = c.tip ?? `${c.label}\n${c.parts.map((p) => `${p.name}: ${brl(p.value)}`).join('\n')}`;
+    const h = (totals[i] / yMax) * 100;
+    return `<div class="col${i % 2 ? ' alt' : ''}" data-tip="${esc(tip)}">
+      <div class="col-plot"><span class="vlabel num" style="bottom:${h.toFixed(2)}%">${compact(totals[i])}</span><span class="stack-bar">${segs}</span></div>
+      <div class="xlabel">${esc(c.label)}</div>
+    </div>`;
+  });
+  const legend = [...names.entries()].map(([n, cls]) => `<span class="lg"><span class="sw ${cls}"></span>${esc(n)}</span>`).join('');
+  return `<div class="colchart stacked" style="--plot-h:${H}px" role="img" aria-label="Gráfico de colunas empilhadas"><div class="ticks">${ticks.join('')}</div><div class="cols">${html.join('')}</div></div><div class="legend">${legend}</div>`;
+}

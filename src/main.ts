@@ -6,16 +6,19 @@ import { brl, dateBR, dateShort, decimalBR, monthLabel, pct, plural } from './co
 import { addMonths, parseMoney } from './core/text.ts';
 import { baseline, monthPeriods, monthView, type MonthView } from './core/month.ts';
 import { budgetStatus, NOT_BUDGETABLE, suggestBudgets, type BudgetRow } from './core/budgets.ts';
-import { columns, hbars } from './ui/charts.ts';
+import { columns, hbars, stackedColumns } from './ui/charts.ts';
+import { projection, type Projection } from './core/projection.ts';
+import { anomalies } from './core/anomalies.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
 
-type Tab = 'inicio' | 'orcamentos' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'inicio' | 'orcamentos' | 'projecao' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
   inicio: 'Início',
   orcamentos: 'Orçamentos',
+  projecao: 'Próximos meses',
   resumo: 'Resumo',
   parcelas: 'Parcelas',
   assinaturas: 'Assinaturas',
@@ -149,6 +152,7 @@ const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill
 const NAV_ICONS: Record<Tab, string> = {
   inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
   orcamentos: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>'),
+  projecao: svg('<path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/>'),
   resumo: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 16v1M12 11v6M16 8v9"/>'),
   parcelas: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   assinaturas: svg('<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>'),
@@ -192,7 +196,7 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('orcamentos')}</div>
+      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('orcamentos')}${navItem('projecao')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
     </nav>
@@ -219,6 +223,7 @@ function emptyState(): string {
 function renderTab(st: Statement | undefined): string {
   if (tab === 'regras') return renderRules();
   if (tab === 'orcamentos') return renderBudgets();
+  if (tab === 'projecao') return st ? renderProjection() : emptyState();
   if (!st || !current) return emptyState();
   switch (tab) {
     case 'inicio':
@@ -336,8 +341,22 @@ function renderHome(): string {
   const attention: string[] = [];
   for (const r of bs.over) attention.push(`<li class="callout bad"><span class="ico">●</span><span><b>${esc(r.category)}</b> passou ${brl(-r.left)} do orçamento.</span></li>`);
   for (const r of bs.warn) attention.push(`<li class="callout warn"><span class="ico">●</span><span><b>${esc(r.category)}</b> já usou ${pct(r.spent, r.limit)} do orçamento.</span></li>`);
+  // fora do padrão (sem repetir categoria que já estourou o orçamento)
+  const overCats = new Set(bs.over.map((r) => r.category));
+  const anomalyList = anomalies(data, monthSel, rules).filter((x) => !(x.kind === 'categoria' && overCats.has(x.category!)));
+  for (const x of anomalyList) {
+    const btn = x.category ? ` <button class="btn small" data-action="month-cat" data-value="${esc(x.category)}">Ver</button>` : '';
+    attention.push(`<li class="callout info"><span class="ico">↑</span><span>${esc(x.text)}${btn}</span></li>`);
+  }
   for (const t of [...new Set(m.alerts)]) attention.push(`<li class="callout ${/não bateu/.test(t) ? 'bad' : 'warn'}"><span class="ico">⚠</span><span>${esc(t)}</span></li>`);
-  const attentionCard = attention.length ? `<section class="card"><header><h2>Atenção</h2></header><ul class="list">${attention.join('')}</ul></section>` : '';
+  const attentionCard = attention.length ? `<section class="card"><header><h2>Atenção</h2>${anomalyList.length ? `<span class="sub">↑ fora do padrão</span>` : ''}</header><ul class="list">${attention.join('')}</ul></section>` : '';
+
+  const proj = projection(data, monthSel, 6, rules);
+  const next = proj.rows[0];
+  const projCard = `<section class="card span-2"><header><h2>Próximos meses</h2><button class="btn small" data-action="tab" data-value="projecao">Detalhes</button></header>
+    ${projChart(proj, 140)}
+    <p class="note">Em ${monthLabel(next.period)} já estão comprometidos <b>${brl(next.committed)}</b> (parcelas + assinaturas)${proj.income ? `, ${pct(next.committed, proj.income)} da renda média` : ''}; com o gasto variável de costume, a previsão é <b>${brl(next.total)}</b>.</p>
+  </section>`;
 
   const docsCard = `<section class="card"><header><h2>Documentos do mês</h2></header><ul class="list doc-list">${m.docs
     .map(
@@ -353,8 +372,63 @@ function renderHome(): string {
     <div class="grid home">
       ${budgetCard}
       ${catCard}
-      <div class="stack">${attentionCard}${docsCard}</div>
+      ${attentionCard}
+      ${projCard}
+      ${docsCard}
     </div>
+  </div>`;
+}
+
+function projChart(p: Projection, height = 180): string {
+  return stackedColumns(
+    p.rows.map((r) => ({
+      label: monthLabel(r.period).replace(/\/\d\d(\d\d)$/, '/$1'),
+      parts: [
+        { value: r.installments, name: 'Parcelas', cls: 's1' as const },
+        { value: r.subscriptions, name: 'Assinaturas', cls: 's2' as const },
+        { value: r.variable, name: 'Gasto variável (estimado)', cls: 's3' as const },
+      ],
+      tip: `${monthLabel(r.period)}\nParcelas: ${brl(r.installments)} (${plural(r.instCount, 'compra')})\nAssinaturas: ${brl(r.subscriptions)}\nVariável estimado: ${brl(r.variable)}\nTotal previsto: ${brl(r.total)}${r.leftover !== undefined ? `\nSobra prevista: ${brl(r.leftover)}` : ''}`,
+    })),
+    { height },
+  );
+}
+
+function renderProjection(): string {
+  if (!monthSel) return emptyState();
+  const rules = parseRules(data.rulesText).rules;
+  const p = projection(data, monthSel, 12, rules);
+  const next = p.rows[0];
+  const ending6 = p.rows.slice(0, 6).flatMap((r) => r.ending);
+  const freed = ending6.reduce((s, i) => s + i.value, 0);
+  const hasIncome = p.income !== undefined;
+  const rows = p.rows
+    .map(
+      (r) => `<tr>
+      <td>${monthLabel(r.period)}</td>
+      <td class="num">${r.installments ? brl(r.installments) : '<span class="muted">—</span>'}</td>
+      <td class="num">${brl(r.subscriptions)}</td>
+      <td class="num muted">${brl(r.variable)}</td>
+      <td class="num"><b>${brl(r.total)}</b></td>
+      ${hasIncome ? `<td class="num ${r.leftover! < 0 ? 'up' : 'pos'}">${brl(r.leftover!)}</td>` : ''}
+      <td>${r.ending.length ? `<div class="ending-list">${r.ending.map((i) => `<span class="badge good" data-tip="${esc(`${i.tx.desc}\nÚltima parcela: ${brl(i.value)}`)}">✓ ${esc(i.tx.desc)}</span>`).join('')}</div>` : ''}</td>
+    </tr>`,
+    )
+    .join('');
+  return `<div class="page-head"><div><h1>Próximos meses</h1><div class="meta">Projeção a partir de ${monthLabel(monthSel)}: parcelas que continuam, assinaturas e o gasto variável médio de ${plural(p.basis.length, 'mês', 'meses')}.</div></div>${monthPicker()}</div>
+  <div class="stack">
+    <div class="grid kpis">
+      ${kpi(`Comprometido em ${monthLabel(next.period)}`, brl(next.committed), `${brl(next.installments)} parcelas + ${brl(next.subscriptions)} assinaturas`)}
+      ${kpi(`Previsão para ${monthLabel(next.period)}`, brl(next.total), `inclui ${brl(next.variable)} de gasto variável`)}
+      ${hasIncome ? kpi('Renda média', brl(p.income!), `sobra prevista ${brl(next.leftover!)} em ${monthLabel(next.period)}`) : kpi('Renda média', '—', 'importe o extrato da conta')}
+      ${kpi('Parcelas terminando', brl(freed), ending6.length ? `${plural(ending6.length, 'compra')} nos próximos 6 meses liberam isso por mês` : 'nenhuma nos próximos 6 meses')}
+    </div>
+    ${card('Previsão mês a mês', projChart(p, 200), 'passe o mouse para ver o detalhe')}
+    <section class="card"><div class="table-wrap"><table class="data">
+      <thead><tr><th>Mês</th><th class="num">Parcelas</th><th class="num">Assinaturas</th><th class="num">Variável (estimado)</th><th class="num">Total previsto</th>${hasIncome ? '<th class="num">Sobra prevista</th>' : ''}<th>Parcelas que terminam</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <p class="note">Parcelas e assinaturas vêm de ${monthLabel(monthSel)}; compras novas parceladas que você fizer depois não aparecem. O gasto variável é a média do que não foi parcela nem assinatura em ${p.basis.map(monthLabel).join(', ')}.${hasIncome ? ' A renda média vem das entradas dos extratos desses meses.' : ''}</p></section>
   </div>`;
 }
 
