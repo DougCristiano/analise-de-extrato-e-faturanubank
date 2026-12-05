@@ -9,16 +9,18 @@ import { budgetStatus, NOT_BUDGETABLE, suggestBudgets, type BudgetRow } from './
 import { columns, hbars, stackedColumns } from './ui/charts.ts';
 import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
+import { allCategories, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
 
-type Tab = 'inicio' | 'orcamentos' | 'projecao' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'inicio' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
   inicio: 'Início',
   orcamentos: 'Orçamentos',
   projecao: 'Próximos meses',
+  assistente: 'Assistente',
   resumo: 'Resumo',
   parcelas: 'Parcelas',
   assinaturas: 'Assinaturas',
@@ -59,6 +61,19 @@ function persist(): void {
   if (!saveData(data)) toast('Não consegui salvar no armazenamento local (espaço cheio?). Exporte um backup.', 'error');
   savePrefs({ selectedId, tab, month: monthSel });
 }
+
+const host: Host = {
+  data: () => data,
+  month: () => monthSel,
+  monthPicker: () => monthPicker(),
+  categories: () => allCategories(data),
+  rerender: () => {
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+  },
+  persist: () => persist(),
+};
 
 function sortedStatements(): Statement[] {
   return data.statements
@@ -153,6 +168,7 @@ const NAV_ICONS: Record<Tab, string> = {
   inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
   orcamentos: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>'),
   projecao: svg('<path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/>'),
+  assistente: ASSISTANT_ICON,
   resumo: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 16v1M12 11v6M16 8v9"/>'),
   parcelas: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   assinaturas: svg('<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>'),
@@ -196,7 +212,7 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('orcamentos')}${navItem('projecao')}</div>
+      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('orcamentos')}${navItem('projecao')}${navItem('assistente')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
     </nav>
@@ -224,6 +240,7 @@ function renderTab(st: Statement | undefined): string {
   if (tab === 'regras') return renderRules();
   if (tab === 'orcamentos') return renderBudgets();
   if (tab === 'projecao') return st ? renderProjection() : emptyState();
+  if (tab === 'assistente') return st ? renderAssistant(host) : emptyState();
   if (!st || !current) return emptyState();
   switch (tab) {
     case 'inicio':
@@ -996,6 +1013,7 @@ app.addEventListener('click', async (e) => {
   const action = el.dataset.action!;
   const value = el.dataset.value ?? '';
   const key = el.dataset.key ?? '';
+  if (await assistantAction(action, el, host)) return;
   switch (action) {
     case 'tab':
       tab = value as Tab;
@@ -1195,6 +1213,7 @@ app.addEventListener('click', async (e) => {
 
 app.addEventListener('keydown', (e) => {
   const el = e.target as HTMLElement;
+  if (assistantKeydown(e, host)) return;
   if ((e.key === 'Enter' || e.key === ' ') && el.classList.contains('dropzone')) {
     e.preventDefault();
     el.click();
@@ -1205,6 +1224,7 @@ app.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement | HTMLSelectElement;
   const action = el.dataset?.action;
   if (!action) return;
+  if (assistantChange(action, el, host)) return;
   switch (action) {
     case 'select-doc':
       selectedId = el.value;
@@ -1296,6 +1316,7 @@ app.addEventListener('change', (e) => {
 
 app.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement;
+  assistantInput(el);
   if (el.dataset?.action === 'search') {
     filters.q = el.value;
     refreshTable();

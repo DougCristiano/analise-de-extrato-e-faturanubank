@@ -2,10 +2,13 @@
 
 App desktop para analisar **faturas de cartão de crédito** e **extratos da conta** — 100% local e offline.
 Nada é enviado para servidor nenhum: o PDF/CSV/planilha é lido e analisado no seu computador.
+A única exceção é opcional e explícita: o **Assistente** com o Claude, que só fala com `api.anthropic.com` quando você envia uma pergunta.
 
 - **Entrada:** PDF (foco no Nubank: fatura e extrato), CSV, XLS, XLSX e ODS — vários arquivos de uma vez, pelo botão ou arrastando para qualquer lugar da janela.
 - **Início:** o mês inteiro (fatura do cartão + extrato da conta, sem contar o pagamento da fatura duas vezes), comparado com o mês anterior e com a média, com o andamento dos orçamentos e o que pede atenção.
 - **Orçamentos:** limite mensal por categoria, com alerta a partir de 80% e sugestão automática pela média dos últimos meses.
+- **Próximos meses:** projeção de parcelas, assinaturas e gasto variável, com sobra prevista e parcelas que terminam; alertas de gastos fora do padrão.
+- **Assistente (opcional):** converse com o Claude sobre o mês e peça para ele classificar as lojas em “A classificar”. Usa a sua chave da API da Anthropic (veja [Assistente e privacidade](#assistente-e-privacidade)).
 - **Resumo:** gasto do período, parcelas, assinaturas, parcelas futuras, “Como fecha a conta” (com o selo **✓ bate com a fatura**), destaques automáticos e gráficos por categoria, pessoa, cartão, estabelecimento e dia.
 - **Parcelas**, **Assinaturas**, **Transações** (busca, filtros, categoria por linha, exportar CSV), **Histórico** (mês a mês com ▲▼) e **Regras** (editor de categorias, backup JSON).
 - **Extrato da conta:** entradas × gastos, saldo inicial/final conferido; pagamentos de fatura e aplicações ficam fora do gasto (as compras do cartão já estão na fatura).
@@ -88,7 +91,7 @@ sudo apt update
 ```
 
 ```bash
-sudo apt install -y build-essential curl file libwebkit2gtk-4.1-dev librsvg2-dev patchelf libssl-dev libxdo-dev
+sudo apt install -y build-essential curl file libwebkit2gtk-4.1-dev librsvg2-dev patchelf libssl-dev libxdo-dev libdbus-1-dev pkg-config
 ```
 
 Rust (se ainda não tiver):
@@ -182,9 +185,27 @@ da descrição (“Danielledossantos”, “Infpay* Larissa”) vão para *Pesso
 **Assinaturas.** Por nome conhecido (streaming, apps, academia, seguros, plano dental, operadoras…) ou por recorrência
 (mesmo estabelecimento em 2+ faturas, ±15%, sem parcela). Alertas de cobrança dupla e de streaming acima de R$ 150.
 
+## Assistente e privacidade
+
+O Assistente é desligado até você colar uma chave da API (crie em `console.anthropic.com` → API Keys; a API é cobrada
+por uso, separada da assinatura do claude.ai). No app desktop a chave fica no cofre do sistema (Chaveiro do macOS,
+Gerenciador de Credenciais do Windows, Secret Service/GNOME Keyring no Linux); na versão HTML, só em memória ou no
+armazenamento local do navegador, se você marcar “lembrar”.
+
+Você escolhe o que o Claude vê (e pode conferir o texto exato antes de enviar):
+
+| Nível | O que vai |
+|---|---|
+| **Só resumos** (padrão) | Totais por categoria, orçamentos, histórico mensal, parcelas agregadas, assinaturas e projeção. Nenhum lançamento individual nem nome de loja/pessoa (só serviços conhecidos, como Netflix). |
+| **Detalhado anônimo** | Resumos + cada lançamento do mês. Lojas viram `[Loja 1]`, pessoas `[Pessoa 1]`, portadores `[Portador 1]`; a tabela de correspondência fica só no seu computador e o app troca os nomes de volta na resposta. |
+| **Completo (pessoas mascaradas)** | Como o anônimo, mas com o nome real das lojas. Pessoas e portadores continuam mascarados; CPF/CNPJ, agência e conta são removidos. |
+
+Na classificação automática só vão os nomes das lojas ainda sem categoria (nunca pessoas, valores ou datas), e nada
+é aplicado sem você conferir.
+
 ## Segurança e privacidade
 
-- Sem chamadas de rede: a CSP do app desktop só permite recursos locais; o pdf.js roda na thread principal, sem worker externo.
+- Sem chamadas de rede, exceto o Assistente opcional: a CSP do app desktop só permite recursos locais e `https://api.anthropic.com`; o pdf.js roda na thread principal, sem worker externo.
 - O comando nativo `save_text_file` só grava `.csv`/`.json` em caminho absoluto escolhido no diálogo “Salvar como”.
 - O pacote `xlsx` do npm está na versão 0.18.5 (a última publicada no npm). A SheetJS publica correções mais novas
   no CDN próprio; se quiser, troque a dependência por `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`.

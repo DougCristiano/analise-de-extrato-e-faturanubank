@@ -20,11 +20,49 @@ fn save_text_file(path: String, contents: String) -> Result<(), String> {
     fs::write(&p, contents).map_err(|e| format!("não consegui gravar {}: {}", p.display(), e))
 }
 
+// ---------------------------------------------------------------------------
+// Chave da API do Claude no chaveiro do sistema. Só existe UMA entrada, fixa:
+// a interface não consegue ler nenhum outro segredo do usuário.
+// ---------------------------------------------------------------------------
+
+const KEY_SERVICE: &str = "br.local.raioxdafatura";
+const KEY_USER: &str = "anthropic-api-key";
+
+fn key_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEY_SERVICE, KEY_USER).map_err(|e| format!("chaveiro indisponível: {e}"))
+}
+
+#[tauri::command]
+fn api_key_get() -> Result<Option<String>, String> {
+    match key_entry()?.get_password() {
+        Ok(k) => Ok(Some(k)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("não consegui ler o chaveiro: {e}")),
+    }
+}
+
+#[tauri::command]
+fn api_key_set(key: String) -> Result<(), String> {
+    let key = key.trim();
+    if key.is_empty() || key.len() > 512 || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("chave inválida".into());
+    }
+    key_entry()?.set_password(key).map_err(|e| format!("não consegui gravar no chaveiro: {e}"))
+}
+
+#[tauri::command]
+fn api_key_delete() -> Result<(), String> {
+    match key_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("não consegui apagar do chaveiro: {e}")),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save_text_file])
+        .invoke_handler(tauri::generate_handler![save_text_file, api_key_get, api_key_set, api_key_delete])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Raio-X da Fatura");
 }

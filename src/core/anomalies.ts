@@ -15,6 +15,9 @@ export interface Anomaly {
   /** quanto passou do normal, em centavos (para ordenar) */
   excess: number;
   category?: string;
+  /** nome do estabelecimento/serviço citado no texto (para anonimizar) */
+  subject?: string;
+  subjectKey?: string;
 }
 
 /** Categoria acima de 30% da média e pelo menos R$ 50 a mais. */
@@ -62,6 +65,8 @@ export function anomalies(data: AppData, period: string, rules: Rule[] = parseRu
       if (s.value > p.value * 1.05 && s.value - p.value >= 100) {
         out.push({
           kind: 'assinatura',
+          subject: s.desc,
+          subjectKey: s.key,
           excess: s.value - p.value,
           text: `${s.desc} ficou mais cara: ${brl(p.value)} → ${brl(s.value)} (+${pct(s.value - p.value, p.value)}).`,
         });
@@ -79,7 +84,7 @@ export function anomalies(data: AppData, period: string, rules: Rule[] = parseRu
     .slice(0, 3);
   for (const t of big) {
     const total = t.inst ? ` (${t.inst.total}× — cerca de ${brl(t.amount * t.inst.total)} no total)` : '';
-    out.push({ kind: 'compra', category: t.category, excess: t.amount, text: `Compra grande em estabelecimento novo: ${t.desc}, ${brl(t.amount)}${total}.` });
+    out.push({ kind: 'compra', category: t.category, subject: t.desc, subjectKey: t.key, excess: t.amount, text: `Compra grande em estabelecimento novo: ${t.desc}, ${brl(t.amount)}${total}.` });
   }
 
   return out.sort((a, b) => b.excess - a.excess);
