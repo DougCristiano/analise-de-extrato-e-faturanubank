@@ -31,7 +31,7 @@ test('CSV Nubank: duas faturas, saldo anterior vindo do histórico', async () =>
 
 test('XLSX gerado a partir do CSV dá o mesmo resultado', async () => {
   const csv = readFileSync(join(dir, 'Nubank_2026-12-06.csv'), 'utf8');
-  const rows = csv.trim().split('\n').map((l, i) => {
+  const rows = csv.trim().split(/\r?\n/).map((l, i) => {
     if (i === 0) return ['Data', 'Estabelecimento', 'Valor'];
     const m = /^([^,]+),(.*),(-?[\d.]+)$/.exec(l)!;
     const [y, mo, d] = m[1].split('-').map(Number);
