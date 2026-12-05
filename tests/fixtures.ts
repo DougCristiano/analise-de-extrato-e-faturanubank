@@ -2,6 +2,7 @@
 import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as XLSX from 'xlsx';
 import { analyze } from '../src/core/analysis.ts';
@@ -9,7 +10,7 @@ import { importBytes } from '../src/io/importFile.ts';
 import { loadFiles, nodePdfjs } from './run.ts';
 import { assert, assertEq, done, test } from './assert.ts';
 
-const dir = new URL('./fixtures/', import.meta.url).pathname;
+const dir = fileURLToPath(new URL('./fixtures/', import.meta.url));
 
 test('CSV Nubank: duas faturas, saldo anterior vindo do histórico', async () => {
   const data = await loadFiles([join(dir, 'Nubank_2026-11-06.csv'), join(dir, 'Nubank_2026-12-06.csv')]);
@@ -64,7 +65,7 @@ test('CSV de extrato do Nubank', async () => {
 
 test('PDFs sintéticos no layout Nubank (se reportlab estiver disponível)', async () => {
   const out = mkdtempSync(join(tmpdir(), 'raiox-'));
-  const r = spawnSync('python3', [new URL('../scripts/make_sample_pdfs.py', import.meta.url).pathname, out], { encoding: 'utf8' });
+  const r = spawnSync('python3', [fileURLToPath(new URL('../scripts/make_sample_pdfs.py', import.meta.url)), out], { encoding: 'utf8' });
   if (r.status !== 0 || !existsSync(join(out, 'sintetica-fatura-nubank.pdf'))) {
     console.log('      (pulado: python3 + reportlab indisponível)');
     return;
