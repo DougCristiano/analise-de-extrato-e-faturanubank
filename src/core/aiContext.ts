@@ -5,10 +5,11 @@ import type { AppData, Rule } from './types.ts';
 import type { TxView } from './analysis.ts';
 import { INCOME_CAT, looksLikePerson, parseRules, PEOPLE } from './categories.ts';
 import { knownSubscription } from './subscriptions.ts';
-import { baseline, monthPeriods, monthView } from './month.ts';
+import { baseline, hasPeriod, monthPeriods, monthView } from './month.ts';
 import { budgetStatus } from './budgets.ts';
 import { projection } from './projection.ts';
 import { anomalies } from './anomalies.ts';
+import { goalStatus } from './goals.ts';
 import { addMonths, merchantKey } from './text.ts';
 import { brl, dateBR, monthLabel, pct } from './format.ts';
 
@@ -29,13 +30,13 @@ export const LEVEL_INFO: Record<PrivacyLevel, { label: string; desc: string }> =
   },
 };
 
-export type PseudoKind = 'Loja' | 'Pessoa' | 'Portador' | 'Serviço';
+export type PseudoKind = 'Loja' | 'Pessoa' | 'Portador' | 'Serviço' | 'Meta';
 
 /** Pseudônimos estáveis dentro de uma conversa; o mapa nunca sai do computador. */
 export class Pseudonyms {
   private byKey = new Map<string, string>();
   private realOf = new Map<string, string>();
-  private count: Record<PseudoKind, number> = { Loja: 0, Pessoa: 0, Portador: 0, Serviço: 0 };
+  private count: Record<PseudoKind, number> = { Loja: 0, Pessoa: 0, Portador: 0, Serviço: 0, Meta: 0 };
 
   token(kind: PseudoKind, key: string, real: string): string {
     const k = `${kind}:${key}`;
@@ -60,7 +61,7 @@ export class Pseudonyms {
   split(text: string): { text: string; real?: string }[] {
     const out: { text: string; real?: string }[] = [];
     let last = 0;
-    for (const m of text.matchAll(/\[(Loja|Pessoa|Portador|Serviço) \d+\]/g)) {
+    for (const m of text.matchAll(/\[(Loja|Pessoa|Portador|Serviço|Meta) \d+\]/g)) {
       const real = this.realOf.get(m[0]);
       if (!real) continue;
       if (m.index! > last) out.push({ text: text.slice(last, m.index) });
@@ -111,7 +112,7 @@ export function buildContext(
   const m = monthView(data, period, rules);
   const base = baseline(data, period, 3, rules);
   const prevP = addMonths(period, -1);
-  const prev = data.statements.some((s) => s.period === prevP) ? monthView(data, prevP, rules) : undefined;
+  const prev = hasPeriod(data, prevP) ? monthView(data, prevP, rules) : undefined;
   const budgets = data.budgets ?? {};
   const bs = budgetStatus(budgets, m.byCategory, base.byCategory);
   const proj = projection(data, period, 6, rules);
@@ -136,7 +137,7 @@ export function buildContext(
   L.push('# Dados financeiros do usuário (gerados localmente pelo app Raio-X da Fatura)');
   L.push(`Nível de detalhe: ${LEVEL_INFO[level].label}.`);
   L.push(
-    `Mês de referência: ${monthLabel(period)}. Documentos: ${m.docs.map((a) => (a.st.kind === 'fatura' ? `fatura do cartão (${monthLabel(a.st.period)})` : `extrato da conta (${a.st.startDate ? dateBR(a.st.startDate) : '?'} a ${a.st.endDate ? dateBR(a.st.endDate) : '?'})`)).join(' + ')}.`,
+    `Mês de referência: ${monthLabel(period)}. Documentos: ${m.docs.map((a) => (a.st.source === 'manual' ? 'lançamentos digitados à mão' : a.st.kind === 'fatura' ? `fatura do cartão (${monthLabel(a.st.period)})` : `extrato da conta (${a.st.startDate ? dateBR(a.st.startDate) : '?'} a ${a.st.endDate ? dateBR(a.st.endDate) : '?'})`)).join(' + ')}.`,
   );
   L.push('Convenções: valores em reais. Gasto = compras + encargos − estornos. Pagamento da fatura do cartão e aplicações/resgates não são gasto (as compras do cartão já estão na fatura). Nomes entre colchetes, como [Loja 3] ou [Pessoa 1], são pseudônimos.');
   L.push('');
@@ -147,6 +148,7 @@ export function buildContext(
   if (base.periods.length) L.push(`- Média de ${base.periods.length} mês(es) anterior(es): ${brl(base.spend)}`);
   L.push(`- Parcelas neste mês: ${brl(m.instTotal)}; parcelas futuras já comprometidas: ${brl(m.futureInst)}`);
   L.push(`- Assinaturas: ${brl(m.subsMonthly)}/mês`);
+  if (m.shared) L.push(`- Gastos divididos com outras pessoas: ${brl(m.shared)} são a parte delas e já foram descontados do gasto acima`);
   if (m.unclassified) L.push(`- Lançamentos sem categoria ("A classificar"): ${m.unclassified}`);
   L.push('');
   L.push('## Gasto por categoria');
@@ -211,6 +213,27 @@ export function buildContext(
   if (proj.income !== undefined) L.push(`Renda média usada: ${brl(proj.income)}.`);
   L.push('');
 
+  const goals = data.goals ?? [];
+  if (goals.length) {
+    L.push('## Metas de economia');
+    goals.forEach((g) => {
+      const st = goalStatus(g, period);
+      const name = level === 'completo' ? g.name : pseudo.token('Meta', g.id, g.name);
+      L.push(
+        `- ${name}: alvo ${brl(g.target)}, guardado ${brl(st.saved)} (${pct(st.saved, g.target)})` +
+          (g.deadline ? `, prazo ${monthLabel(g.deadline)}${st.perMonth !== undefined ? `, precisa guardar ${brl(st.perMonth)}/mês` : ''}` : ', sem prazo') +
+          (st.done ? ' — concluída' : ''),
+      );
+    });
+    L.push('');
+  }
+
+  if (level === 'completo' && m.byTag.length) {
+    L.push('## Gasto por etiqueta (definidas pelo usuário)');
+    for (const b of m.byTag) L.push(`- ${b.label}: ${brl(b.value)} (${b.count} lanç.)`);
+    L.push('');
+  }
+
   if (anom.length || bs.over.length || bs.warn.length) {
     L.push('## Sinais de atenção');
     for (const r of bs.over) L.push(`- ${r.category} passou do orçamento: ${brl(r.spent)} de ${brl(r.limit)}`);
@@ -227,7 +250,7 @@ export function buildContext(
     L.push(`## Lançamentos de ${monthLabel(period)}`);
     L.push('data;origem;tipo;categoria;estabelecimento;valor;parcela;assinatura;portador');
     for (const a of m.docs) {
-      const origin = a.st.kind === 'fatura' ? 'cartão' : 'conta';
+      const origin = a.st.source === 'manual' ? 'manual' : a.st.kind === 'fatura' ? 'cartão' : 'conta';
       for (const t of a.txs) {
         if (t.type === 'pagamento' || t.type === 'fatura') continue;
         const person = isPerson(t) || (t.type === 'receita' && (level === 'anonimo' || looksLikePerson(t.desc)));
@@ -238,7 +261,7 @@ export function buildContext(
             t.type,
             t.category,
             t.type === 'estorno' && t.refundOf ? merchant(merchantKey(t.refundOf), t.refundOf, person) : merchant(t.key, t.desc, person),
-            brl(t.amount),
+            brl(t.amount) + (t.note?.split ? ` (dividido; sua parte ${brl(Math.min(t.note.split.mine, t.amount))})` : ''),
             t.inst ? `${t.inst.n}/${t.inst.total}` : '',
             t.sub ? 'sim' : '',
             holder(t.holder),

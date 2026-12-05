@@ -1,4 +1,4 @@
-import type { AppData, Statement } from '../core/types.ts';
+import type { AppData, Goal, ManualTx, Statement, TxNote } from '../core/types.ts';
 import { emptyData } from '../core/analysis.ts';
 
 const KEY = 'raiox:data:v1';
@@ -49,6 +49,47 @@ export function sanitize(raw: unknown): AppData {
       ([, v]) => typeof v === 'number' && Number.isInteger(v) && v > 0,
     ),
   );
+  const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+  base.manual = (Array.isArray(o.manual) ? o.manual : [])
+    .filter((m): m is ManualTx => !!m && typeof m === 'object' && typeof m.id === 'string' && isDate(m.date) && isInt(m.amount) && m.amount !== 0)
+    .map((m) => ({
+      id: m.id,
+      date: m.date,
+      desc: str(m.desc, 120) || 'Lançamento',
+      amount: m.amount,
+      category: str(m.category, 80) || 'A classificar',
+      createdAt: str(m.createdAt, 40),
+      ...(m.method ? { method: str(m.method, 40) } : {}),
+      ...(m.noMatch ? { noMatch: true } : {}),
+    }));
+  base.notes = {};
+  for (const [id, n] of Object.entries(o.notes && typeof o.notes === 'object' ? o.notes : {})) {
+    if (!n || typeof n !== 'object') continue;
+    const x = n as TxNote;
+    const out: TxNote = {};
+    if (Array.isArray(x.tags)) {
+      const tags = x.tags.filter((t): t is string => typeof t === 'string' && !!t.trim()).map((t) => t.slice(0, 40));
+      if (tags.length) out.tags = tags;
+    }
+    if (typeof x.note === 'string' && x.note.trim()) out.note = x.note.slice(0, 500);
+    if (typeof x.category === 'string' && x.category) out.category = x.category.slice(0, 80);
+    if (x.split && typeof x.split === 'object' && isInt(x.split.mine) && x.split.mine >= 0 && typeof x.split.with === 'string' && x.split.with.trim()) {
+      out.split = { mine: x.split.mine, with: x.split.with.slice(0, 60), ...(x.split.settled ? { settled: true } : {}) };
+    }
+    if (Object.keys(out).length) base.notes[id] = out;
+  }
+  base.goals = (Array.isArray(o.goals) ? o.goals : [])
+    .filter((g): g is Goal => !!g && typeof g === 'object' && typeof g.id === 'string' && isInt(g.target) && g.target > 0)
+    .map((g) => ({
+      id: g.id,
+      name: str(g.name, 80) || 'Meta',
+      target: g.target,
+      createdAt: str(g.createdAt, 40),
+      ...(typeof g.deadline === 'string' && /^\d{4}-\d{2}$/.test(g.deadline) ? { deadline: g.deadline } : {}),
+      deposits: (Array.isArray(g.deposits) ? g.deposits : []).filter((d) => d && isDate(d.date) && isInt(d.amount) && d.amount !== 0),
+    }));
   return base;
 }
 

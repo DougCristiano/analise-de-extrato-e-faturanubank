@@ -3,7 +3,7 @@
 import type { AppData, Rule } from './types.ts';
 import type { InstRow } from './analysis.ts';
 import { parseRules } from './categories.ts';
-import { monthView } from './month.ts';
+import { monthPeriods, monthView } from './month.ts';
 import { addMonths, sum } from './text.ts';
 
 export interface ProjectionRow {
@@ -36,7 +36,7 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
   const subscriptions = cur.subsMonthly;
 
   // Base: o mês de referência e até 2 meses anteriores com dados
-  const have = new Set(data.statements.map((s) => s.period));
+  const have = new Set(monthPeriods(data));
   const basis = [period];
   for (let k = 1; k <= 24 && basis.length < 3; k++) {
     const p = addMonths(period, -k);
@@ -44,7 +44,7 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
   }
   const views = basis.map((p) => (p === period ? cur : monthView(data, p, rules)));
   const variable = Math.max(0, Math.round(sum(views.map((v) => v.spend - v.instTotal - v.subsMonthly)) / views.length));
-  const withIncome = views.filter((v) => v.docs.some((d) => d.st.kind === 'extrato') && v.income > 0);
+  const withIncome = views.filter((v) => v.docs.some((d) => d.st.kind === 'extrato' && d.st.source !== 'manual') && v.income > 0);
   const income = withIncome.length ? Math.round(sum(withIncome.map((v) => v.income)) / withIncome.length) : undefined;
 
   const rows: ProjectionRow[] = [];

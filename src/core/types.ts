@@ -60,7 +60,7 @@ export interface Statement {
   id: string;
   kind: DocKind;
   bank: string; // 'nubank' | 'generico' | ...
-  source: 'pdf' | 'csv' | 'planilha';
+  source: 'pdf' | 'csv' | 'planilha' | 'manual';
   fileName: string;
   importedAt: string;
   /** Mês de referência AAAA-MM (fechamento da fatura / último mês do extrato). */
@@ -93,6 +93,56 @@ export interface AppData {
   subs: Record<string, boolean>;
   /** categoria -> limite mensal em centavos */
   budgets?: Record<string, number>;
+  /** lançamentos digitados à mão (dinheiro, outro banco, gasto que ainda não chegou na fatura) */
+  manual?: ManualTx[];
+  /** anotações por lançamento (id da transação ou do lançamento manual) */
+  notes?: Record<string, TxNote>;
+  /** metas de economia */
+  goals?: Goal[];
+}
+
+export interface ManualTx {
+  id: string; // "m:…"
+  date: string; // AAAA-MM-DD
+  desc: string;
+  /** centavos: positivo = gasto, negativo = entrada */
+  amount: number;
+  category: string;
+  /** forma de pagamento livre ("Dinheiro", "Pix", "Outro cartão"…). Dinheiro nunca é conciliado. */
+  method?: string;
+  createdAt: string;
+  /** o usuário disse que não é o mesmo lançamento que o app achou no extrato/fatura */
+  noMatch?: boolean;
+}
+
+/** Divisão de um gasto: quanto é seu e quem deve o resto. */
+export interface Split {
+  mine: number; // centavos (0 ≤ mine ≤ valor)
+  with: string;
+  settled?: boolean;
+}
+
+export interface TxNote {
+  tags?: string[];
+  note?: string;
+  /** categoria só deste lançamento (vence a do estabelecimento) */
+  category?: string;
+  split?: Split;
+}
+
+export interface GoalDeposit {
+  date: string;
+  amount: number; // centavos; negativo = retirada
+}
+
+export interface Goal {
+  id: string;
+  name: string;
+  target: number; // centavos
+  /** mês-limite AAAA-MM */
+  deadline?: string;
+  deposits: GoalDeposit[];
+  createdAt: string;
 }
 
 /** Linha de texto reconstruída a partir do PDF. */

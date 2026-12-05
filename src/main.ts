@@ -4,20 +4,23 @@ import { analyze, emptyData, history, type Analysis, type Bar, type TxView } fro
 import { DEFAULT_RULES, INVEST_CAT, PAYMENT_CAT, PEOPLE, REFUND_CAT, UNCLASSIFIED, parseRules } from './core/categories.ts';
 import { brl, dateBR, dateShort, decimalBR, monthLabel, pct, plural } from './core/format.ts';
 import { addMonths, parseMoney } from './core/text.ts';
-import { baseline, monthPeriods, monthView, type MonthView } from './core/month.ts';
+import { baseline, hasPeriod, monthPeriods, monthView, type MonthView } from './core/month.ts';
 import { budgetStatus, NOT_BUDGETABLE, suggestBudgets, type BudgetRow } from './core/budgets.ts';
 import { columns, hbars, stackedColumns } from './ui/charts.ts';
 import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
 import { allCategories, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
+import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
 
-type Tab = 'inicio' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'inicio' | 'lancamentos' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
   inicio: 'Início',
+  lancamentos: 'Lançamentos',
+  metas: 'Metas',
   orcamentos: 'Orçamentos',
   projecao: 'Próximos meses',
   assistente: 'Assistente',
@@ -50,7 +53,7 @@ let tab: Tab = (prefs.tab as Tab) in TAB_LABELS ? (prefs.tab as Tab) : 'inicio';
 let monthSel: string | undefined = prefs.month;
 let histKind: DocKind = 'fatura';
 let rulesDraft: string | null = null;
-const filters = { q: '', cat: '', holder: '', type: '', inst: false, sub: false, unc: false };
+const filters = { q: '', cat: '', holder: '', type: '', tag: '', inst: false, sub: false, unc: false };
 let current: Analysis | null = null;
 
 const app = document.getElementById('app')!;
@@ -62,9 +65,12 @@ function persist(): void {
   savePrefs({ selectedId, tab, month: monthSel });
 }
 
-const host: Host = {
+const host: Host & PlanHost = {
   data: () => data,
   month: () => monthSel,
+  setMonth: (p: string) => {
+    monthSel = p;
+  },
   monthPicker: () => monthPicker(),
   categories: () => allCategories(data),
   rerender: () => {
@@ -151,7 +157,7 @@ function pickFiles(accept: string, multiple: boolean, cb: (files: File[]) => voi
 const ACCEPT = '.pdf,.csv,.txt,.xls,.xlsx,.ods,application/pdf,text/csv';
 
 function resetFilters(): void {
-  Object.assign(filters, { q: '', cat: '', holder: '', type: '', inst: false, sub: false, unc: false });
+  Object.assign(filters, { q: '', cat: '', holder: '', type: '', tag: '', inst: false, sub: false, unc: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -166,6 +172,8 @@ const ICON_THEME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
 const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV_ICONS: Record<Tab, string> = {
   inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
+  lancamentos: ENTRIES_ICON,
+  metas: GOALS_ICON,
   orcamentos: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>'),
   projecao: svg('<path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/>'),
   assistente: ASSISTANT_ICON,
@@ -212,7 +220,7 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('orcamentos')}${navItem('projecao')}${navItem('assistente')}</div>
+      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
     </nav>
@@ -232,6 +240,7 @@ function emptyState(): string {
       <div class="formats"><span class="badge muted">PDF</span><span class="badge muted">CSV</span><span class="badge muted">XLS</span><span class="badge muted">XLSX</span></div>
       <p class="muted" style="margin-top:14px">Lê faturas do cartão e extratos da conta do Nubank (PDF ou CSV) e planilhas/CSV de outros bancos.</p>
     </div>
+    <p class="muted center">Prefere começar anotando à mão? <button class="btn small" data-action="tab" data-value="lancamentos">Anotar um gasto</button></p>
     <div class="privacy">${ICON_LOCK} Tudo é processado neste computador. Nenhum dado sai daqui.</div>
   </div>`;
 }
@@ -239,6 +248,9 @@ function emptyState(): string {
 function renderTab(st: Statement | undefined): string {
   if (tab === 'regras') return renderRules();
   if (tab === 'orcamentos') return renderBudgets();
+  if (tab === 'lancamentos') return renderEntries(host);
+  if (tab === 'metas') return renderGoals(host);
+  if (tab === 'inicio' && monthSel) return renderHome();
   if (tab === 'projecao') return st ? renderProjection() : emptyState();
   if (tab === 'assistente') return st ? renderAssistant(host) : emptyState();
   if (!st || !current) return emptyState();
@@ -304,11 +316,11 @@ function renderHome(): string {
   const m: MonthView = monthView(data, monthSel, rules);
   const base = baseline(data, monthSel, 3, rules);
   const prevPeriod = addMonths(monthSel, -1);
-  const prev = data.statements.some((s) => s.period === prevPeriod) ? monthView(data, prevPeriod, rules) : undefined;
+  const prev = hasPeriod(data, prevPeriod) ? monthView(data, prevPeriod, rules) : undefined;
   const budgets = data.budgets ?? {};
   const bs = budgetStatus(budgets, m.byCategory, base.byCategory);
   const hasBudget = bs.rows.length > 0;
-  const hasExtrato = m.docs.some((d) => d.st.kind === 'extrato');
+  const hasExtrato = m.docs.some((d) => d.st.kind === 'extrato' && d.st.source !== 'manual');
   const hasFatura = m.docs.some((d) => d.st.kind === 'fatura');
 
   let status: string;
@@ -330,6 +342,7 @@ function renderHome(): string {
   const hero = `<section class="card hero">
     <div class="hero-label">Gasto em ${monthLabel(monthSel)}</div>
     <div class="hero-value num">${brl(m.spend)}</div>
+    ${m.shared ? `<div class="muted small">sua parte — ${brl(m.shared)} de gastos divididos ficam com outras pessoas</div>` : ''}
     <div class="hero-deltas">${delta(m.spend, prev?.spend, `vs ${monthLabel(prevPeriod)}`)}${base.periods.length > 1 || (base.periods.length === 1 && !prev) ? delta(m.spend, base.spend, `vs média de ${plural(base.periods.length, 'mês', 'meses')}`) : ''}${!prev && !base.periods.length ? '<span class="muted">Importe meses anteriores para comparar.</span>' : ''}</div>
     ${status}
     ${m.unclassified ? `<div class="callout warn"><span class="ico">●</span><span>${plural(m.unclassified, 'lançamento', 'lançamentos')} “A classificar”. <button class="btn small" data-action="go-unclassified">Classificar agora</button></span></div>` : ''}
@@ -376,8 +389,12 @@ function renderHome(): string {
   </section>`;
 
   const docsCard = `<section class="card"><header><h2>Documentos do mês</h2></header><ul class="list doc-list">${m.docs
-    .map(
-      (a) => `<li><button type="button" class="doc-link" data-action="open-doc" data-value="${esc(a.st.id)}">
+    .map((a) =>
+      a.st.source === 'manual'
+        ? `<li><button type="button" class="doc-link" data-action="tab" data-value="lancamentos">
+        <span><span class="desc">Lançamentos manuais</span><span class="muted"> · ${plural(a.st.txs.length, 'lançamento')}</span></span>
+        <span class="num">${brl(a.spend)}</span></button></li>`
+        : `<li><button type="button" class="doc-link" data-action="open-doc" data-value="${esc(a.st.id)}">
         <span><span class="desc">${esc(docTitle(a.st))}</span><span class="muted"> · ${esc(bankLabel(a.st))}</span></span>
         <span class="num">${brl(a.spend)}</span></button></li>`,
     )
@@ -387,10 +404,12 @@ function renderHome(): string {
   <div class="stack">
     <div class="grid hero-row">${hero}<div class="grid kpis">${kpis.join('')}</div></div>
     <div class="grid home">
+      ${homeQuickCard(host)}
       ${budgetCard}
       ${catCard}
       ${attentionCard}
       ${projCard}
+      ${homeCards(host, m)}
       ${docsCard}
     </div>
   </div>`;
@@ -769,8 +788,9 @@ function filteredTxs(a: Analysis): TxView[] {
     if (filters.inst && !t.inst) return false;
     if (filters.sub && !t.sub) return false;
     if (filters.unc && t.category !== UNCLASSIFIED) return false;
+    if (filters.tag && !(t.note?.tags ?? []).includes(filters.tag)) return false;
     if (q) {
-      const hay = `${t.desc} ${t.raw} ${t.category} ${t.holder ?? ''} ${t.card ?? ''}`
+      const hay = `${t.desc} ${t.raw} ${t.category} ${t.holder ?? ''} ${t.card ?? ''} ${(t.note?.tags ?? []).join(' ')} ${t.note?.note ?? ''} ${t.note?.split?.with ?? ''}`
         .normalize('NFD')
         .replace(/[̀-ͯ]/g, '')
         .toLowerCase();
@@ -806,16 +826,18 @@ function txRow(t: TxView, cats: string[]): string {
   }
   if (t.holder) tags.push(`<span class="badge muted">${esc(t.holder)}</span>`);
   if (t.card) tags.push(`<span class="badge muted">•••• ${esc(t.card)}</span>`);
+  if (t.note?.category) tags.push(`<span class="badge info" title="Categoria escolhida só para este lançamento">categoria só deste</span>`);
+  tags.push(...noteBadges(t.note, t.amount));
   const fixedCat = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
   const catCell = fixedCat
     ? `<span class="muted">${esc(t.category)}</span>`
-    : `<select data-action="set-cat" data-key="${esc(t.key)}" aria-label="Categoria de ${esc(t.desc)}">${cats
+    : `<select data-action="set-cat" data-key="${esc(t.key)}"${t.note?.category ? ` data-id="${esc(t.id)}"` : ''} aria-label="Categoria de ${esc(t.desc)}">${cats
         .map((c) => `<option${c === t.category ? ' selected' : ''}>${esc(c)}</option>`)
         .join('')}<option value="__new__">+ Nova categoria…</option></select>`;
   const canSub = t.type === 'compra' || t.type === 'encargo';
   return `<tr>
     <td class="date">${dateBR(t.date)}</td>
-    <td><div class="desc" title="${esc(t.raw)}">${esc(t.desc)}</div>${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</td>
+    <td><div class="desc-line"><div class="desc" title="${esc(t.raw)}">${esc(t.desc)}</div>${fixedCat ? '' : noteButton(t.id, !!(t.note && (t.note.tags || t.note.note || t.note.split)))}</div>${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</td>
     <td>${catCell}</td>
     <td class="right">${canSub ? `<input type="checkbox" data-action="toggle-sub" data-key="${esc(t.key)}"${t.sub ? ' checked' : ''} aria-label="Assinatura" title="${esc(t.subReason ?? 'Marcar como assinatura')}">` : ''}</td>
     <td class="num ${t.amount < 0 ? 'neg' : ''}">${brl(t.amount)}</td>
@@ -836,6 +858,7 @@ function renderTxTable(a: Analysis): string {
 function renderTransactions(a: Analysis): string {
   const cats = [...new Set(a.txs.map((t) => t.category))].sort((x, y) => x.localeCompare(y, 'pt-BR'));
   const holders = [...new Set(a.txs.map((t) => t.holder ?? (a.st.kind === 'extrato' ? 'Conta' : 'Titular')))];
+  const docTags = [...new Set(a.txs.flatMap((t) => t.note?.tags ?? []))].sort((x, y) => x.localeCompare(y, 'pt-BR'));
   const typeOpts =
     a.st.kind === 'fatura'
       ? [
@@ -864,20 +887,21 @@ function renderTransactions(a: Analysis): string {
       ${sel('f-cat', filters.cat, [['', 'Todas as categorias'], ...cats.map((c) => [c, c])], 'Categoria')}
       ${holders.length > 1 ? sel('f-holder', filters.holder, [['', 'Todas as pessoas'], ...holders.map((h) => [h, h])], 'Pessoa') : ''}
       ${sel('f-type', filters.type, typeOpts, 'Tipo')}
+      ${docTags.length ? sel('f-tag', filters.tag, [['', 'Todas as etiquetas'], ...docTags.map((x) => [x, '#' + x])], 'Etiqueta') : ''}
       <label class="check"><input type="checkbox" data-action="f-inst"${filters.inst ? ' checked' : ''}> Só parceladas</label>
       <label class="check"><input type="checkbox" data-action="f-sub"${filters.sub ? ' checked' : ''}> Só assinaturas</label>
       <label class="check"><input type="checkbox" data-action="f-unc"${filters.unc ? ' checked' : ''}> Só a classificar</label>
       ${Object.values(filters).some(Boolean) ? '<button class="btn small" data-action="clear-filters">Limpar filtros</button>' : ''}
     </div>
     <div id="tx-table">${renderTxTable(a)}</div>
-    <p class="note">Ao trocar a categoria de uma linha, a escolha vale para todas as compras desse estabelecimento, em todas as faturas.</p>
+    <p class="note">Ao trocar a categoria de uma linha, a escolha vale para todas as compras desse estabelecimento, em todas as faturas. Para mudar só um lançamento, dividir com alguém ou pôr etiquetas, use o botão de etiqueta ao lado da descrição.</p>
   </section>`;
 }
 
 async function exportCsv(a: Analysis): Promise<void> {
   const rows = filteredTxs(a);
   const q = (v: string) => (/[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const lines = [['Data', 'Descrição', 'Categoria', 'Tipo', 'Portador', 'Cartão', 'Parcela', 'Assinatura', 'Valor'].join(';')];
+  const lines = [['Data', 'Descrição', 'Categoria', 'Tipo', 'Portador', 'Cartão', 'Parcela', 'Assinatura', 'Etiquetas', 'Dividido com', 'Sua parte', 'Nota', 'Valor'].join(';')];
   for (const t of rows) {
     lines.push(
       [
@@ -889,6 +913,10 @@ async function exportCsv(a: Analysis): Promise<void> {
         t.card ?? '',
         t.inst ? `${t.inst.n}/${t.inst.total}` : '',
         t.sub ? 'sim' : '',
+        q((t.note?.tags ?? []).join(', ')),
+        q(t.note?.split?.with ?? ''),
+        t.note?.split ? decimalBR(Math.min(t.note.split.mine, t.amount)) : '',
+        q(t.note?.note ?? ''),
         decimalBR(t.amount),
       ].join(';'),
     );
@@ -1014,6 +1042,7 @@ app.addEventListener('click', async (e) => {
   const value = el.dataset.value ?? '';
   const key = el.dataset.key ?? '';
   if (await assistantAction(action, el, host)) return;
+  if (planAction(action, el, host)) return;
   switch (action) {
     case 'tab':
       tab = value as Tab;
@@ -1033,6 +1062,12 @@ app.addEventListener('click', async (e) => {
       const m = monthSel ? monthView(data, monthSel, rules) : undefined;
       const doc = m?.docs.find((a) => a.spendTxs.some((t) => t.category === value)) ?? m?.docs[0];
       if (!doc) break;
+      if (doc.st.source === 'manual') {
+        tab = 'lancamentos';
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
       selectedId = doc.st.id;
       resetFilters();
       filters.cat = value;
@@ -1044,8 +1079,14 @@ app.addEventListener('click', async (e) => {
     case 'go-unclassified': {
       const rules = parseRules(data.rulesText).rules;
       const m = monthSel ? monthView(data, monthSel, rules) : undefined;
-      const doc = m?.docs.find((a) => a.spendTxs.some((t) => t.category === UNCLASSIFIED));
+      const doc = m?.docs.find((a) => a.st.source !== 'manual' && a.spendTxs.some((t) => t.category === UNCLASSIFIED)) ?? m?.docs.find((a) => a.spendTxs.some((t) => t.category === UNCLASSIFIED));
       if (!doc) break;
+      if (doc.st.source === 'manual') {
+        tab = 'lancamentos';
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
       selectedId = doc.st.id;
       resetFilters();
       filters.unc = true;
@@ -1214,6 +1255,7 @@ app.addEventListener('click', async (e) => {
 app.addEventListener('keydown', (e) => {
   const el = e.target as HTMLElement;
   if (assistantKeydown(e, host)) return;
+  if (planKeydown(e, host)) return;
   if ((e.key === 'Enter' || e.key === ' ') && el.classList.contains('dropzone')) {
     e.preventDefault();
     el.click();
@@ -1225,6 +1267,7 @@ app.addEventListener('change', (e) => {
   const action = el.dataset?.action;
   if (!action) return;
   if (assistantChange(action, el, host)) return;
+  if (planChange(action, el, host)) return;
   switch (action) {
     case 'select-doc':
       selectedId = el.value;
@@ -1277,6 +1320,16 @@ app.addEventListener('change', (e) => {
         }
         cat = name;
       }
+      const txId = el.dataset.id;
+      if (txId) {
+        // este lançamento tem categoria própria: troca só ela
+        (data.notes ??= {})[txId] = { ...data.notes[txId], category: cat };
+        persist();
+        current = current ? analyze(current.st, { data }) : null;
+        refreshTable();
+        toast(`“${cat}” salvo só para este lançamento.`);
+        break;
+      }
       data.overrides[key] = cat;
       persist();
       current = current ? analyze(current.st, { data }) : null;
@@ -1301,6 +1354,10 @@ app.addEventListener('change', (e) => {
       filters.holder = el.value;
       render();
       break;
+    case 'f-tag':
+      filters.tag = el.value;
+      render();
+      break;
     case 'f-type':
       filters.type = el.value;
       render();
@@ -1317,6 +1374,7 @@ app.addEventListener('change', (e) => {
 app.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement;
   assistantInput(el);
+  planInput(el, host);
   if (el.dataset?.action === 'search') {
     filters.q = el.value;
     refreshTable();
@@ -1348,6 +1406,18 @@ window.addEventListener('drop', (e) => {
   document.getElementById('drop')?.classList.remove('show');
   const files = [...(e.dataTransfer?.files ?? [])];
   if (files.length) void importFiles(files);
+});
+
+// Atalho N: anotar um gasto de qualquer tela
+window.addEventListener('keydown', (e) => {
+  if (!quickShortcut(e) || document.querySelector('dialog[open]')) return;
+  e.preventDefault();
+  if (!document.getElementById('q-text')) {
+    tab = 'lancamentos';
+    render();
+    window.scrollTo(0, 0);
+  }
+  focusQuick();
 });
 
 installTooltip();

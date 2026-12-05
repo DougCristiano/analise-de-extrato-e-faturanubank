@@ -3,7 +3,7 @@
 import type { AppData, Rule } from './types.ts';
 import { parseRules, UNCLASSIFIED } from './categories.ts';
 import { NOT_BUDGETABLE } from './budgets.ts';
-import { baseline, monthView } from './month.ts';
+import { baseline, hasPeriod, monthView } from './month.ts';
 import { addMonths } from './text.ts';
 import { brl, monthLabel, pct, plural } from './format.ts';
 
@@ -56,7 +56,7 @@ export function anomalies(data: AppData, period: string, rules: Rule[] = parseRu
 
   // Assinatura mais cara que no mês anterior
   const prevPeriod = addMonths(period, -1);
-  if (data.statements.some((s) => s.period === prevPeriod)) {
+  if (hasPeriod(data, prevPeriod)) {
     const prev = monthView(data, prevPeriod, rules);
     const prevSubs = new Map(prev.docs.flatMap((a) => a.subscriptions).map((s) => [s.key, s]));
     for (const s of cur.docs.flatMap((a) => a.subscriptions)) {

@@ -4,6 +4,7 @@ import type { AppData, Rule, Statement } from './types.ts';
 import { analyze, type Analysis, type Bar } from './analysis.ts';
 import { parseRules, UNCLASSIFIED } from './categories.ts';
 import { addMonths, sum } from './text.ts';
+import { manualPeriods, manualStatement, othersShare } from './planning.ts';
 
 export interface MonthView {
   period: string;
@@ -16,11 +17,20 @@ export interface MonthView {
   byCategory: Bar[];
   alerts: string[];
   unclassified: number;
+  /** parte de terceiros nos gastos divididos (já descontada de spend e byCategory) */
+  shared: number;
+  /** gasto (sua parte) por etiqueta */
+  byTag: Bar[];
 }
 
 /** Meses de referência com algum documento, do mais recente para o mais antigo. */
 export function monthPeriods(data: AppData): string[] {
-  return [...new Set(data.statements.map((s) => s.period))].sort().reverse();
+  return [...new Set([...data.statements.map((s) => s.period), ...manualPeriods(data)])].sort().reverse();
+}
+
+/** O mês tem algum documento importado ou lançamento manual? */
+export function hasPeriod(data: AppData, period: string): boolean {
+  return data.statements.some((s) => s.period === period) || manualPeriods(data).includes(period);
 }
 
 function mergeBars(lists: Bar[][]): Bar[] {
@@ -40,18 +50,43 @@ export function monthView(data: AppData, period: string, rules: Rule[] = parseRu
   const sts: Statement[] = data.statements
     .filter((s) => s.period === period)
     .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'fatura' ? -1 : 1));
+  const manual = manualStatement(data, period);
+  if (manual) sts.push(manual);
   const docs = sts.map((st) => analyze(st, { data, rules }));
+  // divisões: só a sua parte conta como gasto do mês
+  const shareByCat = new Map<string, number>();
+  const tags = new Map<string, Bar>();
+  let shared = 0;
+  for (const t of docs.flatMap((a) => a.spendTxs)) {
+    const other = othersShare(t.amount, t.note);
+    if (other) {
+      shared += other;
+      shareByCat.set(t.category, (shareByCat.get(t.category) ?? 0) + other);
+    }
+    for (const tag of t.note?.tags ?? []) {
+      const b = tags.get(tag) ?? { label: tag, value: 0, count: 0 };
+      b.value += t.amount - other;
+      b.count++;
+      tags.set(tag, b);
+    }
+  }
+  const byCategory = mergeBars(docs.map((a) => a.byCategory))
+    .map((b) => ({ ...b, value: b.value - (shareByCat.get(b.label) ?? 0) }))
+    .filter((b) => b.value !== 0)
+    .sort((a, b) => b.value - a.value);
   return {
     period,
     docs,
-    spend: sum(docs.map((a) => a.spend)),
+    spend: sum(docs.map((a) => a.spend)) - shared,
     income: sum(docs.map((a) => a.income)),
     instTotal: sum(docs.map((a) => a.instTotal)),
     futureInst: sum(docs.map((a) => a.futureInst)),
     subsMonthly: sum(docs.map((a) => a.subsMonthly)),
-    byCategory: mergeBars(docs.map((a) => a.byCategory)),
+    byCategory,
     alerts: docs.flatMap((a) => a.alerts),
     unclassified: sum(docs.map((a) => a.spendTxs.filter((t) => t.category === UNCLASSIFIED).length)),
+    shared,
+    byTag: [...tags.values()].sort((a, b) => b.value - a.value),
   };
 }
 
@@ -64,7 +99,7 @@ export interface MonthBaseline {
 
 /** Média dos até `n` meses anteriores a `period` que têm dados. */
 export function baseline(data: AppData, period: string, n = 3, rules: Rule[] = parseRules(data.rulesText).rules): MonthBaseline {
-  const have = new Set(data.statements.map((s) => s.period));
+  const have = new Set(monthPeriods(data));
   const periods: string[] = [];
   for (let k = 1; k <= 24 && periods.length < n; k++) {
     const p = addMonths(period, -k);

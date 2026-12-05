@@ -97,7 +97,7 @@ async function ensureKey(host: Host): Promise<void> {
 function tokenHtml(conv: Conversation | null) {
   return (escaped: string) =>
     conv
-      ? escaped.replace(/\[(Loja|Pessoa|Portador|Serviço) \d+\]/g, (m) => {
+      ? escaped.replace(/\[(Loja|Pessoa|Portador|Serviço|Meta) \d+\]/g, (m) => {
           const real = conv.ctx.pseudonyms.real(m);
           return real ? `<span class="pseudo" data-tip="${esc(`Enviado ao Claude como ${m}\nO nome real só existe neste computador.`)}">${esc(real)}</span>` : m;
         })

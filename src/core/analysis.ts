@@ -1,4 +1,5 @@
-import type { AppData, PayRole, Rule, Statement, Tx } from './types.ts';
+import type { AppData, PayRole, Rule, Statement, Tx, TxNote } from './types.ts';
+import { effectiveNotes } from './planning.ts';
 import { categorize, DEFAULT_RULES, parseRules, PEOPLE, UNCLASSIFIED } from './categories.ts';
 import { amountDue, splitPayments, type PaymentSplit } from './payments.ts';
 import { detectSubscription } from './subscriptions.ts';
@@ -14,6 +15,8 @@ export interface TxView extends Tx {
   payRole?: PayRole;
   payPrev?: number;
   payCur?: number;
+  /** etiquetas, nota, categoria do lançamento e divisão */
+  note?: TxNote;
 }
 
 export interface Bar {
@@ -150,11 +153,15 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
   const rules = ctx.rules ?? parseRules(data.rulesText).rules;
   const all = data.statements;
   const catCtx = { rules, overrides: data.overrides };
+  const notes = effectiveNotes(data).byId;
 
   const txs: TxView[] = st.txs.map((t) => {
-    const category = categorize(t, catCtx);
+    const note = notes.get(t.id);
+    const fixed = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
+    const category = (!fixed && note?.category) || categorize(t, catCtx);
     const info = detectSubscription(t, st, all, data.subs, category);
     const v: TxView = { ...t, category, sub: info.sub };
+    if (note) v.note = note;
     if (info.reason) v.subReason = info.reason;
     if (info.name) v.subName = info.name;
     if (info.streaming) v.streaming = true;
@@ -375,5 +382,5 @@ export function history(data: AppData, kind: Statement['kind']): { rows: History
 }
 
 export function emptyData(): AppData {
-  return { version: 1, statements: [], rulesText: DEFAULT_RULES, overrides: {}, subs: {}, budgets: {} };
+  return { version: 1, statements: [], rulesText: DEFAULT_RULES, overrides: {}, subs: {}, budgets: {}, manual: [], notes: {}, goals: [] };
 }
