@@ -7,6 +7,7 @@ const PREFS = 'raiox:prefs:v1';
 export interface Prefs {
   selectedId?: string;
   tab?: string;
+  month?: string;
 }
 
 function safeGet(key: string): string | null {
@@ -43,6 +44,11 @@ export function sanitize(raw: unknown): AppData {
     Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean>;
   base.overrides = strMap(o.overrides);
   base.subs = boolMap(o.subs);
+  base.budgets = Object.fromEntries(
+    Object.entries(o.budgets && typeof o.budgets === 'object' ? o.budgets : {}).filter(
+      ([, v]) => typeof v === 'number' && Number.isInteger(v) && v > 0,
+    ),
+  );
   return base;
 }
 

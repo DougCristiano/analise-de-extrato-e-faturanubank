@@ -16,8 +16,9 @@
         "title": "Raio-X da Fatura",
         "width": 1280,
         "height": 860,
-        "minWidth": 900,
-        "minHeight": 600,
+        "minWidth": 420,
+        "minHeight": 520,
+        "maximized": true,
         "dragDropEnabled": false,
         "center": true
       }

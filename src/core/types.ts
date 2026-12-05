@@ -91,6 +91,8 @@ export interface AppData {
   overrides: Record<string, string>;
   /** chave -> true (é assinatura) | false (não é) */
   subs: Record<string, boolean>;
+  /** categoria -> limite mensal em centavos */
+  budgets?: Record<string, number>;
 }
 
 /** Linha de texto reconstruída a partir do PDF. */

@@ -4,6 +4,8 @@ App desktop para analisar **faturas de cartão de crédito** e **extratos da con
 Nada é enviado para servidor nenhum: o PDF/CSV/planilha é lido e analisado no seu computador.
 
 - **Entrada:** PDF (foco no Nubank: fatura e extrato), CSV, XLS, XLSX e ODS — vários arquivos de uma vez, pelo botão ou arrastando para qualquer lugar da janela.
+- **Início:** o mês inteiro (fatura do cartão + extrato da conta, sem contar o pagamento da fatura duas vezes), comparado com o mês anterior e com a média, com o andamento dos orçamentos e o que pede atenção.
+- **Orçamentos:** limite mensal por categoria, com alerta a partir de 80% e sugestão automática pela média dos últimos meses.
 - **Resumo:** gasto do período, parcelas, assinaturas, parcelas futuras, “Como fecha a conta” (com o selo **✓ bate com a fatura**), destaques automáticos e gráficos por categoria, pessoa, cartão, estabelecimento e dia.
 - **Parcelas**, **Assinaturas**, **Transações** (busca, filtros, categoria por linha, exportar CSV), **Histórico** (mês a mês com ▲▼) e **Regras** (editor de categorias, backup JSON).
 - **Extrato da conta:** entradas × gastos, saldo inicial/final conferido; pagamentos de fatura e aplicações ficam fora do gasto (as compras do cartão já estão na fatura).

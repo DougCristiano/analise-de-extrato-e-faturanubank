@@ -1,17 +1,21 @@
 import './styles.css';
 import type { AppData, DocKind, Statement } from './core/types.ts';
-import { analyze, history, type Analysis, type Bar, type TxView } from './core/analysis.ts';
+import { analyze, emptyData, history, type Analysis, type Bar, type TxView } from './core/analysis.ts';
 import { DEFAULT_RULES, INVEST_CAT, PAYMENT_CAT, PEOPLE, REFUND_CAT, UNCLASSIFIED, parseRules } from './core/categories.ts';
 import { brl, dateBR, dateShort, decimalBR, monthLabel, pct, plural } from './core/format.ts';
-import { addMonths } from './core/text.ts';
+import { addMonths, parseMoney } from './core/text.ts';
+import { baseline, monthPeriods, monthView, type MonthView } from './core/month.ts';
+import { budgetStatus, NOT_BUDGETABLE, suggestBudgets, type BudgetRow } from './core/budgets.ts';
 import { columns, hbars } from './ui/charts.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
 
-type Tab = 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'inicio' | 'orcamentos' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
+  inicio: 'Início',
+  orcamentos: 'Orçamentos',
   resumo: 'Resumo',
   parcelas: 'Parcelas',
   assinaturas: 'Assinaturas',
@@ -37,7 +41,8 @@ const TYPE_LABELS: Record<string, string> = {
 let data: AppData = loadData();
 const prefs = loadPrefs();
 let selectedId: string | undefined = prefs.selectedId;
-let tab: Tab = (prefs.tab as Tab) in TAB_LABELS ? (prefs.tab as Tab) : 'resumo';
+let tab: Tab = (prefs.tab as Tab) in TAB_LABELS ? (prefs.tab as Tab) : 'inicio';
+let monthSel: string | undefined = prefs.month;
 let histKind: DocKind = 'fatura';
 let rulesDraft: string | null = null;
 const filters = { q: '', cat: '', holder: '', type: '', inst: false, sub: false, unc: false };
@@ -49,7 +54,7 @@ if (theme) document.documentElement.dataset.theme = theme;
 
 function persist(): void {
   if (!saveData(data)) toast('Não consegui salvar no armazenamento local (espaço cheio?). Exporte um backup.', 'error');
-  savePrefs({ selectedId, tab });
+  savePrefs({ selectedId, tab, month: monthSel });
 }
 
 function sortedStatements(): Statement[] {
@@ -100,7 +105,8 @@ async function importFiles(files: File[]): Promise<void> {
     }
     if (lastId) {
       selectedId = lastId;
-      if (tab === 'regras' || tab === 'historico') tab = 'resumo';
+      monthSel = data.statements.find((s) => s.id === lastId)?.period;
+      if (tab === 'regras' || tab === 'historico') tab = 'inicio';
       resetFilters();
       persist();
       render();
@@ -139,49 +145,66 @@ const ICON_LOCK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" s
 const ICON_UPLOAD = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>`;
 const ICON_THEME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
 
+const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const NAV_ICONS: Record<Tab, string> = {
+  inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
+  orcamentos: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>'),
+  resumo: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 16v1M12 11v6M16 8v9"/>'),
+  parcelas: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  assinaturas: svg('<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>'),
+  transacoes: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  historico: svg('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/>'),
+  regras: svg('<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'),
+};
+const DOC_TABS: Tab[] = ['resumo', 'parcelas', 'assinaturas', 'transacoes'];
+
+function navItem(t: Tab, count = ''): string {
+  return `<button class="nav-item" data-action="tab" data-value="${t}" aria-current="${t === tab ? 'page' : 'false'}">${NAV_ICONS[t]}<span class="nav-label">${TAB_LABELS[t]}</span>${count}</button>`;
+}
+
 function render(): void {
   const st = selected();
   if (st && st.id !== selectedId) selectedId = st.id;
   current = st ? analyze(st, { data }) : null;
   if (current && tab === 'parcelas' && st!.kind === 'extrato') tab = 'resumo';
+  const periods = monthPeriods(data);
+  if (!monthSel || !periods.includes(monthSel)) monthSel = periods[0];
 
   const docOptions = sortedStatements()
     .map((s) => `<option value="${esc(s.id)}"${s.id === st?.id ? ' selected' : ''}>${esc(docTitle(s))} · ${esc(bankLabel(s))}</option>`)
     .join('');
+  const count = (n: number) => (n ? `<span class="count">${n}</span>` : '');
+  const docNav = st
+    ? DOC_TABS.filter((t) => !(t === 'parcelas' && st.kind === 'extrato'))
+        .map((t) =>
+          navItem(
+            t,
+            current && t === 'parcelas' ? count(current.installments.length) : current && t === 'assinaturas' ? count(current.subscriptions.length) : current && t === 'transacoes' ? count(current.txs.length) : '',
+          ),
+        )
+        .join('')
+    : '';
 
-  const tabs = (Object.keys(TAB_LABELS) as Tab[])
-    .filter((t) => !(t === 'parcelas' && st?.kind === 'extrato'))
-    .map((t) => {
-      let count = '';
-      if (current && t === 'parcelas' && current.installments.length) count = `<span class="count">${current.installments.length}</span>`;
-      if (current && t === 'assinaturas' && current.subscriptions.length) count = `<span class="count">${current.subscriptions.length}</span>`;
-      if (current && t === 'transacoes') count = `<span class="count">${current.txs.length}</span>`;
-      return `<button class="tab" role="tab" aria-selected="${t === tab}" data-action="tab" data-value="${t}">${TAB_LABELS[t]}${count}</button>`;
-    })
-    .join('');
+  const side = `<aside class="sidebar">
+    <div class="side-top">
+      <div class="brand">${ICON_LOGO}<span>Raio-X da Fatura</span></div>
+      <button class="btn primary side-import" data-action="import" title="Importar faturas e extratos">${ICON_UPLOAD}<span class="nav-label">Importar</span></button>
+      <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
+    </div>
+    <nav class="nav" aria-label="Seções">
+      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('orcamentos')}</div>
+      ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
+      <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
+    </nav>
+    <div class="side-foot">${ICON_LOCK}<span>Tudo fica neste computador</span></div>
+  </aside>`;
 
-  const top = `<header class="topbar">
-    <div class="brand">${ICON_LOGO}<span>Raio-X da Fatura</span></div>
-    ${st ? `<select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>` : ''}
-    <span class="spacer"></span>
-    <button class="btn primary" data-action="import">${ICON_UPLOAD} Importar arquivos</button>
-    <button class="btn icon" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
-  </header>`;
-
-  let body: string;
-  if (!st && tab !== 'regras') {
-    body = emptyState();
-  } else {
-    body = `<nav class="tabs" role="tablist">${tabs}</nav><main>${renderTab(st)}</main>`;
-  }
-  if (!st && tab === 'regras') body = `<nav class="tabs" role="tablist">${tabs}</nav><main>${renderRules()}</main>`;
-
-  app.innerHTML = top + body + `<div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
+  app.innerHTML = `<div class="shell">${side}<main>${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
   persist();
 }
 
 function emptyState(): string {
-  return `<main><div class="empty">
+  return `<div class="empty">
     <div class="dropzone" data-action="import" role="button" tabindex="0">
       ${ICON_LOGO.replace('width="28" height="28"', 'width="56" height="56"')}
       <h1>Arraste sua fatura ou extrato aqui</h1>
@@ -190,13 +213,16 @@ function emptyState(): string {
       <p class="muted" style="margin-top:14px">Lê faturas do cartão e extratos da conta do Nubank (PDF ou CSV) e planilhas/CSV de outros bancos.</p>
     </div>
     <div class="privacy">${ICON_LOCK} Tudo é processado neste computador. Nenhum dado sai daqui.</div>
-  </div></main>`;
+  </div>`;
 }
 
 function renderTab(st: Statement | undefined): string {
   if (tab === 'regras') return renderRules();
+  if (tab === 'orcamentos') return renderBudgets();
   if (!st || !current) return emptyState();
   switch (tab) {
+    case 'inicio':
+      return renderHome();
     case 'resumo':
       return renderSummary(current);
     case 'parcelas':
@@ -210,6 +236,189 @@ function renderTab(st: Statement | undefined): string {
     default:
       return '';
   }
+}
+
+// ----- Início e orçamentos -----
+
+function monthPicker(): string {
+  const periods = monthPeriods(data);
+  if (!periods.length || !monthSel) return '';
+  const i = periods.indexOf(monthSel);
+  const older = periods[i + 1];
+  const newer = periods[i - 1];
+  return `<div class="month-picker">
+    <button class="btn icon" data-action="month" data-value="${esc(older ?? '')}" ${older ? '' : 'disabled'} aria-label="Mês anterior">‹</button>
+    <select data-action="month-select" aria-label="Mês">${periods.map((p) => `<option value="${p}"${p === monthSel ? ' selected' : ''}>${monthLabel(p)}</option>`).join('')}</select>
+    <button class="btn icon" data-action="month" data-value="${esc(newer ?? '')}" ${newer ? '' : 'disabled'} aria-label="Próximo mês">›</button>
+  </div>`;
+}
+
+function delta(cur: number, ref: number | undefined, label: string): string {
+  if (!ref) return '';
+  const up = cur > ref;
+  if (cur === ref) return `<span class="delta">= ${label}</span>`;
+  return `<span class="delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${pct(Math.abs(cur - ref), ref)} ${label}</span>`;
+}
+
+function meter(ratio: number, level: string): string {
+  const w = Math.min(100, ratio * 100);
+  return `<span class="meter lvl-${level}"><span style="width:${w.toFixed(1)}%"></span></span>`;
+}
+
+const LEVEL_TEXT: Record<string, string> = { ok: 'no ritmo', warn: 'perto do limite', over: 'estourou' };
+
+function budgetRowHtml(r: BudgetRow): string {
+  const tip = `${r.category}\nGasto ${brl(r.spent)} de ${brl(r.limit)} (${pct(r.spent, r.limit)})${r.avg !== undefined ? `\nMédia dos meses anteriores: ${brl(r.avg)}` : ''}`;
+  return `<button type="button" class="budget-row" data-action="month-cat" data-value="${esc(r.category)}" data-tip="${esc(tip)}">
+    <span class="b-head"><span class="b-cat">${esc(r.category)}</span><span class="b-val num">${brl(r.spent)} <span class="muted">/ ${brl(r.limit)}</span></span></span>
+    ${meter(r.ratio, r.level)}
+    <span class="b-foot"><span class="lvl-text lvl-${r.level}">${LEVEL_TEXT[r.level]}</span><span class="muted num">${r.left >= 0 ? `sobram ${brl(r.left)}` : `passou ${brl(-r.left)}`}</span></span>
+  </button>`;
+}
+
+function renderHome(): string {
+  if (!monthSel) return emptyState();
+  const rules = parseRules(data.rulesText).rules;
+  const m: MonthView = monthView(data, monthSel, rules);
+  const base = baseline(data, monthSel, 3, rules);
+  const prevPeriod = addMonths(monthSel, -1);
+  const prev = data.statements.some((s) => s.period === prevPeriod) ? monthView(data, prevPeriod, rules) : undefined;
+  const budgets = data.budgets ?? {};
+  const bs = budgetStatus(budgets, m.byCategory, base.byCategory);
+  const hasBudget = bs.rows.length > 0;
+  const hasExtrato = m.docs.some((d) => d.st.kind === 'extrato');
+  const hasFatura = m.docs.some((d) => d.st.kind === 'fatura');
+
+  let status: string;
+  if (hasBudget) {
+    const lvl = bs.over.length ? 'over' : bs.warn.length ? 'warn' : 'ok';
+    const msg = bs.over.length
+      ? `${plural(bs.over.length, 'categoria passou', 'categorias passaram')} do orçamento`
+      : bs.warn.length
+        ? `${plural(bs.warn.length, 'categoria está perto', 'categorias estão perto')} do limite`
+        : 'Tudo dentro do orçamento';
+    status = `<div class="hero-budget">
+      <div class="hero-budget-head"><span class="lvl-text lvl-${lvl}">${msg}</span><span class="num muted">${brl(bs.spent)} de ${brl(bs.limit)} orçados</span></div>
+      ${meter(bs.limit ? bs.spent / bs.limit : 0, lvl)}
+    </div>`;
+  } else {
+    status = `<div class="callout info"><span class="ico">◎</span><span>Defina limites por categoria para saber se o mês está no ritmo. <button class="btn small" data-action="tab" data-value="orcamentos">Criar orçamentos</button></span></div>`;
+  }
+
+  const hero = `<section class="card hero">
+    <div class="hero-label">Gasto em ${monthLabel(monthSel)}</div>
+    <div class="hero-value num">${brl(m.spend)}</div>
+    <div class="hero-deltas">${delta(m.spend, prev?.spend, `vs ${monthLabel(prevPeriod)}`)}${base.periods.length > 1 || (base.periods.length === 1 && !prev) ? delta(m.spend, base.spend, `vs média de ${plural(base.periods.length, 'mês', 'meses')}`) : ''}${!prev && !base.periods.length ? '<span class="muted">Importe meses anteriores para comparar.</span>' : ''}</div>
+    ${status}
+    ${m.unclassified ? `<div class="callout warn"><span class="ico">●</span><span>${plural(m.unclassified, 'lançamento', 'lançamentos')} “A classificar”. <button class="btn small" data-action="go-unclassified">Classificar agora</button></span></div>` : ''}
+  </section>`;
+
+  const kpis = [
+    hasExtrato ? kpi('Entradas', brl(m.income), m.income ? `sobra ${brl(m.income - m.spend)} depois dos gastos` : '') : '',
+    hasFatura ? kpi('Parcelas no mês', brl(m.instTotal), `${pct(m.instTotal, m.spend)} do gasto`) : '',
+    kpi('Assinaturas / mês', brl(m.subsMonthly), `${brl(m.subsMonthly * 12)} por ano`),
+    hasFatura ? kpi('Parcelas futuras', brl(m.futureInst), 'já comprometidas') : '',
+  ].filter(Boolean);
+
+  const budgetCard = hasBudget
+    ? `<section class="card"><header><h2>Orçamentos</h2><button class="btn small" data-action="tab" data-value="orcamentos">Editar</button></header>
+        <div class="budget-list">${bs.rows.map(budgetRowHtml).join('')}</div>
+        ${bs.unbudgeted.length ? `<p class="note">Fora do orçamento: ${brl(bs.unbudgeted.reduce((s, b) => s + b.value, 0))} em ${plural(bs.unbudgeted.length, 'categoria')} (${esc(bs.unbudgeted.slice(0, 3).map((b) => b.label).join(', '))}${bs.unbudgeted.length > 3 ? '…' : ''}).</p>` : ''}
+      </section>`
+    : '';
+
+  const catBars = m.byCategory.map((b) => {
+    const avg = base.byCategory.get(b.label);
+    return avg ? { ...b, hint: `Média dos meses anteriores: ${brl(avg)}` } : b;
+  });
+  const catCard = card('Gastos por categoria', hbars(catBars, { total: m.spend, action: 'month-cat', max: 30 }), 'clique para ver as transações');
+
+  const attention: string[] = [];
+  for (const r of bs.over) attention.push(`<li class="callout bad"><span class="ico">●</span><span><b>${esc(r.category)}</b> passou ${brl(-r.left)} do orçamento.</span></li>`);
+  for (const r of bs.warn) attention.push(`<li class="callout warn"><span class="ico">●</span><span><b>${esc(r.category)}</b> já usou ${pct(r.spent, r.limit)} do orçamento.</span></li>`);
+  for (const t of [...new Set(m.alerts)]) attention.push(`<li class="callout ${/não bateu/.test(t) ? 'bad' : 'warn'}"><span class="ico">⚠</span><span>${esc(t)}</span></li>`);
+  const attentionCard = attention.length ? `<section class="card"><header><h2>Atenção</h2></header><ul class="list">${attention.join('')}</ul></section>` : '';
+
+  const docsCard = `<section class="card"><header><h2>Documentos do mês</h2></header><ul class="list doc-list">${m.docs
+    .map(
+      (a) => `<li><button type="button" class="doc-link" data-action="open-doc" data-value="${esc(a.st.id)}">
+        <span><span class="desc">${esc(docTitle(a.st))}</span><span class="muted"> · ${esc(bankLabel(a.st))}</span></span>
+        <span class="num">${brl(a.spend)}</span></button></li>`,
+    )
+    .join('')}</ul></section>`;
+
+  return `<div class="page-head"><div><h1>Início</h1><div class="meta">Fatura do cartão e extrato da conta de ${monthLabel(monthSel)} juntos, sem contar o pagamento da fatura duas vezes.</div></div>${monthPicker()}</div>
+  <div class="stack">
+    <div class="grid hero-row">${hero}<div class="grid kpis">${kpis.join('')}</div></div>
+    <div class="grid home">
+      ${budgetCard}
+      ${catCard}
+      <div class="stack">${attentionCard}${docsCard}</div>
+    </div>
+  </div>`;
+}
+
+function budgetCategories(spent: Map<string, number>, avg: Map<string, number>): string[] {
+  const set = new Set<string>();
+  for (const r of parseRules(data.rulesText).rules) set.add(r.category);
+  for (const v of Object.values(data.overrides)) set.add(v);
+  for (const k of Object.keys(data.budgets ?? {})) set.add(k);
+  for (const k of spent.keys()) set.add(k);
+  for (const k of avg.keys()) set.add(k);
+  set.add(PEOPLE);
+  set.delete(UNCLASSIFIED);
+  for (const c of NOT_BUDGETABLE) set.delete(c);
+  const weight = (c: string) => Math.max(avg.get(c) ?? 0, spent.get(c) ?? 0);
+  return [...set].sort((a, b) => weight(b) - weight(a) || a.localeCompare(b, 'pt-BR'));
+}
+
+function moneyInput(cents: number | undefined): string {
+  return cents ? decimalBR(cents).replace(/\B(?=(\d{3})+(?!\d))/, '.') : '';
+}
+
+function renderBudgets(): string {
+  const rules = parseRules(data.rulesText).rules;
+  const budgets = data.budgets ?? {};
+  const m = monthSel ? monthView(data, monthSel, rules) : undefined;
+  const base = monthSel ? baseline(data, monthSel, 3, rules) : { periods: [], spend: 0, byCategory: new Map<string, number>() };
+  // média para sugestão: inclui o mês selecionado quando não há meses anteriores
+  const avg = base.periods.length || !m ? base.byCategory : new Map(m.byCategory.map((b) => [b.label, b.value]));
+  const spent = new Map((m?.byCategory ?? []).map((b) => [b.label, b.value]));
+  const bs = budgetStatus(budgets, m?.byCategory ?? [], base.byCategory);
+  const rowsByCat = new Map(bs.rows.map((r) => [r.category, r]));
+  const cats = budgetCategories(spent, avg);
+  const avgLabel = base.periods.length ? `Média ${plural(base.periods.length, 'mês', 'meses')}` : 'Referência';
+
+  const rows = cats
+    .map((c) => {
+      const r = rowsByCat.get(c);
+      const sp = Math.max(0, spent.get(c) ?? 0);
+      return `<tr>
+        <td><div class="desc">${esc(c)}</div></td>
+        <td class="num muted">${avg.get(c) ? brl(avg.get(c)!) : '—'}</td>
+        <td class="num">${sp ? brl(sp) : '<span class="muted">—</span>'}</td>
+        <td class="num"><span class="money-input"><span>R$</span><input type="text" inputmode="decimal" data-action="budget-set" data-key="${esc(c)}" value="${esc(moneyInput(budgets[c]))}" placeholder="sem limite" aria-label="Limite mensal de ${esc(c)}"></span></td>
+        <td class="b-use">${r ? `${meter(r.ratio, r.level)}<span class="lvl-text lvl-${r.level} num">${pct(r.spent, r.limit)}</span>` : ''}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const unb = bs.unbudgeted.reduce((s, b) => s + b.value, 0);
+  return `<div class="page-head"><div><h1>Orçamentos</h1><div class="meta">Limite mensal por categoria. O uso é calculado com a fatura e o extrato do mês${monthSel ? ` (${monthLabel(monthSel)})` : ''}.</div></div>
+    <div class="head-actions">${monthPicker()}<button class="btn" data-action="budget-suggest" title="Preenche as categorias sem limite com a média arredondada">Sugerir pela média</button>${Object.keys(budgets).length ? '<button class="btn danger" data-action="budget-clear">Limpar</button>' : ''}</div></div>
+  <div class="stack">
+    <div class="grid kpis">
+      ${kpi('Orçado por mês', brl(bs.limit), plural(bs.rows.length, 'categoria'))}
+      ${kpi('Gasto nas categorias orçadas', brl(bs.spent), bs.limit ? `${pct(bs.spent, bs.limit)} do orçado` : '')}
+      ${kpi(bs.limit - bs.spent >= 0 ? 'Ainda dá para gastar' : 'Acima do orçado', brl(Math.abs(bs.limit - bs.spent)), bs.over.length ? `${plural(bs.over.length, 'categoria estourada', 'categorias estouradas')}` : '')}
+      ${kpi('Fora do orçamento', brl(unb), unb ? `${plural(bs.unbudgeted.length, 'categoria')} sem limite` : 'tudo coberto')}
+    </div>
+    <section class="card"><div class="table-wrap"><table class="data budgets">
+      <thead><tr><th>Categoria</th><th class="num">${avgLabel}</th><th class="num">${monthSel ? monthLabel(monthSel) : 'Mês'}</th><th class="num">Limite mensal</th><th>Uso</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <p class="note">Digite o limite e saia do campo para salvar; deixe em branco para não orçar. A partir de 80% do limite a categoria fica em alerta.</p></section>
+  </div>`;
 }
 
 function pageHead(a: Analysis, extra = ''): string {
@@ -526,7 +735,7 @@ function renderTxTable(a: Analysis): string {
   const rows = filteredTxs(a);
   const cats = categoryOptions();
   const total = rows.reduce((s, t) => s + t.amount, 0);
-  return `<div class="table-wrap"><table class="data">
+  return `<div class="table-wrap"><table class="data tx">
     <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="right">Assinatura</th><th class="num">Valor</th></tr></thead>
     <tbody>${rows.length ? rows.map((t) => txRow(t, cats)).join('') : '<tr><td colspan="5" class="muted">Nenhum lançamento com esses filtros.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="4">${plural(rows.length, 'lançamento')}</td><td class="num">${brl(total)}</td></tr></tfoot>
@@ -720,6 +929,67 @@ app.addEventListener('click', async (e) => {
       render();
       window.scrollTo(0, 0);
       break;
+    case 'month':
+      if (value) {
+        monthSel = value;
+        render();
+      }
+      break;
+    case 'month-cat': {
+      // abre as transações do primeiro documento do mês que tem a categoria
+      const rules = parseRules(data.rulesText).rules;
+      const m = monthSel ? monthView(data, monthSel, rules) : undefined;
+      const doc = m?.docs.find((a) => a.spendTxs.some((t) => t.category === value)) ?? m?.docs[0];
+      if (!doc) break;
+      selectedId = doc.st.id;
+      resetFilters();
+      filters.cat = value;
+      tab = 'transacoes';
+      render();
+      window.scrollTo(0, 0);
+      break;
+    }
+    case 'go-unclassified': {
+      const rules = parseRules(data.rulesText).rules;
+      const m = monthSel ? monthView(data, monthSel, rules) : undefined;
+      const doc = m?.docs.find((a) => a.spendTxs.some((t) => t.category === UNCLASSIFIED));
+      if (!doc) break;
+      selectedId = doc.st.id;
+      resetFilters();
+      filters.unc = true;
+      tab = 'transacoes';
+      render();
+      window.scrollTo(0, 0);
+      break;
+    }
+    case 'budget-suggest': {
+      if (!monthSel) {
+        toast('Importe uma fatura ou extrato primeiro.', 'info');
+        break;
+      }
+      const rules = parseRules(data.rulesText).rules;
+      const base = baseline(data, monthSel, 3, rules);
+      const avg = base.periods.length ? base.byCategory : new Map(monthView(data, monthSel, rules).byCategory.map((b) => [b.label, b.value]));
+      const sug = suggestBudgets(avg);
+      const budgets = (data.budgets ??= {});
+      let n = 0;
+      for (const [c, v] of Object.entries(sug)) {
+        if (!budgets[c]) {
+          budgets[c] = v;
+          n++;
+        }
+      }
+      render();
+      toast(n ? `${plural(n, 'limite sugerido', 'limites sugeridos')} pela média${base.periods.length ? '' : ' (só há este mês)'}. Ajuste à vontade.` : 'Todas as categorias com gasto já têm limite.', 'info');
+      break;
+    }
+    case 'budget-clear':
+      if (confirm('Remover todos os limites de orçamento?')) {
+        data.budgets = {};
+        render();
+        toast('Orçamentos removidos.');
+      }
+      break;
     case 'import':
       pickFiles(ACCEPT, true, (files) => void importFiles(files));
       break;
@@ -775,7 +1045,7 @@ app.addEventListener('click', async (e) => {
       break;
     case 'open-doc':
       selectedId = value;
-      tab = 'resumo';
+      if (!DOC_TABS.includes(tab)) tab = 'resumo';
       resetFilters();
       render();
       break;
@@ -839,9 +1109,9 @@ app.addEventListener('click', async (e) => {
       break;
     case 'wipe':
       if (confirm('Apagar todas as faturas, regras e escolhas deste computador? Isso não pode ser desfeito.')) {
-        data = { version: 1, statements: [], rulesText: DEFAULT_RULES, overrides: {}, subs: {} };
+        data = emptyData();
         selectedId = undefined;
-        tab = 'resumo';
+        tab = 'inicio';
         render();
         toast('Tudo apagado.', 'info');
       }
@@ -865,8 +1135,43 @@ app.addEventListener('change', (e) => {
     case 'select-doc':
       selectedId = el.value;
       resetFilters();
+      if (!DOC_TABS.includes(tab)) tab = 'resumo';
       render();
       break;
+    case 'month-select':
+      monthSel = el.value;
+      render();
+      break;
+    case 'budget-set': {
+      const cat = el.dataset.key!;
+      const raw = el.value.trim();
+      const budgets = (data.budgets ??= {});
+      if (!raw) delete budgets[cat];
+      else {
+        const v = parseMoney(/,/.test(raw) || !/\./.test(raw) ? raw : raw.replace(/\./g, ''));
+        if (v === null || v < 0) {
+          toast(`Valor inválido para ${cat}: “${raw}”.`, 'error');
+          el.value = moneyInput(budgets[cat]);
+          return;
+        }
+        if (v === 0) delete budgets[cat];
+        else budgets[cat] = v;
+      }
+      // re-renderiza depois que o foco for para o próximo campo, e devolve o foco a ele
+      setTimeout(() => {
+        const next = document.activeElement as HTMLInputElement | null;
+        const nextKey = next?.dataset?.action === 'budget-set' ? next.dataset.key : undefined;
+        const y = window.scrollY;
+        render();
+        window.scrollTo(0, y);
+        if (nextKey) {
+          const again = [...document.querySelectorAll<HTMLInputElement>('input[data-action="budget-set"]')].find((i) => i.dataset.key === nextKey);
+          again?.focus();
+          again?.select();
+        }
+      }, 0);
+      break;
+    }
     case 'set-cat': {
       let cat = el.value;
       const key = el.dataset.key!;

@@ -375,5 +375,5 @@ export function history(data: AppData, kind: Statement['kind']): { rows: History
 }
 
 export function emptyData(): AppData {
-  return { version: 1, statements: [], rulesText: DEFAULT_RULES, overrides: {}, subs: {} };
+  return { version: 1, statements: [], rulesText: DEFAULT_RULES, overrides: {}, subs: {}, budgets: {} };
 }
