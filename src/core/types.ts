@@ -99,6 +99,19 @@ export interface AppData {
   notes?: Record<string, TxNote>;
   /** metas de economia */
   goals?: Goal[];
+  /** pessoas da família (Nubank Família, cartão adicional…) */
+  people?: Person[];
+  /** id do documento -> id da pessoa dona (conta do extrato / titular da fatura) */
+  owners?: Record<string, string>;
+}
+
+export interface Person {
+  id: string; // "p:…"
+  name: string;
+  /** nomes como aparecem na fatura (portador) e no Pix: "MARIANA COSTA", "Mariana C Silva" */
+  aliases: string[];
+  /** finais de cartão desta pessoa ("1234") */
+  cards: string[];
 }
 
 export interface ManualTx {
@@ -128,6 +141,8 @@ export interface TxNote {
   /** categoria só deste lançamento (vence a do estabelecimento) */
   category?: string;
   split?: Split;
+  /** pessoa da família responsável por este lançamento (vence a regra automática) */
+  person?: string;
 }
 
 export interface GoalDeposit {

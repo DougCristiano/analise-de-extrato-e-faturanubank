@@ -10,6 +10,8 @@ import { projection } from '../core/projection.ts';
 import { CASH, cleanNote, effectiveNotes, knownPeople, knownTags, manualToTx, METHODS, newId, parseQuick, parseTags, receivables, type QuickEntry } from '../core/planning.ts';
 import { finishPeriod, goalStatus, goalsMonthly } from '../core/goals.ts';
 import { hbars } from './charts.ts';
+import { personOf } from '../core/people.ts';
+import { personOptions } from './people.ts';
 import { esc, toast } from './dom.ts';
 
 export interface PlanHost {
@@ -401,12 +403,14 @@ interface NoteTarget {
   own: TxNote;
   /** anotação herdada de um lançamento manual conciliado */
   inherited?: TxNote;
+  /** pessoa pela regra automática */
+  autoPerson: string;
 }
 
 function noteTarget(data: AppData, id: string): NoteTarget | undefined {
   const own = { ...(data.notes?.[id] ?? {}) };
   const m = (data.manual ?? []).find((x) => x.id === id);
-  if (m) return { id, desc: m.desc, date: m.date, amount: m.amount, manual: m, own };
+  if (m) return { id, desc: m.desc, date: m.date, amount: m.amount, manual: m, own, autoPerson: '' };
   const f = findImported(data, id);
   if (!f) return undefined;
   const rules = parseRules(data.rulesText).rules;
@@ -414,7 +418,7 @@ function noteTarget(data: AppData, id: string): NoteTarget | undefined {
   const eff = effectiveNotes(data).byId.get(id);
   const a = analyze(f.st, { data, rules }).txs.find((t) => t.id === id);
   const inherited = eff && JSON.stringify(eff) !== JSON.stringify(own) ? eff : undefined;
-  return { id, desc: a?.desc ?? f.t.desc, date: f.t.date, amount: f.t.amount, merchantCat, own, inherited };
+  return { id, desc: a?.desc ?? f.t.desc, date: f.t.date, amount: f.t.amount, merchantCat, own, inherited, autoPerson: personOf(data, f.st, f.t) };
 }
 
 let dlg: HTMLDialogElement | null = null;
@@ -441,6 +445,7 @@ export function openNoteDialog(host: PlanHost, id: string): void {
     <datalist id="n-tag-list">${tags.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
     ${tags.length ? `<div class="chips">${tags.slice(0, 12).map((x) => `<button type="button" class="chip" data-tag="${esc(x)}">#${esc(x)}</button>`).join('')}</div>` : ''}
     ${catSel}
+    ${data.people?.length ? `<label>Pessoa da família<select id="n-person">${personOptions(data, base.person, t.autoPerson)}</select></label>` : ''}
     <label>Nota<textarea id="n-note" rows="2" maxlength="500" placeholder="Opcional">${esc(base.note ?? '')}</textarea></label>
     ${
       canSplit
@@ -505,6 +510,8 @@ export function openNoteDialog(host: PlanHost, id: string): void {
     const note: TxNote = { tags: parseTags(q<HTMLInputElement>('#n-tags')!.value), note: q<HTMLTextAreaElement>('#n-note')!.value };
     const cat = q<HTMLSelectElement>('#n-cat')?.value;
     if (cat) note.category = cat;
+    const person = q<HTMLSelectElement>('#n-person')?.value;
+    if (person) note.person = person;
     if (canSplit && q<HTMLInputElement>('#n-split')!.checked) {
       const who = q<HTMLInputElement>('#n-with')!.value.trim();
       const mine = parseAmount(q<HTMLInputElement>('#n-mine')!.value);

@@ -1,0 +1,251 @@
+// Tela "Família": quem gasta e quem recebe, de quem é cada conta e cada cartão.
+import type { AppData, Person } from '../core/types.ts';
+import { parseRules } from '../core/categories.ts';
+import { brl, monthLabel, pct, plural } from '../core/format.ts';
+import { monthView } from '../core/month.ts';
+import { detectedHolders, NO_PERSON, personName, type PersonMonth } from '../core/people.ts';
+import { newId, parseTags } from '../core/planning.ts';
+import { norm } from '../core/text.ts';
+import { hbars } from './charts.ts';
+import { esc, toast } from './dom.ts';
+
+export interface FamilyHost {
+  data(): AppData;
+  month(): string | undefined;
+  monthPicker(): string;
+  rerender(): void;
+  persist(): void;
+  docTitle(id: string): string;
+}
+
+const svg = (d: string) =>
+  `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+export const FAMILY_ICON = svg('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M15 14.5c.6-.3 1.3-.5 2-.5 2.8 0 4 2.2 4 5"/>');
+
+const ui = { focus: '' as string };
+
+function personCard(p: PersonMonth, total: number, active: boolean): string {
+  const left = p.income - p.spend;
+  return `<button type="button" class="card kpi person-card${active ? ' on' : ''}" data-action="fam-focus" data-value="${esc(p.id)}">
+    <div class="kpi-label">${esc(p.name)}</div>
+    <div class="kpi-value num">${brl(p.spend)}</div>
+    <div class="kpi-sub">${total ? `${pct(p.spend, total)} do gasto da casa` : 'gasto'}${p.income ? ` · entrou ${brl(p.income)}` : ''}</div>
+    ${p.income ? `<div class="kpi-sub ${left >= 0 ? 'pos' : 'neg'}">${left >= 0 ? 'sobra' : 'faltou'} ${brl(Math.abs(left))}</div>` : ''}
+  </button>`;
+}
+
+function setupCard(data: AppData): string {
+  const det = detectedHolders(data);
+  return `<section class="card"><header><h2>Quem faz parte da família?</h2></header>
+    <p class="muted">Cadastre cada pessoa (você, quem divide o cartão, quem tem conta no Nubank Família…). O app separa:</p>
+    <ul class="bullets">
+      <li><b>Cartão:</b> pelo nome do portador e pelo final do cartão adicional na fatura.</li>
+      <li><b>Conta:</b> diga de quem é cada extrato — as entradas dele viram a renda dessa pessoa.</li>
+      <li><b>Pix entre vocês</b> (com nome e sobrenome cadastrados) não conta como gasto nem como renda da casa: o dinheiro só mudou de conta.</li>
+    </ul>
+    ${addForm()}
+    ${det.length ? `<p class="note">Portadores encontrados nas faturas: ${det.map((d) => `<b>${esc(d.label)}</b> (${plural(d.count, 'lançamento')})`).join(', ')}. Use esses nomes como “nome no banco”.</p>` : ''}
+  </section>`;
+}
+
+function addForm(): string {
+  return `<div class="goal-form fam-add">
+    <label>Nome<input type="text" id="fam-name" placeholder="Ex.: Douglas, Mariana, Mãe" maxlength="60"></label>
+    <label class="grow">Nome no banco (separe por vírgula)<input type="text" id="fam-aliases" placeholder="DOUGLAS C SILVA" maxlength="200"></label>
+    <label>Finais de cartão<input type="text" id="fam-cards" placeholder="1234" maxlength="40" inputmode="numeric"></label>
+    <div class="row-actions"><button class="btn primary" data-action="fam-add">Adicionar</button></div>
+  </div>`;
+}
+
+function peopleTable(people: Person[]): string {
+  return `<div class="table-wrap"><table class="data fam-people"><thead><tr><th>Nome</th><th>Nome no banco</th><th>Finais de cartão</th><th></th></tr></thead><tbody>${people
+    .map(
+      (p) => `<tr>
+        <td><input type="text" data-action="fam-edit" data-field="name" data-key="${esc(p.id)}" value="${esc(p.name)}" aria-label="Nome" maxlength="60"></td>
+        <td><input type="text" data-action="fam-edit" data-field="aliases" data-key="${esc(p.id)}" value="${esc(p.aliases.join(', '))}" aria-label="Nomes no banco de ${esc(p.name)}" maxlength="200"></td>
+        <td><input type="text" data-action="fam-edit" data-field="cards" data-key="${esc(p.id)}" value="${esc(p.cards.join(', '))}" aria-label="Finais de cartão de ${esc(p.name)}" maxlength="40"></td>
+        <td class="right"><button class="btn small danger" data-action="fam-del" data-value="${esc(p.id)}">Remover</button></td>
+      </tr>`,
+    )
+    .join('')}</tbody></table></div>`;
+}
+
+function ownerSelect(data: AppData, stId: string): string {
+  const cur = data.owners?.[stId] ?? '';
+  return `<select data-action="fam-owner" data-key="${esc(stId)}" aria-label="Dono do documento"><option value="">—</option>${(data.people ?? [])
+    .map((p) => `<option value="${esc(p.id)}"${p.id === cur ? ' selected' : ''}>${esc(p.name)}</option>`)
+    .join('')}</select>`;
+}
+
+function docsTable(data: AppData, host: FamilyHost): string {
+  const sts = [...data.statements].sort((a, b) => (a.period < b.period ? 1 : a.period > b.period ? -1 : a.kind < b.kind ? -1 : 1));
+  if (!sts.length) return '<p class="muted">Importe faturas e extratos para dizer de quem é cada um.</p>';
+  return `<div class="table-wrap"><table class="data fam-docs"><thead><tr><th>Documento</th><th>De quem é</th></tr></thead><tbody>${sts
+    .map(
+      (s) => `<tr><td><div class="desc">${esc(host.docTitle(s.id))}</div><div class="muted small">${s.kind === 'fatura' ? 'titular do cartão (lançamentos sem portador reconhecido)' : 'dono da conta (entradas viram renda dessa pessoa)'}</div></td><td>${ownerSelect(data, s.id)}</td></tr>`,
+    )
+    .join('')}</tbody></table></div>`;
+}
+
+function holdersCard(data: AppData): string {
+  const det = detectedHolders(data);
+  if (!det.length) return '';
+  const people = data.people ?? [];
+  return `<section class="card"><header><h2>Portadores nas faturas</h2><span class="sub">quem usou cada cartão</span></header>
+    <ul class="list">${det
+      .map(
+        (d) => `<li class="rcv-person"><span>${esc(d.label)} <span class="muted">· ${plural(d.count, 'lançamento')}</span></span>
+        <select data-action="fam-holder" data-holder="${esc(d.holder ?? '')}" data-card="${esc(d.card ?? '')}" aria-label="De quem é ${esc(d.label)}">
+          <option value="">${d.person ? '' : 'dono da fatura'}</option>${people.map((p) => `<option value="${esc(p.id)}"${p.id === d.person ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}
+        </select></li>`,
+      )
+      .join('')}</ul>
+    <p class="note">Escolher uma pessoa aqui adiciona o nome ou o final do cartão ao cadastro dela.</p></section>`;
+}
+
+export function renderFamily(host: FamilyHost): string {
+  const data = host.data();
+  const people = data.people ?? [];
+  const head = `<div class="page-head"><div><h1>Família</h1><div class="meta">Quem gastou e quem recebeu, separando o cartão pelos portadores e a conta pelo dono de cada extrato.</div></div>${people.length ? host.monthPicker() : ''}</div>`;
+  if (!people.length) return `${head}<div class="stack">${setupCard(data)}</div>`;
+  const month = host.month();
+  const rules = parseRules(data.rulesText).rules;
+  const m = month ? monthView(data, month, rules) : undefined;
+  const rows = m?.people ?? [];
+  if (!rows.some((r) => r.id === ui.focus)) ui.focus = rows[0]?.id ?? '';
+  const focus = rows.find((r) => r.id === ui.focus);
+  const total = m?.spend ?? 0;
+  const noOwner = data.statements.filter((s) => !data.owners?.[s.id]).length;
+  const internalRows = rows.filter((r) => r.sentInternal || r.receivedInternal);
+  return `${head}
+  <div class="stack">
+    ${noOwner ? `<div class="callout warn"><span class="ico">●</span><span>${plural(noOwner, 'documento está', 'documentos estão')} sem dono — os lançamentos deles ficam em “Sem pessoa definida”. Escolha abaixo em “De quem é cada documento”.</span></div>` : ''}
+    ${rows.length ? `<div class="grid kpis">${rows.map((r) => personCard(r, total, r.id === ui.focus)).join('')}</div>` : `<p class="muted">Nada em ${month ? monthLabel(month) : 'este mês'}.</p>`}
+    <div class="grid two">
+      ${
+        focus
+          ? `<section class="card"><header><h2>${esc(focus.name)} · categorias</h2><span class="sub">${month ? monthLabel(month) : ''}</span></header>${hbars(focus.byCategory, { total: focus.spend, max: 12 })}</section>
+             <section class="card"><header><h2>${esc(focus.name)} · onde mais gastou</h2></header>${hbars(focus.topMerchants, { total: focus.spend })}
+             ${internalRows.length ? `<p class="note">Entre vocês no mês: ${internalRows.map((r) => `${esc(r.name)} mandou ${brl(r.sentInternal)} e recebeu ${brl(r.receivedInternal)}`).join('; ')}. Isso não entra em gasto nem renda.</p>` : ''}</section>`
+          : ''
+      }
+    </div>
+    <div class="grid two">
+      <section class="card"><header><h2>Quem é quem</h2></header>${peopleTable(people)}<h3 class="sub-h">Adicionar pessoa</h3>${addForm()}
+        <p class="note">“Nome no banco” serve para reconhecer o portador do cartão e os Pix entre vocês (precisa do nome e do sobrenome). Um lançamento específico pode ser trocado de pessoa pelo botão de etiqueta.</p></section>
+      <section class="card"><header><h2>De quem é cada documento</h2></header>${docsTable(data, host)}</section>
+    </div>
+    ${holdersCard(data)}
+  </div>`;
+}
+
+/** Cartão "Por pessoa" no Início. */
+export function homeFamilyCard(rows: PersonMonth[], total: number): string {
+  if (!rows.length) return '';
+  const bars = rows.filter((r) => r.spend > 0).map((r) => ({ label: r.name, value: r.spend, count: r.count, hint: r.income ? `Entradas: ${brl(r.income)}` : undefined }));
+  const income = rows.filter((r) => r.income).map((r) => `${esc(r.name)} ${brl(r.income)}`).join(' · ');
+  return `<section class="card"><header><h2>Por pessoa</h2><button class="btn small" data-action="tab" data-value="familia">Família</button></header>
+    ${hbars(bars, { total })}
+    ${income ? `<p class="note">Entradas: ${income}</p>` : ''}</section>`;
+}
+
+/** Opções de pessoa para a janela de anotações. */
+export function personOptions(data: AppData, selected: string | undefined, auto: string): string {
+  return `<option value="">Automático (${esc(auto ? personName(data, auto) : 'sem pessoa definida')})</option>${(data.people ?? [])
+    .map((p) => `<option value="${esc(p.id)}"${p.id === selected ? ' selected' : ''}>${esc(p.name)}</option>`)
+    .join('')}`;
+}
+
+export function familyAction(action: string, el: HTMLElement, host: FamilyHost): boolean {
+  const data = host.data();
+  switch (action) {
+    case 'fam-add': {
+      const val = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+      const name = val('fam-name').trim();
+      if (!name) {
+        toast('Digite o nome.', 'error');
+        document.getElementById('fam-name')?.focus();
+        return true;
+      }
+      if ((data.people ?? []).some((p) => norm(p.name) === norm(name))) {
+        toast(`${name} já está cadastrado.`, 'error');
+        return true;
+      }
+      (data.people ??= []).push({ id: newId('p'), name: name.slice(0, 60), aliases: parseTags(val('fam-aliases')), cards: cardsOf(val('fam-cards')) });
+      host.persist();
+      host.rerender();
+      toast(`${name} adicionado.`);
+      document.getElementById('fam-name')?.focus();
+      return true;
+    }
+    case 'fam-del': {
+      const p = data.people?.find((x) => x.id === el.dataset.value);
+      if (!p || !confirm(`Remover ${p.name}? Os lançamentos voltam para “sem pessoa definida”.`)) return true;
+      data.people = data.people!.filter((x) => x.id !== p.id);
+      for (const [k, v] of Object.entries(data.owners ?? {})) if (v === p.id) delete data.owners![k];
+      for (const n of Object.values(data.notes ?? {})) if (n.person === p.id) delete n.person;
+      host.persist();
+      host.rerender();
+      return true;
+    }
+    case 'fam-focus':
+      ui.focus = el.dataset.value ?? '';
+      host.rerender();
+      return true;
+  }
+  return false;
+}
+
+function cardsOf(s: string): string[] {
+  return [...new Set(s.split(/[,;\s]+/).map((x) => x.replace(/\D/g, '').slice(-4)).filter((x) => x.length === 4))];
+}
+
+export function familyChange(action: string, el: HTMLInputElement | HTMLSelectElement, host: FamilyHost): boolean {
+  const data = host.data();
+  switch (action) {
+    case 'fam-edit': {
+      const p = data.people?.find((x) => x.id === el.dataset.key);
+      if (!p) return true;
+      const f = el.dataset.field;
+      if (f === 'name') {
+        if (!el.value.trim()) {
+          el.value = p.name;
+          return true;
+        }
+        p.name = el.value.trim().slice(0, 60);
+      } else if (f === 'aliases') p.aliases = parseTags(el.value);
+      else if (f === 'cards') p.cards = cardsOf(el.value);
+      host.persist();
+      setTimeout(() => host.rerender(), 0);
+      return true;
+    }
+    case 'fam-owner': {
+      const owners = (data.owners ??= {});
+      if (el.value) owners[el.dataset.key!] = el.value;
+      else delete owners[el.dataset.key!];
+      host.persist();
+      host.rerender();
+      return true;
+    }
+    case 'fam-holder': {
+      const p = data.people?.find((x) => x.id === el.value);
+      const holder = el.dataset.holder;
+      const card = el.dataset.card;
+      // tira o portador/cartão de quem tinha
+      for (const q of data.people ?? []) {
+        if (holder) q.aliases = q.aliases.filter((a) => norm(a) !== norm(holder));
+        if (card && !holder) q.cards = q.cards.filter((c) => c !== card);
+      }
+      if (p) {
+        if (holder) p.aliases.push(holder);
+        else if (card) p.cards.push(card);
+      }
+      host.persist();
+      host.rerender();
+      return true;
+    }
+  }
+  return false;
+}
+
+export { NO_PERSON };

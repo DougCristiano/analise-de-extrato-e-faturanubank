@@ -1,5 +1,6 @@
 import type { AppData, PayRole, Rule, Statement, Tx, TxNote } from './types.ts';
 import { effectiveNotes } from './planning.ts';
+import { INTERNAL_CAT, isInternalTransfer, personOf } from './people.ts';
 import { categorize, DEFAULT_RULES, parseRules, PEOPLE, UNCLASSIFIED } from './categories.ts';
 import { amountDue, splitPayments, type PaymentSplit } from './payments.ts';
 import { detectSubscription } from './subscriptions.ts';
@@ -17,6 +18,10 @@ export interface TxView extends Tx {
   payCur?: number;
   /** etiquetas, nota, categoria do lançamento e divisão */
   note?: TxNote;
+  /** pessoa da família ('' = sem pessoa definida) */
+  person?: string;
+  /** transferência entre contas da família: nem gasto nem renda */
+  internal?: boolean;
 }
 
 export interface Bar {
@@ -89,6 +94,8 @@ export interface Analysis {
   income: number;
   cardBills: number;
   invest: number;
+  /** saldo das transferências entre contas da família (positivo = saiu) */
+  internal: number;
 }
 
 export interface AnalysisContext {
@@ -154,21 +161,25 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
   const all = data.statements;
   const catCtx = { rules, overrides: data.overrides };
   const notes = effectiveNotes(data).byId;
+  const family = data.people ?? [];
 
   const txs: TxView[] = st.txs.map((t) => {
     const note = notes.get(t.id);
     const fixed = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
-    const category = (!fixed && note?.category) || categorize(t, catCtx);
+    const internal = !fixed && !note?.category && isInternalTransfer(family, st, t);
+    const category = internal ? INTERNAL_CAT : (!fixed && note?.category) || categorize(t, catCtx);
     const info = detectSubscription(t, st, all, data.subs, category);
     const v: TxView = { ...t, category, sub: info.sub };
     if (note) v.note = note;
+    if (family.length) v.person = personOf(data, st, t, note);
+    if (internal) v.internal = true;
     if (info.reason) v.subReason = info.reason;
     if (info.name) v.subName = info.name;
     if (info.streaming) v.streaming = true;
     return v;
   });
 
-  const spendTxs = txs.filter((t) => SPEND_TYPES.has(t.type));
+  const spendTxs = txs.filter((t) => SPEND_TYPES.has(t.type) && !t.internal);
   const spend = sum(spendTxs.map((t) => t.amount));
   const instTxs = spendTxs.filter((t) => t.inst && t.type !== 'estorno');
   const instTotal = sum(instTxs.map((t) => t.amount));
@@ -251,7 +262,8 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
   const dueMatches = due !== undefined && printedDue !== undefined ? due === printedDue : undefined;
 
   // Extrato
-  const income = -sum(txs.filter((t) => t.type === 'receita').map((t) => t.amount));
+  const income = -sum(txs.filter((t) => t.type === 'receita' && !t.internal).map((t) => t.amount));
+  const internal = sum(txs.filter((t) => t.internal).map((t) => t.amount));
   const cardBills = sum(txs.filter((t) => t.type === 'fatura').map((t) => t.amount));
   const invest = sum(txs.filter((t) => t.type === 'investimento').map((t) => t.amount));
 
@@ -355,6 +367,7 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
     income,
     cardBills,
     invest,
+    internal,
   };
 }
 
@@ -382,5 +395,5 @@ export function history(data: AppData, kind: Statement['kind']): { rows: History
 }
 
 export function emptyData(): AppData {
-  return { version: 1, statements: [], rulesText: DEFAULT_RULES, overrides: {}, subs: {}, budgets: {}, manual: [], notes: {}, goals: [] };
+  return { version: 1, statements: [], rulesText: DEFAULT_RULES, overrides: {}, subs: {}, budgets: {}, manual: [], notes: {}, goals: [], people: [], owners: {} };
 }

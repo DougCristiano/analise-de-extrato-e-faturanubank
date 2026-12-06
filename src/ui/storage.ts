@@ -1,4 +1,4 @@
-import type { AppData, Goal, ManualTx, Statement, TxNote } from '../core/types.ts';
+import type { AppData, Goal, ManualTx, Person, Statement, TxNote } from '../core/types.ts';
 import { emptyData } from '../core/analysis.ts';
 
 const KEY = 'raiox:data:v1';
@@ -78,6 +78,7 @@ export function sanitize(raw: unknown): AppData {
     if (x.split && typeof x.split === 'object' && isInt(x.split.mine) && x.split.mine >= 0 && typeof x.split.with === 'string' && x.split.with.trim()) {
       out.split = { mine: x.split.mine, with: x.split.with.slice(0, 60), ...(x.split.settled ? { settled: true } : {}) };
     }
+    if (typeof x.person === 'string' && x.person) out.person = x.person.slice(0, 40);
     if (Object.keys(out).length) base.notes[id] = out;
   }
   base.goals = (Array.isArray(o.goals) ? o.goals : [])
@@ -90,6 +91,12 @@ export function sanitize(raw: unknown): AppData {
       ...(typeof g.deadline === 'string' && /^\d{4}-\d{2}$/.test(g.deadline) ? { deadline: g.deadline } : {}),
       deposits: (Array.isArray(g.deposits) ? g.deposits : []).filter((d) => d && isDate(d.date) && isInt(d.amount) && d.amount !== 0),
     }));
+  const strList = (v: unknown, max: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().slice(0, max)).slice(0, 20) : []);
+  base.people = (Array.isArray(o.people) ? o.people : [])
+    .filter((p): p is Person => !!p && typeof p === 'object' && typeof p.id === 'string' && typeof p.name === 'string' && !!p.name.trim())
+    .map((p) => ({ id: p.id, name: p.name.trim().slice(0, 60), aliases: strList(p.aliases, 80), cards: strList(p.cards, 8) }));
+  const ids = new Set(base.people.map((p) => p.id));
+  base.owners = Object.fromEntries(Object.entries(o.owners && typeof o.owners === 'object' ? o.owners : {}).filter(([, v]) => typeof v === 'string' && ids.has(v)));
   return base;
 }
 

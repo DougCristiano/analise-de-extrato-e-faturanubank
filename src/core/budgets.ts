@@ -1,4 +1,5 @@
 // Orçamento mensal por categoria (limites em centavos).
+import { INTERNAL_CAT } from './people.ts';
 import type { Bar } from './analysis.ts';
 import { INCOME_CAT, INVEST_CAT, PAYMENT_CAT, REFUND_CAT, UNCLASSIFIED } from './categories.ts';
 
@@ -26,7 +27,7 @@ export interface BudgetStatus {
 }
 
 /** Categorias que não fazem sentido orçar (não são gasto de consumo). */
-export const NOT_BUDGETABLE = new Set([PAYMENT_CAT, INVEST_CAT, INCOME_CAT, REFUND_CAT]);
+export const NOT_BUDGETABLE = new Set([PAYMENT_CAT, INVEST_CAT, INCOME_CAT, REFUND_CAT, INTERNAL_CAT]);
 
 /** A partir de quanto do limite a categoria fica em alerta. */
 export const WARN_AT = 0.8;

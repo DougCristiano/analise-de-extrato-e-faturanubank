@@ -30,13 +30,13 @@ export const LEVEL_INFO: Record<PrivacyLevel, { label: string; desc: string }> =
   },
 };
 
-export type PseudoKind = 'Loja' | 'Pessoa' | 'Portador' | 'Serviço' | 'Meta';
+export type PseudoKind = 'Loja' | 'Pessoa' | 'Portador' | 'Serviço' | 'Meta' | 'Membro';
 
 /** Pseudônimos estáveis dentro de uma conversa; o mapa nunca sai do computador. */
 export class Pseudonyms {
   private byKey = new Map<string, string>();
   private realOf = new Map<string, string>();
-  private count: Record<PseudoKind, number> = { Loja: 0, Pessoa: 0, Portador: 0, Serviço: 0, Meta: 0 };
+  private count: Record<PseudoKind, number> = { Loja: 0, Pessoa: 0, Portador: 0, Serviço: 0, Meta: 0, Membro: 0 };
 
   token(kind: PseudoKind, key: string, real: string): string {
     const k = `${kind}:${key}`;
@@ -61,7 +61,7 @@ export class Pseudonyms {
   split(text: string): { text: string; real?: string }[] {
     const out: { text: string; real?: string }[] = [];
     let last = 0;
-    for (const m of text.matchAll(/\[(Loja|Pessoa|Portador|Serviço|Meta) \d+\]/g)) {
+    for (const m of text.matchAll(/\[(Loja|Pessoa|Portador|Serviço|Meta|Membro) \d+\]/g)) {
       const real = this.realOf.get(m[0]);
       if (!real) continue;
       if (m.index! > last) out.push({ text: text.slice(last, m.index) });
@@ -213,6 +213,17 @@ export function buildContext(
   if (proj.income !== undefined) L.push(`Renda média usada: ${brl(proj.income)}.`);
   L.push('');
 
+  if (m.people.length) {
+    const member = (id: string, name: string) => (id ? pseudo.token('Membro', id, name) : 'sem pessoa definida');
+    L.push('## Por pessoa da família');
+    L.push('Cartão separado pelo portador/final do cartão; conta pelo dono do extrato. Pix entre pessoas da família não conta como gasto nem renda.');
+    for (const p of m.people) {
+      const top = p.byCategory.slice(0, 4).map((b) => `${b.label} ${brl(b.value)}`).join(', ');
+      L.push(`- ${member(p.id, p.name)}: gasto ${brl(p.spend)}${p.income ? `, entradas ${brl(p.income)}` : ''}${p.sentInternal || p.receivedInternal ? `, mandou ${brl(p.sentInternal)} e recebeu ${brl(p.receivedInternal)} entre vocês` : ''}${top ? `; maiores: ${top}` : ''}`);
+    }
+    L.push('');
+  }
+
   const goals = data.goals ?? [];
   if (goals.length) {
     L.push('## Metas de economia');
@@ -248,7 +259,7 @@ export function buildContext(
 
   if (level !== 'resumo') {
     L.push(`## Lançamentos de ${monthLabel(period)}`);
-    L.push('data;origem;tipo;categoria;estabelecimento;valor;parcela;assinatura;portador');
+    L.push('data;origem;tipo;categoria;estabelecimento;valor;parcela;assinatura;pessoa');
     for (const a of m.docs) {
       const origin = a.st.source === 'manual' ? 'manual' : a.st.kind === 'fatura' ? 'cartão' : 'conta';
       for (const t of a.txs) {
@@ -264,7 +275,7 @@ export function buildContext(
             brl(t.amount) + (t.note?.split ? ` (dividido; sua parte ${brl(Math.min(t.note.split.mine, t.amount))})` : ''),
             t.inst ? `${t.inst.n}/${t.inst.total}` : '',
             t.sub ? 'sim' : '',
-            holder(t.holder),
+            t.person ? pseudo.token('Membro', t.person, (data.people ?? []).find((p) => p.id === t.person)?.name ?? t.person) : holder(t.holder),
           ].join(';'),
         );
       }

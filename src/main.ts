@@ -11,15 +11,17 @@ import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
 import { allCategories, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
+import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
 import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
 
-type Tab = 'inicio' | 'lancamentos' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
   inicio: 'Início',
   lancamentos: 'Lançamentos',
+  familia: 'Família',
   metas: 'Metas',
   orcamentos: 'Orçamentos',
   projecao: 'Próximos meses',
@@ -53,7 +55,7 @@ let tab: Tab = (prefs.tab as Tab) in TAB_LABELS ? (prefs.tab as Tab) : 'inicio';
 let monthSel: string | undefined = prefs.month;
 let histKind: DocKind = 'fatura';
 let rulesDraft: string | null = null;
-const filters = { q: '', cat: '', holder: '', type: '', tag: '', inst: false, sub: false, unc: false };
+const filters = { q: '', cat: '', holder: '', type: '', tag: '', person: '', inst: false, sub: false, unc: false };
 let current: Analysis | null = null;
 
 const app = document.getElementById('app')!;
@@ -65,9 +67,13 @@ function persist(): void {
   savePrefs({ selectedId, tab, month: monthSel });
 }
 
-const host: Host & PlanHost = {
+const host: Host & PlanHost & FamilyHost = {
   data: () => data,
   month: () => monthSel,
+  docTitle: (id: string) => {
+    const st = data.statements.find((x) => x.id === id);
+    return st ? `${docTitle(st)} · ${bankLabel(st)}` : id;
+  },
   setMonth: (p: string) => {
     monthSel = p;
   },
@@ -157,7 +163,7 @@ function pickFiles(accept: string, multiple: boolean, cb: (files: File[]) => voi
 const ACCEPT = '.pdf,.csv,.txt,.xls,.xlsx,.ods,application/pdf,text/csv';
 
 function resetFilters(): void {
-  Object.assign(filters, { q: '', cat: '', holder: '', type: '', tag: '', inst: false, sub: false, unc: false });
+  Object.assign(filters, { q: '', cat: '', holder: '', type: '', tag: '', person: '', inst: false, sub: false, unc: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -173,6 +179,7 @@ const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill
 const NAV_ICONS: Record<Tab, string> = {
   inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
   lancamentos: ENTRIES_ICON,
+  familia: FAMILY_ICON,
   metas: GOALS_ICON,
   orcamentos: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>'),
   projecao: svg('<path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/>'),
@@ -220,7 +227,7 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
+      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('familia')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
     </nav>
@@ -250,6 +257,7 @@ function renderTab(st: Statement | undefined): string {
   if (tab === 'orcamentos') return renderBudgets();
   if (tab === 'lancamentos') return renderEntries(host);
   if (tab === 'metas') return renderGoals(host);
+  if (tab === 'familia') return renderFamily(host);
   if (tab === 'inicio' && monthSel) return renderHome();
   if (tab === 'projecao') return st ? renderProjection() : emptyState();
   if (tab === 'assistente') return st ? renderAssistant(host) : emptyState();
@@ -409,6 +417,7 @@ function renderHome(): string {
       ${catCard}
       ${attentionCard}
       ${projCard}
+      ${homeFamilyCard(m.people, m.spend)}
       ${homeCards(host, m)}
       ${docsCard}
     </div>
@@ -661,13 +670,14 @@ function closingCard(a: Analysis): string {
 
 function extratoClosingCard(a: Analysis): string {
   const sm = a.st.summary;
-  const outflow = a.spend + a.cardBills + a.invest;
+  const outflow = a.spend + a.cardBills + a.invest + a.internal;
   const rows: string[] = [];
   if (sm.openingBalance !== undefined) rows.push(`<tr><td class="op"></td><td>Saldo inicial</td><td class="num">${brl(sm.openingBalance)}</td></tr>`);
   rows.push(`<tr><td class="op">+</td><td>Entradas</td><td class="num">${brl(a.income)}</td></tr>`);
   rows.push(`<tr><td class="op">−</td><td>Gastos</td><td class="num">${brl(a.spend)}</td></tr>`);
   if (a.cardBills) rows.push(`<tr><td class="op">−</td><td>Faturas de cartão</td><td class="num">${brl(a.cardBills)}</td></tr>`);
   if (a.invest) rows.push(`<tr><td class="op">${a.invest > 0 ? '−' : '+'}</td><td>Aplicações / resgates</td><td class="num">${brl(Math.abs(a.invest))}</td></tr>`);
+  if (a.internal) rows.push(`<tr><td class="op">${a.internal > 0 ? '−' : '+'}</td><td>Transferências entre vocês</td><td class="num">${brl(Math.abs(a.internal))}</td></tr>`);
   const result = (sm.openingBalance ?? 0) + a.income - outflow;
   rows.push(`<tr class="total"><td class="op">=</td><td>${sm.openingBalance !== undefined ? 'Saldo final' : 'Resultado do período'}</td><td class="num">${brl(result)}</td></tr>`);
   let badge = '';
@@ -789,6 +799,7 @@ function filteredTxs(a: Analysis): TxView[] {
     if (filters.sub && !t.sub) return false;
     if (filters.unc && t.category !== UNCLASSIFIED) return false;
     if (filters.tag && !(t.note?.tags ?? []).includes(filters.tag)) return false;
+    if (filters.person && (t.person || '-') !== filters.person) return false;
     if (q) {
       const hay = `${t.desc} ${t.raw} ${t.category} ${t.holder ?? ''} ${t.card ?? ''} ${(t.note?.tags ?? []).join(' ')} ${t.note?.note ?? ''} ${t.note?.split?.with ?? ''}`
         .normalize('NFD')
@@ -826,6 +837,8 @@ function txRow(t: TxView, cats: string[]): string {
   }
   if (t.holder) tags.push(`<span class="badge muted">${esc(t.holder)}</span>`);
   if (t.card) tags.push(`<span class="badge muted">•••• ${esc(t.card)}</span>`);
+  if (t.person !== undefined && data.people?.length) tags.push(`<span class="badge person">${esc(t.person ? data.people.find((p) => p.id === t.person)?.name ?? '' : 'sem pessoa')}</span>`);
+  if (t.internal) tags.push(`<span class="badge muted" title="Pix entre pessoas da família: não conta como gasto nem renda">entre vocês</span>`);
   if (t.note?.category) tags.push(`<span class="badge info" title="Categoria escolhida só para este lançamento">categoria só deste</span>`);
   tags.push(...noteBadges(t.note, t.amount));
   const fixedCat = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
@@ -887,6 +900,7 @@ function renderTransactions(a: Analysis): string {
       ${sel('f-cat', filters.cat, [['', 'Todas as categorias'], ...cats.map((c) => [c, c])], 'Categoria')}
       ${holders.length > 1 ? sel('f-holder', filters.holder, [['', 'Todas as pessoas'], ...holders.map((h) => [h, h])], 'Pessoa') : ''}
       ${sel('f-type', filters.type, typeOpts, 'Tipo')}
+      ${data.people?.length ? sel('f-person', filters.person, [['', 'Todas as pessoas da família'], ...data.people.map((p) => [p.id, p.name]), ['-', 'Sem pessoa definida']], 'Pessoa da família') : ''}
       ${docTags.length ? sel('f-tag', filters.tag, [['', 'Todas as etiquetas'], ...docTags.map((x) => [x, '#' + x])], 'Etiqueta') : ''}
       <label class="check"><input type="checkbox" data-action="f-inst"${filters.inst ? ' checked' : ''}> Só parceladas</label>
       <label class="check"><input type="checkbox" data-action="f-sub"${filters.sub ? ' checked' : ''}> Só assinaturas</label>
@@ -1043,6 +1057,7 @@ app.addEventListener('click', async (e) => {
   const key = el.dataset.key ?? '';
   if (await assistantAction(action, el, host)) return;
   if (planAction(action, el, host)) return;
+  if (familyAction(action, el, host)) return;
   switch (action) {
     case 'tab':
       tab = value as Tab;
@@ -1268,6 +1283,7 @@ app.addEventListener('change', (e) => {
   if (!action) return;
   if (assistantChange(action, el, host)) return;
   if (planChange(action, el, host)) return;
+  if (familyChange(action, el, host)) return;
   switch (action) {
     case 'select-doc':
       selectedId = el.value;
@@ -1352,6 +1368,10 @@ app.addEventListener('change', (e) => {
       break;
     case 'f-holder':
       filters.holder = el.value;
+      render();
+      break;
+    case 'f-person':
+      filters.person = el.value;
       render();
       break;
     case 'f-tag':

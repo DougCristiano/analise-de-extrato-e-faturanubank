@@ -5,6 +5,7 @@ import { analyze, type Analysis, type Bar } from './analysis.ts';
 import { parseRules, UNCLASSIFIED } from './categories.ts';
 import { addMonths, sum } from './text.ts';
 import { manualPeriods, manualStatement, othersShare } from './planning.ts';
+import { byPerson, type PersonMonth } from './people.ts';
 
 export interface MonthView {
   period: string;
@@ -21,6 +22,10 @@ export interface MonthView {
   shared: number;
   /** gasto (sua parte) por etiqueta */
   byTag: Bar[];
+  /** gasto e entradas por pessoa da família (vazio se não houver pessoas cadastradas) */
+  people: PersonMonth[];
+  /** dinheiro que mudou de conta entre pessoas da família (não é gasto nem renda) */
+  internal: number;
 }
 
 /** Meses de referência com algum documento, do mais recente para o mais antigo. */
@@ -87,6 +92,8 @@ export function monthView(data: AppData, period: string, rules: Rule[] = parseRu
     unclassified: sum(docs.map((a) => a.spendTxs.filter((t) => t.category === UNCLASSIFIED).length)),
     shared,
     byTag: [...tags.values()].sort((a, b) => b.value - a.value),
+    people: (data.people ?? []).length ? byPerson(data, docs, (t) => t.amount - othersShare(t.amount, t.note)) : [],
+    internal: sum(docs.flatMap((a) => a.txs).filter((t) => t.internal && t.amount > 0).map((t) => t.amount)),
   };
 }
 
