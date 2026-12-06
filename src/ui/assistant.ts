@@ -525,3 +525,12 @@ export function allCategories(data: AppData): string[] {
   set.add(UNCLASSIFIED);
   return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
+
+/** Esquece a conversa (ao bloquear o app com senha). */
+export function resetAssistant(): void {
+  st.abort?.abort();
+  st.conv = null;
+  st.classify = null;
+  st.draft = '';
+  st.consent = false;
+}

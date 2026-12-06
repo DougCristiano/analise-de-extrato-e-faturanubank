@@ -10,7 +10,7 @@
     "build:single": "tsc --noEmit && vite build --mode single",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --no-warnings tests/payments.ts && node --experimental-strip-types --no-warnings tests/core.ts && node --experimental-strip-types --no-warnings tests/fixtures.ts && node --experimental-strip-types --no-warnings tests/month.ts && node --experimental-strip-types --no-warnings tests/ai.ts && node --experimental-strip-types --no-warnings tests/planning.ts && node --experimental-strip-types --no-warnings tests/people.ts",
+    "test": "node --experimental-strip-types --no-warnings tests/payments.ts && node --experimental-strip-types --no-warnings tests/core.ts && node --experimental-strip-types --no-warnings tests/fixtures.ts && node --experimental-strip-types --no-warnings tests/month.ts && node --experimental-strip-types --no-warnings tests/ai.ts && node --experimental-strip-types --no-warnings tests/planning.ts && node --experimental-strip-types --no-warnings tests/people.ts && node --experimental-strip-types --no-warnings tests/vault.ts",
     "analisar": "node --experimental-strip-types --no-warnings tests/run.ts",
     "tauri": "tauri",
     "linhas": "node --experimental-strip-types --no-warnings tests/linhas.ts"

@@ -9,12 +9,14 @@ import { budgetStatus, NOT_BUDGETABLE, suggestBudgets, type BudgetRow } from './
 import { columns, hbars, stackedColumns } from './ui/charts.ts';
 import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
-import { allCategories, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
+import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
 import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
+import { isEnvelope } from './core/crypto.ts';
+import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
 type Tab = 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
@@ -48,7 +50,7 @@ const TYPE_LABELS: Record<string, string> = {
 // Estado
 // ---------------------------------------------------------------------------
 
-let data: AppData = loadData();
+let data: AppData = vaultDetect() ? emptyData() : loadData();
 const prefs = loadPrefs();
 let selectedId: string | undefined = prefs.selectedId;
 let tab: Tab = (prefs.tab as Tab) in TAB_LABELS ? (prefs.tab as Tab) : 'inicio';
@@ -63,7 +65,10 @@ const theme = getTheme();
 if (theme) document.documentElement.dataset.theme = theme;
 
 function persist(): void {
-  if (!saveData(data)) toast('Não consegui salvar no armazenamento local (espaço cheio?). Exporte um backup.', 'error');
+  if (vaultLocked()) return;
+  if (vaultEnabled()) {
+    vaultSave(JSON.stringify(data)).catch((e) => toast(`Não consegui salvar os dados criptografados: ${(e as Error).message}`, 'error'));
+  } else if (!saveData(data)) toast('Não consegui salvar no armazenamento local (espaço cheio?). Exporte um backup.', 'error');
   savePrefs({ selectedId, tab, month: monthSel });
 }
 
@@ -198,6 +203,11 @@ function navItem(t: Tab, count = ''): string {
 }
 
 function render(): void {
+  if (vaultLocked()) {
+    app.innerHTML = lockScreen();
+    (document.getElementById('vault-pass') as HTMLInputElement | null)?.focus();
+    return;
+  }
   const st = selected();
   if (st && st.id !== selectedId) selectedId = st.id;
   current = st ? analyze(st, { data }) : null;
@@ -231,7 +241,7 @@ function render(): void {
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
     </nav>
-    <div class="side-foot">${ICON_LOCK}<span>Tudo fica neste computador</span></div>
+    <div class="side-foot">${ICON_LOCK}<span>${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste computador'}</span>${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}</div>
   </aside>`;
 
   app.innerHTML = `<div class="shell">${side}<main>${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
@@ -1028,10 +1038,12 @@ function renderRules(): string {
       <section class="card"><header><h2>Assinaturas marcadas à mão</h2></header>
         <div class="scroll">${subs.length ? subs.map(([k, v]) => `<div class="kv"><code title="${esc(k)}">${esc(k)}</code><span>${v ? '<span class="badge info">é assinatura</span>' : '<span class="badge muted">não é assinatura</span>'} <button class="btn small" data-action="sub-remove" data-key="${esc(k)}" aria-label="Remover marcação">✕</button></span></div>`).join('') : '<p class="muted">Nenhuma marcação manual.</p>'}</div>
       </section>
+      ${securityCard()}
       <section class="card"><header><h2>Backup</h2></header>
         <p class="note" style="margin-top:0">Exporte faturas, regras e escolhas em JSON para guardar ou levar para outro computador.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn" data-action="backup-export">Exportar backup</button>
+          <button class="btn" data-action="backup-export">Exportar backup${vaultEnabled() ? ' aberto' : ''}</button>
+          ${vaultEnabled() ? '<button class="btn" data-action="backup-export-enc">Exportar criptografado</button>' : ''}
           <button class="btn" data-action="backup-import">Importar backup</button>
           <button class="btn danger" data-action="wipe">Apagar tudo</button>
         </div>
@@ -1239,16 +1251,74 @@ app.addEventListener('click', async (e) => {
       }
       break;
     }
+    case 'backup-export-enc': {
+      const env = await vaultSeal(JSON.stringify(data));
+      if (!env) break;
+      const name = `raio-x-backup-criptografado-${new Date().toISOString().slice(0, 10)}.json`;
+      try {
+        if (await saveTextFile(name, JSON.stringify(env), 'application/json', 'json')) toast('Backup criptografado exportado. Para importar, use a mesma senha.');
+      } catch (err) {
+        toast(`Não consegui salvar: ${(err as Error).message}`, 'error');
+      }
+      break;
+    }
+    case 'vault-unlock':
+      await unlockNow();
+      break;
+    case 'vault-reset':
+      if (confirm('Apagar todos os dados protegidos deste computador? Sem a senha eles não podem ser recuperados.') && confirm('Tem certeza? Isso não pode ser desfeito.')) {
+        vaultForget();
+        data = emptyData();
+        selectedId = undefined;
+        tab = 'inicio';
+        saveData(data);
+        render();
+        toast('Tudo apagado. Você pode importar um backup em Regras.', 'info');
+      }
+      break;
+    case 'vault-lock':
+      await vaultLock();
+      break;
+    case 'vault-enable':
+    case 'vault-change':
+    case 'vault-disable': {
+      const val = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? '';
+      try {
+        if (action !== 'vault-disable' && val('v-new') !== val('v-new2')) throw new Error('As senhas não são iguais.');
+        if (action === 'vault-enable') {
+          await vaultEnable(val('v-new'), JSON.stringify(data));
+          toast('Pronto: os dados agora são salvos criptografados.');
+        } else if (action === 'vault-change') {
+          await vaultChange(val('v-cur'), val('v-new'), JSON.stringify(data));
+          toast('Senha trocada.');
+        } else {
+          if (!confirm('Remover a senha? Os dados voltam a ser salvos sem criptografia.')) break;
+          await vaultDisable(val('v-cur'));
+          saveData(data);
+          toast('Senha removida.', 'info');
+        }
+        render();
+      } catch (err) {
+        toast(err instanceof WrongPassword ? 'Senha atual incorreta.' : (err as Error).message, 'error');
+      }
+      break;
+    }
     case 'backup-import':
       pickFiles('.json,application/json', false, async ([f]) => {
         if (!f) return;
         try {
-          const parsed = JSON.parse(await f.text());
+          let parsed = JSON.parse(await f.text());
+          if (isEnvelope(parsed)) {
+            const pass = prompt('Este backup é criptografado. Digite a senha dele:');
+            if (!pass) return;
+            parsed = JSON.parse(await openBackup(parsed, pass));
+          }
           const incoming = sanitize(parsed);
           if (!incoming.statements.length && !Object.keys(incoming.overrides).length && !parsed.rulesText) throw new Error('arquivo sem dados do Raio-X');
           data = incoming;
           selectedId = undefined;
           render();
+          persist();
           toast(`Backup importado: ${plural(data.statements.length, 'documento')}.`);
         } catch (err) {
           toast(`Backup inválido: ${(err as Error).message}`, 'error');
@@ -1257,6 +1327,7 @@ app.addEventListener('click', async (e) => {
       break;
     case 'wipe':
       if (confirm('Apagar todas as faturas, regras e escolhas deste computador? Isso não pode ser desfeito.')) {
+        vaultForget();
         data = emptyData();
         selectedId = undefined;
         tab = 'inicio';
@@ -1269,6 +1340,11 @@ app.addEventListener('click', async (e) => {
 
 app.addEventListener('keydown', (e) => {
   const el = e.target as HTMLElement;
+  if (e.key === 'Enter' && el.id === 'vault-pass') {
+    e.preventDefault();
+    void unlockNow();
+    return;
+  }
   if (assistantKeydown(e, host)) return;
   if (planKeydown(e, host)) return;
   if ((e.key === 'Enter' || e.key === ' ') && el.classList.contains('dropzone')) {
@@ -1285,6 +1361,10 @@ app.addEventListener('change', (e) => {
   if (planChange(action, el, host)) return;
   if (familyChange(action, el, host)) return;
   switch (action) {
+    case 'vault-autolock':
+      setAutoLock(Number(el.value));
+      toast(Number(el.value) ? `Bloqueia depois de ${(el as HTMLSelectElement).selectedOptions[0].text} sem uso.` : 'Bloqueio automático desligado.');
+      break;
     case 'select-doc':
       selectedId = el.value;
       resetFilters();
@@ -1438,6 +1518,31 @@ window.addEventListener('keydown', (e) => {
     window.scrollTo(0, 0);
   }
   focusQuick();
+});
+
+async function unlockNow(): Promise<void> {
+  const input = document.getElementById('vault-pass') as HTMLInputElement | null;
+  const pass = input?.value ?? '';
+  if (!pass) return;
+  setBusy(true);
+  setLockError('');
+  render();
+  try {
+    data = sanitize(JSON.parse(await vaultUnlock(pass)));
+  } catch (err) {
+    setLockError(err instanceof WrongPassword ? 'Senha incorreta.' : `Não consegui abrir: ${(err as Error).message}`);
+  }
+  setBusy(false);
+  render();
+}
+
+installAutoLock(() => {
+  // bloqueado: tira os dados da memória
+  data = emptyData();
+  current = null;
+  resetAssistant();
+  document.querySelector('dialog[open]')?.remove();
+  render();
 });
 
 installTooltip();

@@ -209,6 +209,8 @@ Na classificação automática só vão os nomes das lojas ainda sem categoria (
 
 ## Segurança e privacidade
 
+- **Senha (opcional, em Regras → Senha):** com ela, tudo o que o app guarda (documentos, regras, lançamentos, metas, pessoas) é salvo criptografado com AES-256-GCM, chave derivada da senha por PBKDF2-SHA256 (600 mil iterações). O app pede a senha ao abrir e bloqueia sozinho depois de um tempo sem uso (5 min a 1 h, ou nunca); ao bloquear, os dados saem da memória. A senha não é guardada em lugar nenhum: se esquecer, não há recuperação — exporte um backup (há a opção de backup criptografado com a mesma senha).
+
 - Sem chamadas de rede, exceto o Assistente opcional: a CSP do app desktop só permite recursos locais e `https://api.anthropic.com`; o pdf.js roda na thread principal, sem worker externo.
 - O comando nativo `save_text_file` só grava `.csv`/`.json` em caminho absoluto escolhido no diálogo “Salvar como”.
 - O pacote `xlsx` do npm está na versão 0.18.5 (a última publicada no npm). A SheetJS publica correções mais novas
