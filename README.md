@@ -153,11 +153,11 @@ Dispare de duas formas:
 - **Por tag:** crie e envie uma tag `v*` — é criado um *release* em rascunho com os instaladores anexados:
 
 ```bash
-git tag v1.0.0
+git tag v1.1.0
 ```
 
 ```bash
-git push origin v1.0.0
+git push origin v1.1.0
 ```
 
 ---

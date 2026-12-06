@@ -57,6 +57,9 @@ jobs:
       - name: Testes do núcleo
         run: npm test
 
+      - name: Testes do conector MCP (Rust)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib mcp
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -67,6 +70,16 @@ jobs:
           releaseName: 'Raio-X da Fatura ${{ github.ref_name }}'
           releaseDraft: true
           prerelease: false
+
+      - name: Conector MCP responde por stdio (executável de release)
+        shell: bash
+        run: |
+          exe=src-tauri/target/release/raio-x-da-fatura
+          [ -f "$exe.exe" ] && exe="$exe.exe"
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | timeout 30 "$exe" --mcp | tee mcp-out.txt
+          grep -q '"protocolVersion":"2025-06-18"' mcp-out.txt
+          grep -q 'anotar_gasto' mcp-out.txt
 
       - name: Guardar instaladores como artefato
         uses: actions/upload-artifact@v4

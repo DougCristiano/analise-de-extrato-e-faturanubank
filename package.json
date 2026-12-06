@@ -1,7 +1,7 @@
 {
   "name": "raio-x-da-fatura",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "description": "Análise local e offline de faturas de cartão e extratos bancários",
   "scripts": {
