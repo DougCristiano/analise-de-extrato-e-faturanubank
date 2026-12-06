@@ -147,10 +147,15 @@ O workflow `.github/workflows/release.yml` roda os testes e depois usa `tauri-ap
 - **windows-latest:** `.exe` (NSIS) e `.msi`
 - e também o `index.html` único.
 
-Dispare de duas formas:
+Dispare de três formas:
 
-- **Manual:** aba *Actions* → *Build desktop (Tauri)* → *Run workflow*. Os instaladores aparecem como artefatos da execução.
-- **Por tag:** crie e envie uma tag `v*` — é criado um *release* em rascunho com os instaladores anexados:
+- **Lançar versão pelo botão:** aba *Actions* → *Build desktop (Tauri)* → *Run workflow*, marque **publicar**.
+  O workflow confere se a versão é a mesma no `package.json`, `tauri.conf.json` e `Cargo.toml`, cria a tag
+  `v<versão>` no commit escolhido, gera os instaladores e monta um *release* em rascunho (notas tiradas do `CHANGELOG.md`)
+  com os instaladores e o HTML único. Depois é só revisar e clicar em *Publish release*. Se a tag já existir, ele para —
+  suba a versão antes.
+- **Só testar o build:** o mesmo *Run workflow* sem marcar **publicar**. Os instaladores aparecem como artefatos da execução.
+- **Por tag:** crie e envie uma tag `v*` (igual à versão do `package.json`) — mesmo resultado do botão:
 
 ```bash
 git tag v1.1.0

@@ -3,7 +3,15 @@ name: Build desktop (Tauri)
 on:
   push:
     tags: ['v*']
+  # Actions → "Build desktop (Tauri)" → Run workflow.
+  # Com "publicar" marcado: cria a tag v<versão do package.json> e um release
+  # (rascunho) com os instaladores e o HTML único. Sem marcar: só artefatos.
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Criar a tag e o release (rascunho) da versão do package.json'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -21,8 +29,60 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  build:
+  versao:
     needs: test
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.r.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Versão e tag
+        id: v
+        shell: bash
+        env:
+          PUBLICAR: ${{ inputs.publicar }}
+        run: |
+          ver=$(node -p "require('./package.json').version")
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          if [ "$ver" != "$conf" ] || [ "$ver" != "$cargo" ]; then
+            echo "::error::Versões diferentes: package.json $ver, tauri.conf.json $conf, Cargo.toml $cargo"; exit 1
+          fi
+          tag=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            [ "$tag" = "v$ver" ] || { echo "::error::A tag $tag não bate com a versão $ver do package.json"; exit 1; }
+          elif [ "$PUBLICAR" = "true" ]; then
+            tag="v$ver"
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "::error::A tag $tag já existe. Suba a versão (package.json, tauri.conf.json, Cargo.toml) antes de publicar."; exit 1
+            fi
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Versão $ver, tag: ${tag:-nenhuma (só artefatos)}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Release (rascunho)
+        id: r
+        if: steps.v.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name==\"$TAG\") | .id" | head -1)
+          if [ -z "$id" ]; then
+            awk -v h="## ${TAG#v}" '$0==h{f=1;next} /^## /{f=0} f' CHANGELOG.md > notas.md
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="Raio-X da Fatura $TAG" \
+              -F draft=true -F prerelease=false -f body="$(cat notas.md)" --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: versao
     strategy:
       fail-fast: false
       matrix:
@@ -65,11 +125,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: --bundles ${{ matrix.bundles }}
-          # Em tag v*: cria um release (rascunho) com os instaladores.
-          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-          releaseName: 'Raio-X da Fatura ${{ github.ref_name }}'
-          releaseDraft: true
-          prerelease: false
+          # Com release (tag v* ou "publicar"): os instaladores vão para ele.
+          releaseId: ${{ needs.versao.outputs.release }}
 
       - name: Conector MCP responde por stdio (executável de release)
         shell: bash
@@ -93,7 +150,7 @@ jobs:
           if-no-files-found: ignore
 
   single-html:
-    needs: test
+    needs: versao
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -107,3 +164,11 @@ jobs:
         with:
           name: raio-x-html-unico
           path: dist-single/index.html
+      - name: HTML único no release
+        if: needs.versao.outputs.release != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.versao.outputs.release }}
+        run: |
+          gh api -X POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=raio-x-da-fatura-navegador.html" \
+            -H 'Content-Type: text/html' --input dist-single/index.html --jq .browser_download_url
