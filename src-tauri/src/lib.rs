@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 
+pub mod mcp;
+
 /// Grava um arquivo de texto no caminho escolhido pelo usuário no diálogo "Salvar como".
 /// Só aceita caminhos absolutos e extensões de exportação do app (csv/json).
 #[tauri::command]
@@ -58,11 +60,49 @@ fn api_key_delete() -> Result<(), String> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Conector MCP: o app grava o resumo que o Claude pode ver e importa o que ele anotou.
+// ---------------------------------------------------------------------------
+
+fn mcp_folder() -> Result<PathBuf, String> {
+    mcp::mcp_dir().ok_or_else(|| "não achei a pasta de dados do usuário".to_string())
+}
+
+#[tauri::command]
+fn mcp_info() -> Result<(String, String), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("não achei o executável: {e}"))?;
+    Ok((exe.display().to_string(), mcp_folder()?.display().to_string()))
+}
+
+#[tauri::command]
+fn mcp_write_snapshot(json: String) -> Result<(), String> {
+    mcp::write_snapshot(&mcp_folder()?, &json)
+}
+
+#[tauri::command]
+fn mcp_clear() -> Result<(), String> {
+    mcp::clear(&mcp_folder()?)
+}
+
+#[tauri::command]
+fn mcp_inbox_take() -> Result<Vec<String>, String> {
+    mcp::take_inbox(&mcp_folder()?)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save_text_file, api_key_get, api_key_set, api_key_delete])
+        .invoke_handler(tauri::generate_handler![
+            save_text_file,
+            api_key_get,
+            api_key_set,
+            api_key_delete,
+            mcp_info,
+            mcp_write_snapshot,
+            mcp_clear,
+            mcp_inbox_take
+        ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Raio-X da Fatura");
 }

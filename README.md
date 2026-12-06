@@ -207,6 +207,18 @@ Você escolhe o que o Claude vê (e pode conferir o texto exato antes de enviar)
 Na classificação automática só vão os nomes das lojas ainda sem categoria (nunca pessoas, valores ou datas), e nada
 é aplicado sem você conferir.
 
+## Conector do Claude (MCP)
+
+No app instalado, em **Regras → Conector do Claude**, dá para deixar o **Claude Desktop** (no mesmo computador) consultar os resumos e anotar gastos por conversa (“anota 42 reais de feira em dinheiro”). O próprio executável vira o servidor MCP com o argumento `--mcp`; o cartão do app mostra o trecho pronto para colar no `claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "raio-x-da-fatura": { "command": "<caminho do executável>", "args": ["--mcp"] } } }
+```
+
+- O servidor **não lê os dados do app**: só um resumo que o app grava na pasta de dados (`…/br.local.raioxdafatura/mcp/`), no nível escolhido (só resumos, detalhado anônimo ou completo com pessoas mascaradas). Desligar o conector apaga esse resumo.
+- Ferramentas: `listar_meses`, `resumo_financeiro`, `listar_categorias` e `anotar_gasto`. Os gastos anotados ficam numa caixa de entrada e entram em Lançamentos quando o app está aberto (e desbloqueado); se depois a fatura trouxer o mesmo valor, o app junta os dois.
+- Com senha ligada, o resumo para o Claude Desktop fica sem criptografia (só no nível escolhido).
+
 ## Segurança e privacidade
 
 - **Senha (opcional, em Regras → Senha):** com ela, tudo o que o app guarda (documentos, regras, lançamentos, metas, pessoas) é salvo criptografado com AES-256-GCM, chave derivada da senha por PBKDF2-SHA256 (600 mil iterações). O app pede a senha ao abrir e bloqueia sozinho depois de um tempo sem uso (5 min a 1 h, ou nunca); ao bloquear, os dados saem da memória. A senha não é guardada em lugar nenhum: se esquecer, não há recuperação — exporte um backup (há a opção de backup criptografado com a mesma senha).

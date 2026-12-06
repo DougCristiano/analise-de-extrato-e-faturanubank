@@ -16,6 +16,7 @@ import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBad
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
 import { isEnvelope } from './core/crypto.ts';
+import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
 type Tab = 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
@@ -66,13 +67,15 @@ if (theme) document.documentElement.dataset.theme = theme;
 
 function persist(): void {
   if (vaultLocked()) return;
+  scheduleSync(host);
   if (vaultEnabled()) {
     vaultSave(JSON.stringify(data)).catch((e) => toast(`Não consegui salvar os dados criptografados: ${(e as Error).message}`, 'error'));
   } else if (!saveData(data)) toast('Não consegui salvar no armazenamento local (espaço cheio?). Exporte um backup.', 'error');
   savePrefs({ selectedId, tab, month: monthSel });
 }
 
-const host: Host & PlanHost & FamilyHost = {
+const host: Host & PlanHost & FamilyHost & ConnectorHost = {
+  locked: () => vaultLocked(),
   data: () => data,
   month: () => monthSel,
   docTitle: (id: string) => {
@@ -1039,6 +1042,7 @@ function renderRules(): string {
         <div class="scroll">${subs.length ? subs.map(([k, v]) => `<div class="kv"><code title="${esc(k)}">${esc(k)}</code><span>${v ? '<span class="badge info">é assinatura</span>' : '<span class="badge muted">não é assinatura</span>'} <button class="btn small" data-action="sub-remove" data-key="${esc(k)}" aria-label="Remover marcação">✕</button></span></div>`).join('') : '<p class="muted">Nenhuma marcação manual.</p>'}</div>
       </section>
       ${securityCard()}
+      ${connectorCard(host, vaultEnabled())}
       <section class="card"><header><h2>Backup</h2></header>
         <p class="note" style="margin-top:0">Exporte faturas, regras e escolhas em JSON para guardar ou levar para outro computador.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1070,6 +1074,7 @@ app.addEventListener('click', async (e) => {
   if (await assistantAction(action, el, host)) return;
   if (planAction(action, el, host)) return;
   if (familyAction(action, el, host)) return;
+  if (await connectorAction(action, host)) return;
   switch (action) {
     case 'tab':
       tab = value as Tab;
@@ -1328,6 +1333,7 @@ app.addEventListener('click', async (e) => {
     case 'wipe':
       if (confirm('Apagar todas as faturas, regras e escolhas deste computador? Isso não pode ser desfeito.')) {
         vaultForget();
+        connectorWipe();
         data = emptyData();
         selectedId = undefined;
         tab = 'inicio';
@@ -1360,6 +1366,7 @@ app.addEventListener('change', (e) => {
   if (assistantChange(action, el, host)) return;
   if (planChange(action, el, host)) return;
   if (familyChange(action, el, host)) return;
+  if (connectorChange(action, el as HTMLInputElement, host)) return;
   switch (action) {
     case 'vault-autolock':
       setAutoLock(Number(el.value));
@@ -1529,6 +1536,10 @@ async function unlockNow(): Promise<void> {
   render();
   try {
     data = sanitize(JSON.parse(await vaultUnlock(pass)));
+    setTimeout(() => {
+      void pullInbox(host);
+      scheduleSync(host, 300);
+    }, 0);
   } catch (err) {
     setLockError(err instanceof WrongPassword ? 'Senha incorreta.' : `Não consegui abrir: ${(err as Error).message}`);
   }
@@ -1547,6 +1558,7 @@ installAutoLock(() => {
 
 installTooltip();
 render();
+startConnector(host);
 
 // Exposto para testes manuais no console do navegador
 (window as unknown as { raioX: unknown }).raioX = { get data() { return data; } };
