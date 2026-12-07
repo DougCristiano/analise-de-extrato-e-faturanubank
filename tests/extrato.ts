@@ -1,7 +1,7 @@
 // Testes do extrato da conta do Nubank nos 3 formatos (PDF por colunas, CSV, OFX) e do
 // "saldo compartilhado" da família. Dados inventados, no mesmo layout dos arquivos reais.
 import { groupRows } from '../src/core/lines.ts';
-import { parsePdfLines } from '../src/core/pdfParse.ts';
+import { parseNubankFatura, parsePdfLines } from '../src/core/pdfParse.ts';
 import { parseCsvBytes } from '../src/core/tabular.ts';
 import { parseOfxText, isOfx } from '../src/core/ofx.ts';
 import { analyze, emptyData } from '../src/core/analysis.ts';
@@ -192,6 +192,44 @@ test('regras salvas com o erro antigo são corrigidas ao abrir', () => {
   assertEq(fixRules(fixed), fixed, 'idempotente');
   assertEq(sanitize({ statements: [], rulesText: saved }).rulesText, fixed);
   assert(DEFAULT_RULES.includes(newGames), 'padrão já vem corrigido');
+});
+
+test('fatura: total a pagar vem do RESUMO, não da simulação de parcelamento', () => {
+  const lines = [
+    'Esta é a sua fatura de dezembro, no valor de',
+    'R$ 300,00',
+    'FATURA 07 DEZ 2026 EMISSÃO E ENVIO 29 NOV 2026',
+    '2. Parcele a sua fatura',
+    'Total a pagar R$ 327,15 R$ 347,90',
+    'RESUMO DA FATURA ATUAL',
+    'Fatura anterior R$ 500,00',
+    'Pagamento recebido −R$ 600,00',
+    'Total de compras de todos os cartões, 30 OUT a 29 NOV R$ 390,00',
+    'Outros lançamentos R$ 10,00',
+    'Total a pagar R$ 300,00',
+    'TRANSAÇÕES DE 30 OUT A 29 NOV',
+    'Fulano de Tal R$ 400,00',
+    '05 NOV Loja A R$ 390,00',
+    '06 NOV IOF de compra internacional R$ 10,00',
+    'Pagamentos −R$ 600,00',
+    '31 OUT Pagamento em 31 OUT −R$ 500,00',
+    '13 NOV Pagamento em 13 NOV −R$ 100,00',
+  ];
+  const st = parseNubankFatura(lines, 'Nubank_2026-12-07.pdf');
+  assertEq(st.summary.totalDue, 30000);
+  assertEq(st.summary.purchasesTotal, 39000);
+  assert(st.checks.length >= 4 && st.checks.every((c) => c.expected === c.actual), JSON.stringify(st.checks));
+});
+
+test('categorias novas: supermarket, bebidas, pet, laser, lanches, Google One, Premiere, Meli+', () => {
+  const rules = parseRules(DEFAULT_RULES).rules;
+  const cat = (desc: string) =>
+    categorize({ id: 'x', date: '2026-11-03', desc, raw: desc, amount: 100, type: 'compra', key: desc.toLowerCase() } as never, { rules, overrides: {} });
+  assertEq(
+    ['Supermarket', 'Imperio das Bebidas', 'Americanpet', 'P6espacolaserrj', 'Shopping Hair', 'Pastel do Chorinho', 'Coletivo Gelatos', 'Google Google*One 01m', 'Google Premiere', 'Mp *Melimais'].map(cat),
+    ['Mercado', 'Mercado', 'Pets e veterinário', 'Beleza', 'Beleza', 'Restaurantes e delivery', 'Restaurantes e delivery', 'Streaming e apps', 'Streaming e apps', 'Streaming e apps'],
+  );
+  assertEq(cat('Carpete Novo'), 'A classificar', 'pet no meio da palavra não é pet');
 });
 
 await done();

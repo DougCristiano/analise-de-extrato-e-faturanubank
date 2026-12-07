@@ -6,6 +6,8 @@
 - **Saldo compartilhado (Nubank Família):** o “Movimento automático para realização de transação compartilhada” agora é transferência entre vocês, não renda; na aba Família aparece quem mandou.
 - **PDF do extrato lido por colunas:** descrições que quebram em várias linhas, que continuam na outra página ou que o PDF junta com a coluna do lado saem iguais às do CSV, sem texto do rodapé.
 - **Categorias:** “Pagamento de boleto” e “NU PAGAMENTOS” não caem mais em Games; contas de água entram em Contas; Pix para alguém com CPF vai para Pessoas. Regras salvas com o erro antigo são corrigidas ao abrir.
+- **Fatura em PDF:** o “Total a pagar” agora vem do quadro “Resumo da fatura atual”, e não da simulação de parcelamento (que tem juros); com isso as conferências do resumo voltam a rodar.
+- Mais lojas reconhecidas: supermercados e distribuidoras de bebidas, pet shops, depilação a laser e salões, lanchonetes (pastel, empanada, gelato, suco, bufê), Google One, Premiere e Meli+.
 - Arquivos `.csv` e `.ofx` ficam fora do Git, como os PDFs.
 
 ## 1.1.0

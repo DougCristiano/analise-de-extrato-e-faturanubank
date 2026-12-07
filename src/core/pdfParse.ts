@@ -80,14 +80,18 @@ export function parseNubankFatura(lines: string[], fileName: string): Statement 
   const refMonth = ref?.m ?? 12;
   const yearFor = (m: number) => (m > refMonth ? refYear - 1 : refYear);
 
-  // Resumo
+  // Resumo. Procura primeiro no quadro "RESUMO DA FATURA ATUAL": antes dele vêm as simulações
+  // de parcelamento, que também têm "Total a pagar" (com juros).
   const summary: StatementSummary = {};
-  summary.previousBalance = findAmount(head, 'fatura anterior');
-  const pr = findAmount(head, String.raw`pagamentos? recebidos?`);
+  const ri = head.search(/resumo da fatura/i);
+  const resumo = ri >= 0 ? head.slice(ri) : head;
+  const pick = (label: string) => findAmount(resumo, label) ?? (ri >= 0 ? findAmount(head, label) : undefined);
+  summary.previousBalance = pick('fatura anterior');
+  const pr = pick(String.raw`pagamentos? recebidos?`);
   if (pr !== undefined) summary.paymentReceived = Math.abs(pr);
-  summary.purchasesTotal = findAmount(head, String.raw`total de compras de todos os cartoes`);
-  summary.otherCharges = findAmount(head, String.raw`outros lancamentos`);
-  summary.totalDue = findAmount(head, 'total a pagar') ?? findAmount(head, 'valor de');
+  summary.purchasesTotal = pick(String.raw`total de compras de todos os cartoes(?:,[^\n]*?)?`);
+  summary.otherCharges = pick(String.raw`outros lancamentos`);
+  summary.totalDue = pick('total a pagar') ?? findAmount(head, 'valor de');
   for (const k of Object.keys(summary) as (keyof StatementSummary)[]) if (summary[k] === undefined) delete summary[k];
 
   // Transações

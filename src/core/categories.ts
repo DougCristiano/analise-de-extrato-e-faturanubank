@@ -19,6 +19,12 @@ export const RULE_FIXES: [string, string][] = [
     String.raw`~steam|\bvalve\b|playstation|xbox|nintendo|epic games|\briot\b|blizzard|nuuvem|garena|roblox|free fire|\bea \b|\bgames?\b => Games`,
   ],
   [String.raw`sabesp|copasa|sanepar|cedae|embasa|compesa|comgas`, String.raw`sabesp|copasa|sanepar|cedae|embasa|compesa|\baguas? (de|do|da|dos)\b|saneamento|\bsaae\b|cagece|caesb|corsan|\bcasan\b|comgas`],
+  [String.raw`supermercado => Mercado`, String.raw`~supermercado|supermarket|\bbebidas\b => Mercado`],
+  [String.raw`~netflix|spotify|disney|\bhbo\b|hbomax|\bmax\.com|globoplay|paramount|apple\.com|itunes|google one|google storage|youtube|deezer|crunchyroll|star\+|starplus|telecine|\bmubi\b|chatgpt|openai|claude\.ai|anthropic|microsoft|office 365|adobe|canva|dropbox|icloud|notion|tinder|bumble|audible|skeelo|ubook|google play|apple music|tidal|twitch|patreon|onlyfans|github|\bvpn\b => Streaming e apps`, String.raw`~netflix|spotify|disney|\bhbo\b|hbomax|\bmax\.com|globoplay|paramount|apple\.com|itunes|google\W*one|premiere|google storage|youtube|deezer|crunchyroll|star\+|starplus|telecine|\bmubi\b|chatgpt|openai|claude\.ai|anthropic|microsoft|office 365|adobe|canva|dropbox|icloud|notion|tinder|bumble|audible|skeelo|ubook|google play|apple music|tidal|twitch|patreon|onlyfans|github|\bvpn\b => Streaming e apps`],
+  [String.raw`~restaurante|lanchonete|pizzaria|pizza|churrascaria|sushi|temaki|hamburgueria|burger|\blanches?\b|\bacai\b|cafeteria|\bcafe\b|sorveteria|padaria|panificadora|confeitaria|doceria|pastelaria|\bbar\b|boteco|cervejaria|choperia|espetinho|marmita|quentinha|\bbistro\b|hot ?dog|\bfoods?\b => Restaurantes e delivery`, String.raw`~restaurante|lanchonete|pizzaria|pizza|churrascaria|sushi|temaki|hamburgueria|burger|\blanches?\b|\bacai\b|cafeteria|\bcafe\b|sorveteria|padaria|panificadora|confeitaria|doceria|pastelaria|\bbar\b|boteco|cervejaria|choperia|espetinho|marmita|quentinha|\bbistro\b|hot ?dog|\bpasteis\b|\bpastel\b|empanada|gelato|\bsucos?\b|\bbufe\b|buffet|refeic|batatas?\b|cantina|\bfoods?\b => Restaurantes e delivery`],
+  [String.raw`~salao|barbearia|barber|cabeleir|manicure|estetica|depila|boticario|\bnatura\b|sephora|eudora|\bavon\b|cosmetic|beleza|perfum|\bspa\b|esmalteria|sobrancelha => Beleza`, String.raw`~salao|barbearia|barber|cabeleir|manicure|estetica|depila|boticario|\bnatura\b|sephora|eudora|\bavon\b|cosmetic|beleza|perfum|\bspa\b|esmalteria|sobrancelha|\bhair\b|laser => Beleza`],
+  [String.raw`~petz|cobasi|petlove|veterin|pet ?shop|\bpets?\b|agropecuaria|racao|clinica vet|\bdog\b|\bcao\b => Pets e veterinário`, String.raw`~petz|cobasi|petlove|veterin|pet ?shop|\bpets?\b|\w+pet\b|agropecuaria|racao|clinica vet|\bdog\b|\bcao\b => Pets e veterinário`],
+  [String.raw`~meli\s*\+|meliplus|meli plus|mercado\W*livre\W*plus|nivel 6 => Streaming e apps`, String.raw`~meli\s*\+|meliplus|meli plus|melimais|mercado\W*livre\W*plus|nivel 6 => Streaming e apps`],
 ];
 
 /** Aplica as correções das regras padrão em um texto de regras salvo. */
@@ -43,7 +49,7 @@ tarifa => Encargos e IOF
 # --- Assinaturas com nomes que contêm palavras genéricas (vêm antes) ---
 ~ifood\\W*club => Streaming e apps
 ~uber\\W*one => Streaming e apps
-~meli\\s*\\+|meliplus|meli plus|mercado\\W*livre\\W*plus|nivel 6 => Streaming e apps
+~meli\\s*\\+|meliplus|meli plus|melimais|mercado\\W*livre\\W*plus|nivel 6 => Streaming e apps
 ~amazon\\W*prime|prime\\W*video|primevideo => Streaming e apps
 ~amazon\\W*music => Streaming e apps
 ~amazon\\W*kindle|kindle unlimited => Streaming e apps
@@ -78,10 +84,10 @@ rappi => Restaurantes e delivery
 ze delivery => Restaurantes e delivery
 zedelivery => Restaurantes e delivery
 ~mc ?donald|burger king|\\bbk\\b|subway|habib|outback|starbucks|giraffas|spoleto|coco bambu|madero|china in box|popeyes|\\bkfc\\b|jeronimo|bob'?s\\b|domino|pizza hut => Restaurantes e delivery
-~restaurante|lanchonete|pizzaria|pizza|churrascaria|sushi|temaki|hamburgueria|burger|\\blanches?\\b|\\bacai\\b|cafeteria|\\bcafe\\b|sorveteria|padaria|panificadora|confeitaria|doceria|pastelaria|\\bbar\\b|boteco|cervejaria|choperia|espetinho|marmita|quentinha|\\bbistro\\b|hot ?dog|\\bfoods?\\b => Restaurantes e delivery
+~restaurante|lanchonete|pizzaria|pizza|churrascaria|sushi|temaki|hamburgueria|burger|\\blanches?\\b|\\bacai\\b|cafeteria|\\bcafe\\b|sorveteria|padaria|panificadora|confeitaria|doceria|pastelaria|\\bbar\\b|boteco|cervejaria|choperia|espetinho|marmita|quentinha|\\bbistro\\b|hot ?dog|\\bpasteis\\b|\\bpastel\\b|empanada|gelato|\\bsucos?\\b|\\bbufe\\b|buffet|refeic|batatas?\\b|cantina|\\bfoods?\\b => Restaurantes e delivery
 
 # --- Mercado ---
-supermercado => Mercado
+~supermercado|supermarket|\\bbebidas\\b => Mercado
 hipermercado => Mercado
 ~\\bmercado\\b(?!\\W*(livre|pago|libre))|mercadinho|minimercado => Mercado
 atacadao => Mercado
@@ -99,17 +105,17 @@ indriver => Transporte
 ~\\bposto\\b|auto posto|\\bshell\\b|ipiranga|petrobras|br mania|\\bale\\b combust|combustive|raizen|gasolina|\\bpetro\\b|graal => Combustível
 
 # --- Pets ---
-~petz|cobasi|petlove|veterin|pet ?shop|\\bpets?\\b|agropecuaria|racao|clinica vet|\\bdog\\b|\\bcao\\b => Pets e veterinário
+~petz|cobasi|petlove|veterin|pet ?shop|\\bpets?\\b|\\w+pet\\b|agropecuaria|racao|clinica vet|\\bdog\\b|\\bcao\\b => Pets e veterinário
 
 # --- Plano dental / saúde ---
 ~odontoprev|plano dental|dental uni|amil dental|\\bodonto => Saúde e farmácia
 ~drogaria|droga raia|drogasil|\\braia\\b|pague menos|panvel|farmacia|farma|pacheco|drogal|nissei|venancio|sao joao farm|hospital|clinica|laboratorio|\\bexame|dentista|medic|consulta|psicolog|fisioterap|\\botica\\b|unimed|hapvida|\\bamil\\b|notredame|\\bgndi\\b|\\bdasa\\b|fleury|lavoisier|sabin|pardini|vacina|saude => Saúde e farmácia
 
 # --- Beleza ---
-~salao|barbearia|barber|cabeleir|manicure|estetica|depila|boticario|\\bnatura\\b|sephora|eudora|\\bavon\\b|cosmetic|beleza|perfum|\\bspa\\b|esmalteria|sobrancelha => Beleza
+~salao|barbearia|barber|cabeleir|manicure|estetica|depila|boticario|\\bnatura\\b|sephora|eudora|\\bavon\\b|cosmetic|beleza|perfum|\\bspa\\b|esmalteria|sobrancelha|\\bhair\\b|laser => Beleza
 
 # --- Streaming e apps ---
-~netflix|spotify|disney|\\bhbo\\b|hbomax|\\bmax\\.com|globoplay|paramount|apple\\.com|itunes|google one|google storage|youtube|deezer|crunchyroll|star\\+|starplus|telecine|\\bmubi\\b|chatgpt|openai|claude\\.ai|anthropic|microsoft|office 365|adobe|canva|dropbox|icloud|notion|tinder|bumble|audible|skeelo|ubook|google play|apple music|tidal|twitch|patreon|onlyfans|github|\\bvpn\\b => Streaming e apps
+~netflix|spotify|disney|\\bhbo\\b|hbomax|\\bmax\\.com|globoplay|paramount|apple\\.com|itunes|google\\W*one|premiere|google storage|youtube|deezer|crunchyroll|star\\+|starplus|telecine|\\bmubi\\b|chatgpt|openai|claude\\.ai|anthropic|microsoft|office 365|adobe|canva|dropbox|icloud|notion|tinder|bumble|audible|skeelo|ubook|google play|apple music|tidal|twitch|patreon|onlyfans|github|\\bvpn\\b => Streaming e apps
 
 # --- Contas e telefonia ---
 ~\\bvivo\\b|\\bclaro\\b|\\btim\\b|\\boi\\b|nextel|net servicos|net virtua|\\bsky\\b|algar|telefonica|recarga|enel|\\blight\\b|cemig|copel|celesc|coelba|neoenergia|energisa|equatorial|cpfl|eletropaulo|sabesp|copasa|sanepar|cedae|embasa|compesa|\\baguas? (de|do|da|dos)\\b|saneamento|\\bsaae\\b|cagece|caesb|corsan|\\bcasan\\b|comgas|naturgy|condominio|aluguel|\\biptu\\b|\\bipva\\b|detran|internet|fibra|telecom => Contas e telefonia
@@ -188,7 +194,7 @@ rubens saulo sebastiao severino tomas valdir vagner benedito benedita cleber cle
 estela fatima gisela glaucia graziela iara irene ivana jade janaina jordana josiane joyce kamila karen keila lara leila ligia lilian lorraine lucimara
 luana luna madalena maiara mara marina marta mayara mirela miriam nadia nair neide noemi olivia paloma poliana rayane rosemary rose samara selma
 shirley silvana suelen sueli susana tainara taina valeria vera veronica viviana yara agatha agata alana alessandra alexia aline alicia ariane barbara
-beatris betania bruno camile carina catarina dalva diana edilene elza ester evelyn franciele gabriele gabrielly geovana gislaine helen heloise ines
+rayssa raissa raysa beatris betania bruno camile carina catarina dalva diana edilene elza ester evelyn franciele gabriele gabrielly geovana gislaine helen heloise ines
 `;
 const NAME_SET = new Set(FIRST_NAMES.split(/\s+/).filter(Boolean));
 const NAMES_BY_LEN = [...NAME_SET].sort((a, b) => b.length - a.length);
