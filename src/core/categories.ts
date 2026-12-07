@@ -12,6 +12,22 @@ export const REFUND_CAT = 'Estornos e reembolsos';
  * Regras padrão: `trecho => Categoria`, uma por linha. A primeira que casar vence.
  * `~` no início = expressão regular. A comparação ignora acentos e maiúsculas.
  */
+/** Linhas das regras padrão antigas que tinham erro, trocadas pela versão nova ao abrir os dados salvos. */
+export const RULE_FIXES: [string, string][] = [
+  [
+    String.raw`~steam|\bvalve\b|playstation|xbox|nintendo|epic games|riot|blizzard|nuuvem|garena|roblox|free fire|\bea \b|games? => Games`,
+    String.raw`~steam|\bvalve\b|playstation|xbox|nintendo|epic games|\briot\b|blizzard|nuuvem|garena|roblox|free fire|\bea \b|\bgames?\b => Games`,
+  ],
+  [String.raw`sabesp|copasa|sanepar|cedae|embasa|compesa|comgas`, String.raw`sabesp|copasa|sanepar|cedae|embasa|compesa|\baguas? (de|do|da|dos)\b|saneamento|\bsaae\b|cagece|caesb|corsan|\bcasan\b|comgas`],
+];
+
+/** Aplica as correções das regras padrão em um texto de regras salvo. */
+export function fixRules(text: string): string {
+  let out = text;
+  for (const [from, to] of RULE_FIXES) if (out.includes(from) && !out.includes(to)) out = out.split(from).join(to);
+  return out;
+}
+
 export const DEFAULT_RULES = `# Formato: trecho => Categoria   (a primeira regra que casar vence)
 # "~" no início = expressão regular (ex.: ~\\btim\\b). Acentos e maiúsculas são ignorados.
 
@@ -96,7 +112,7 @@ indriver => Transporte
 ~netflix|spotify|disney|\\bhbo\\b|hbomax|\\bmax\\.com|globoplay|paramount|apple\\.com|itunes|google one|google storage|youtube|deezer|crunchyroll|star\\+|starplus|telecine|\\bmubi\\b|chatgpt|openai|claude\\.ai|anthropic|microsoft|office 365|adobe|canva|dropbox|icloud|notion|tinder|bumble|audible|skeelo|ubook|google play|apple music|tidal|twitch|patreon|onlyfans|github|\\bvpn\\b => Streaming e apps
 
 # --- Contas e telefonia ---
-~\\bvivo\\b|\\bclaro\\b|\\btim\\b|\\boi\\b|nextel|net servicos|net virtua|\\bsky\\b|algar|telefonica|recarga|enel|\\blight\\b|cemig|copel|celesc|coelba|neoenergia|energisa|equatorial|cpfl|eletropaulo|sabesp|copasa|sanepar|cedae|embasa|compesa|comgas|naturgy|condominio|aluguel|\\biptu\\b|\\bipva\\b|detran|internet|fibra|telecom => Contas e telefonia
+~\\bvivo\\b|\\bclaro\\b|\\btim\\b|\\boi\\b|nextel|net servicos|net virtua|\\bsky\\b|algar|telefonica|recarga|enel|\\blight\\b|cemig|copel|celesc|coelba|neoenergia|energisa|equatorial|cpfl|eletropaulo|sabesp|copasa|sanepar|cedae|embasa|compesa|\\baguas? (de|do|da|dos)\\b|saneamento|\\bsaae\\b|cagece|caesb|corsan|\\bcasan\\b|comgas|naturgy|condominio|aluguel|\\biptu\\b|\\bipva\\b|detran|internet|fibra|telecom => Contas e telefonia
 
 # --- Seguros ---
 ~seguro|segurador|tokio marine|mapfre|allianz|liberty|\\bhdi\\b|sompo|suhai|youse|\\bpier\\b|sulamerica|metlife|prudential|icatu|mag seguros|nubank vida|assistencia 24 => Seguros
@@ -114,7 +130,7 @@ indriver => Transporte
 ~airbnb|booking|\\bhotel|pousada|hostel|decolar|123 ?milhas|maxmilhas|latam|gol linhas|voegol|\\bgol\\b|azul linhas|voeazul|smiles|\\bcvc\\b|\\bhurb\\b|trivago|expedia|localiza|movida|unidas|rentcars|passage|aeroporto|turismo|viage => Viagem
 
 # --- Games ---
-~steam|\\bvalve\\b|playstation|xbox|nintendo|epic games|riot|blizzard|nuuvem|garena|roblox|free fire|\\bea \\b|games? => Games
+~steam|\\bvalve\\b|playstation|xbox|nintendo|epic games|\\briot\\b|blizzard|nuuvem|garena|roblox|free fire|\\bea \\b|\\bgames?\\b => Games
 
 # --- Vestuário ---
 ~renner|riachuelo|\\bc&a\\b|\\bcea\\b|\\bzara\\b|hering|marisa|centauro|decathlon|\\bnike\\b|adidas|netshoes|youcom|arezzo|havaianas|calcado|\\bshoes?\\b|pernambucanas|vestuario|\\bmodas?\\b|\\bboutique\\b => Vestuário
@@ -179,9 +195,15 @@ const NAMES_BY_LEN = [...NAME_SET].sort((a, b) => b.length - a.length);
 const PROCESSOR_PREFIX =
   /^(infpay|pag|pagseguro|pagbank|sumup|mp|mercadopago|pix|ppro|ec|stone|ton|picpay|pg|ebanx|zp|sum up|cielo|getnet|rede|payu|asaas|iugu|pagarme|vindi|pay|safrapay|mpago|lojinha|loja)\s*\*\s*/;
 
+/** Extrato do Nubank: a contraparte tem CPF (mascarado) = pessoa física; CNPJ = empresa. */
+export function hasPersonDoc(desc: string): boolean {
+  if (/\bcnpj\b/i.test(desc)) return false;
+  return /\bcpf\b/i.test(desc) || /[•*]{2,3}\.?\d{3}\.\d{3}-?[•*]{2}/.test(desc);
+}
+
 /** Descrição que começa com um nome próprio comum (ex.: "Danielledossantos", "Infpay* Larissa"). */
 export function looksLikePerson(desc: string): boolean {
-  let s = norm(desc).replace(/^(pix\s+(no\s+credito|enviado|recebido)?\s*-?\s*|transferencia\s+(enviada|recebida)(\s+pelo\s+pix)?\s*-?\s*)/, '');
+  let s = norm(desc).replace(/^(pix\s+(no\s+credito|enviado|recebido)?\s*-?\s*|transferencia\s+(enviada|recebida)(\s+pelo\s+pix)?\s*(\(saldo compartilhado\))?\s*-?\s*)/, '');
   let prefixed = false;
   for (let i = 0; i < 2; i++) {
     const m = PROCESSOR_PREFIX.exec(s);
@@ -223,7 +245,7 @@ export function categorize(tx: Tx, ctx: CategoryContext): string {
     if (o) return o;
     const r = matchRules(text, ctx.rules);
     if (r) return r;
-    if (looksLikePerson(text)) return PEOPLE;
+    if (looksLikePerson(text) || hasPersonDoc(text)) return PEOPLE;
     return UNCLASSIFIED;
   };
   if (tx.type === 'receita') {

@@ -1,5 +1,13 @@
 # Novidades
 
+## 1.1.1
+
+- **Extrato em OFX:** importa o `.ofx` da conta e do cartão, com o mesmo resultado do CSV e do PDF do mesmo período (e o saldo final do banco na conferência).
+- **Saldo compartilhado (Nubank Família):** o “Movimento automático para realização de transação compartilhada” agora é transferência entre vocês, não renda; na aba Família aparece quem mandou.
+- **PDF do extrato lido por colunas:** descrições que quebram em várias linhas, que continuam na outra página ou que o PDF junta com a coluna do lado saem iguais às do CSV, sem texto do rodapé.
+- **Categorias:** “Pagamento de boleto” e “NU PAGAMENTOS” não caem mais em Games; contas de água entram em Contas; Pix para alguém com CPF vai para Pessoas. Regras salvas com o erro antigo são corrigidas ao abrir.
+- Arquivos `.csv` e `.ofx` ficam fora do Git, como os PDFs.
+
 ## 1.1.0
 
 - **Início:** o mês inteiro (fatura do cartão + extrato da conta) comparado com o mês anterior e a média, com o que pede atenção.

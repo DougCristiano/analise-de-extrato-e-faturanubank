@@ -44,10 +44,21 @@ export function internalCounterpart(people: Person[], desc: string): Person | un
   return people.find((p) => nameKeys(p).some((k) => k.length >= 2 && d.has(k[0]) && d.has(k[k.length - 1])));
 }
 
+/**
+ * Saldo compartilhado do Nubank: quando alguém paga com o saldo da família, o banco puxa
+ * automaticamente a parte que falta da conta de outra pessoa ("Movimento automático para
+ * realização de transação compartilhada"). É dinheiro da casa mudando de conta, nunca renda.
+ */
+export function isSharedBalanceMove(t: Pick<Tx, 'raw'>): boolean {
+  return /^movimento automatico para realizacao de transacao compartilhada\b/.test(norm(t.raw));
+}
+
 /** Transferências entre contas da família só valem no extrato (Pix, TED), não em compras do cartão. */
 export function isInternalTransfer(people: Person[], st: Statement, t: Tx): boolean {
-  if (!people.length || st.kind !== 'extrato' || st.source === 'manual') return false;
+  if (st.kind !== 'extrato' || st.source === 'manual') return false;
   if (t.type !== 'compra' && t.type !== 'receita') return false;
+  if (isSharedBalanceMove(t)) return true;
+  if (!people.length) return false;
   if (!/\b(pix|transferencia|ted|doc)\b/.test(norm(t.raw))) return false;
   return !!internalCounterpart(people, t.raw);
 }
@@ -111,6 +122,13 @@ export function byPerson(data: AppData, docs: { st: Statement; txs: TxView[]; sp
       if (t.internal) {
         if (t.amount > 0) r.sent += t.amount;
         else r.recv -= t.amount;
+        // o outro lado da transferência (quando dá para saber pelo nome)
+        const cp = internalCounterpart(people, t.raw);
+        if (cp && cp.id !== (t.person ?? NO_PERSON)) {
+          const o = get(cp.id);
+          if (t.amount > 0) o.recv += t.amount;
+          else o.sent -= t.amount;
+        }
       } else if (t.type === 'receita') r.income -= t.amount;
     }
   }

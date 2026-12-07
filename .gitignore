@@ -10,3 +10,7 @@ data/
 *.xls
 *.ods
 .DS_Store
+*.ofx
+*.qfx
+*.csv
+!tests/fixtures/*.csv

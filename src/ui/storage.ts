@@ -1,5 +1,6 @@
 import type { AppData, Goal, ManualTx, Person, Statement, TxNote } from '../core/types.ts';
 import { emptyData } from '../core/analysis.ts';
+import { fixRules } from '../core/categories.ts';
 
 const KEY = 'raiox:data:v1';
 const PREFS = 'raiox:prefs:v1';
@@ -37,7 +38,7 @@ export function sanitize(raw: unknown): AppData {
       (s): s is Statement => !!s && typeof s === 'object' && typeof s.id === 'string' && Array.isArray(s.txs) && typeof s.period === 'string',
     );
   }
-  if (typeof o.rulesText === 'string' && o.rulesText.trim()) base.rulesText = o.rulesText;
+  if (typeof o.rulesText === 'string' && o.rulesText.trim()) base.rulesText = fixRules(o.rulesText);
   const strMap = (m: unknown) =>
     Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
   const boolMap = (m: unknown) =>

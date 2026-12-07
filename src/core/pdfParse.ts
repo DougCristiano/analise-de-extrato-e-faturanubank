@@ -1,5 +1,6 @@
 import type { SectionCheck, Statement, StatementSummary, Tx } from './types.ts';
 import { buildTx, dateRange, inferPeriod, statementId, type RawTx } from './build.ts';
+import type { Row } from './lines.ts';
 import { isoDate, monthFromAbbr, normalizeSymbols, parseMoney, periodOf, stripAccents, sum, titleCase } from './text.ts';
 
 export class ParseError extends Error {}
@@ -198,25 +199,124 @@ export function isNubankExtrato(lines: string[]): boolean {
 const RE_DAY = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4})\b\s*(.*)$/;
 const RE_TRAIL_MONEY = /^(.*?)\s*([+-])?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})$/;
 
-export function parseNubankExtrato(lines: string[], fileName: string): Statement {
-  const norm = lines.map((l) => normalizeSymbols(l).replace(/\s+/g, ' ').trim());
-  const all = flat(norm.join('\n'));
-  const summary: StatementSummary = {};
-  const amt = (label: string): number | undefined => {
-    const re = new RegExp(label + String.raw`\s*:?\s*([+-])?\s*(?:R\$)?\s*([+-])?\s*` + MONEY, 'i');
-    const m = re.exec(all);
-    return m ? money(m[1] === '-' ? '-' : undefined, m[2] === '-' ? '-' : undefined, m[3]) : undefined;
-  };
-  summary.openingBalance = amt('saldo inicial');
-  summary.closingBalance = amt(String.raw`saldo final(?: do periodo)?`);
-  summary.yieldNet = amt(String.raw`rendimento liquido`);
-  const tin = amt('total de entradas');
-  const tout = amt(String.raw`total de saidas`);
-  // totais por dia também usam “Total de entradas”; o do resumo é o primeiro
-  if (tin !== undefined) summary.totalIn = Math.abs(tin);
-  if (tout !== undefined) summary.totalOut = Math.abs(tout);
-  for (const k of Object.keys(summary) as (keyof StatementSummary)[]) if (summary[k] === undefined) delete summary[k];
 
+interface ExtratoRaws {
+  raws: RawTx[];
+  inTotals: number;
+  outTotals: number;
+}
+
+const RE_MONEY_CELL = /^([+-])?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})$/;
+const RE_DAY_CELL = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4})$/;
+const FOOTER = /^(tem alguma duvida|o saldo liquido corresponde|extrato gerado|nao nos responsabilizamos|asseguramos a autenticidade)/;
+
+/** Junta pedaços de uma célula quebrada em várias linhas ("22919-" + "5", "CPF •••." + "446.797"). */
+function joinParts(parts: string[]): string {
+  let out = '';
+  for (const p of parts) {
+    if (!out) out = p;
+    else if (/[-./]$/.test(out) && /^[\d•/]/.test(p)) out += p;
+    else if (/^\//.test(p)) out += p;
+    else out += ' ' + p;
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Lê o extrato pelas colunas da tabela (descrição | contraparte | valor). Cada célula pode
+ * quebrar em várias linhas e a movimentação pode continuar na página seguinte.
+ */
+function extratoFromRows(rows: Row[]): ExtratoRaws {
+  const raws: RawTx[] = [];
+  const parts: { desc: string[]; cp: string[] }[] = [];
+  let date: string | null = null;
+  let mode: 'in' | 'out' | null = null;
+  let inTotals = 0;
+  let outTotals = 0;
+  let started = false;
+  let page = 0;
+  let inHeader = false;
+  let footer = false;
+  let descX = 0;
+  let cpX = 0;
+  for (const row of rows) {
+    if (row.page !== page) {
+      page = row.page;
+      footer = false;
+      inHeader = started; // nas páginas seguintes, pula o cabeçalho até "VALORES EM R$"
+    }
+    const f = flat(row.text).toLowerCase();
+    if (footer) continue;
+    if (FOOTER.test(f)) {
+      footer = true;
+      continue;
+    }
+    if (inHeader) {
+      if (/valores em r\$/.test(f)) inHeader = false;
+      continue;
+    }
+    const cells = row.cells.map((c) => ({ ...c, text: normalizeSymbols(c.text).replace(/\s+/g, ' ').trim() })).filter((c) => c.text);
+    if (!cells.length) continue;
+    const d = RE_DAY_CELL.exec(cells[0].text) ?? RE_DAY.exec(cells[0].text);
+    if (d && monthFromAbbr(d[2])) {
+      date = isoDate(+d[3], monthFromAbbr(d[2]), +d[1]);
+      started = true;
+      if (d[4]) cells[0] = { x: cells[0].x, text: d[4].trim() };
+      else cells.shift();
+      if (!cells.length) continue;
+    }
+    if (!started) continue;
+    const first = flat(cells[0].text).toLowerCase();
+    const last = cells[cells.length - 1];
+    const lm = RE_MONEY_CELL.exec(last.text);
+    if (/^total de (entradas|saidas)/.test(first)) {
+      mode = /entradas/.test(first) ? 'in' : 'out';
+      descX = cells[0].x;
+      const v = lm ? parseMoney(lm[2]) ?? 0 : 0;
+      if (mode === 'in') inTotals += v;
+      else outTotals += v;
+      continue;
+    }
+    if (/^(saldo (do dia|inicial|final|anterior|em conta)|rendimento|movimentacoes|valores em)/.test(first)) continue;
+    if (!date || !mode) continue;
+    const textCells = lm ? cells.slice(0, -1) : cells;
+    // a coluna da contraparte começa onde aparece o primeiro vão grande depois da descrição
+    for (const c of textCells) {
+      if (c.x > descX + 20 && c.gap !== undefined && c.gap > 15 && (!cpX || c.x < cpX - 2)) cpX = c.x;
+    }
+    const column = (x: number): 'desc' | 'cp' => (cpX && x >= cpX - 2 ? 'cp' : 'desc');
+    // às vezes o PDF junta descrição e contraparte num bloco só: corta no espaço mais perto da coluna
+    for (let i = textCells.length - 1; i >= 0; i--) {
+      const c = textCells[i];
+      if (!cpX || c.x >= cpX - 2 || c.end === undefined || c.end <= cpX + 10) continue;
+      const est = ((cpX - c.x) / (c.end - c.x)) * c.text.length;
+      let cut = -1;
+      for (let k = c.text.indexOf(' '); k >= 0; k = c.text.indexOf(' ', k + 1)) if (cut < 0 || Math.abs(k - est) < Math.abs(cut - est)) cut = k;
+      if (cut <= 0 || Math.abs(cut - est) > 6) continue;
+      textCells.splice(i, 1, { ...c, end: cpX, text: c.text.slice(0, cut).trim() }, { ...c, x: cpX, text: c.text.slice(cut + 1).trim() });
+    }
+    if (lm && textCells.length) {
+      const v = parseMoney(lm[2]) ?? 0;
+      raws.push({ date, raw: '', amount: mode === 'out' ? v : -v });
+      const p = { desc: [] as string[], cp: [] as string[] };
+      textCells.forEach((c, i) => (i === 0 ? p.desc : column(c.x) === 'cp' ? p.cp : p.desc).push(c.text));
+      parts.push(p);
+      continue;
+    }
+    // continuação da movimentação anterior (descrição ou contraparte quebradas em linhas)
+    const p = parts[parts.length - 1];
+    if (!p || lm) continue;
+    for (const c of textCells) (column(c.x) === 'cp' ? p.cp : p.desc).push(c.text);
+  }
+  raws.forEach((r, i) => {
+    const desc = joinParts(parts[i].desc);
+    const cp = joinParts(parts[i].cp);
+    r.raw = cp ? `${desc} - ${cp}` : desc;
+  });
+  return { raws, inTotals, outTotals };
+}
+
+function extratoFromLines(norm: string[]): ExtratoRaws {
   const raws: (RawTx & { details: number })[] = [];
   let date: string | null = null;
   let mode: 'in' | 'out' | null = null;
@@ -261,6 +361,29 @@ export function parseNubankExtrato(lines: string[], fileName: string): Statement
       last.details++;
     }
   }
+  return { raws, inTotals, outTotals };
+}
+
+export function parseNubankExtrato(lines: string[], fileName: string, rows?: Row[]): Statement {
+  const norm = lines.map((l) => normalizeSymbols(l).replace(/\s+/g, ' ').trim());
+  const all = flat(norm.join('\n'));
+  const summary: StatementSummary = {};
+  const amt = (label: string): number | undefined => {
+    const re = new RegExp(label + String.raw`\s*:?\s*([+-])?\s*(?:R\$)?\s*([+-])?\s*` + MONEY, 'i');
+    const m = re.exec(all);
+    return m ? money(m[1] === '-' ? '-' : undefined, m[2] === '-' ? '-' : undefined, m[3]) : undefined;
+  };
+  summary.openingBalance = amt('saldo inicial');
+  summary.closingBalance = amt(String.raw`saldo final(?: do periodo)?`);
+  summary.yieldNet = amt(String.raw`rendimento liquido`);
+  const tin = amt('total de entradas');
+  const tout = amt(String.raw`total de saidas`);
+  // totais por dia também usam “Total de entradas”; o do resumo é o primeiro
+  if (tin !== undefined) summary.totalIn = Math.abs(tin);
+  if (tout !== undefined) summary.totalOut = Math.abs(tout);
+  for (const k of Object.keys(summary) as (keyof StatementSummary)[]) if (summary[k] === undefined) delete summary[k];
+
+  const { raws, inTotals, outTotals } = rows?.length ? extratoFromRows(rows) : extratoFromLines(norm);
   if (!raws.length) throw new ParseError('Reconheci um extrato do Nubank, mas nenhuma movimentação foi lida.');
 
   const txs = raws.map((r, i) => buildTx(`tmp#${i}`, r, 'extrato'));
@@ -360,7 +483,7 @@ export function parseGeneric(lines: string[], fileName: string): Statement {
 }
 
 /** Ponto de entrada para o texto já extraído de um PDF. */
-export function parsePdfLines(lines: string[], fileName: string): Statement {
+export function parsePdfLines(lines: string[], fileName: string, rows?: Row[]): Statement {
   const text = lines.join('').replace(/\s/g, '');
   if (text.length < 20) {
     throw new ParseError(
@@ -368,7 +491,7 @@ export function parsePdfLines(lines: string[], fileName: string): Statement {
     );
   }
   if (isNubankFatura(lines)) return parseNubankFatura(lines, fileName);
-  if (isNubankExtrato(lines)) return parseNubankExtrato(lines, fileName);
+  if (isNubankExtrato(lines)) return parseNubankExtrato(lines, fileName, rows);
   return parseGeneric(lines, fileName);
 }
 

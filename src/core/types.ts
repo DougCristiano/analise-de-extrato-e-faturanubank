@@ -60,7 +60,7 @@ export interface Statement {
   id: string;
   kind: DocKind;
   bank: string; // 'nubank' | 'generico' | ...
-  source: 'pdf' | 'csv' | 'planilha' | 'manual';
+  source: 'pdf' | 'csv' | 'ofx' | 'planilha' | 'manual';
   fileName: string;
   importedAt: string;
   /** Mês de referência AAAA-MM (fechamento da fatura / último mês do extrato). */

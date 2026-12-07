@@ -168,7 +168,7 @@ function pickFiles(accept: string, multiple: boolean, cb: (files: File[]) => voi
   input.click();
 }
 
-const ACCEPT = '.pdf,.csv,.txt,.xls,.xlsx,.ods,application/pdf,text/csv';
+const ACCEPT = '.pdf,.ofx,.qfx,.csv,.txt,.xls,.xlsx,.ods,application/pdf,text/csv,application/x-ofx';
 
 function resetFilters(): void {
   Object.assign(filters, { q: '', cat: '', holder: '', type: '', tag: '', person: '', inst: false, sub: false, unc: false });
@@ -257,8 +257,8 @@ function emptyState(): string {
       ${ICON_LOGO.replace('width="28" height="28"', 'width="56" height="56"')}
       <h1>Arraste sua fatura ou extrato aqui</h1>
       <p>ou clique para escolher os arquivos. Pode soltar vários de uma vez — em qualquer lugar da janela.</p>
-      <div class="formats"><span class="badge muted">PDF</span><span class="badge muted">CSV</span><span class="badge muted">XLS</span><span class="badge muted">XLSX</span></div>
-      <p class="muted" style="margin-top:14px">Lê faturas do cartão e extratos da conta do Nubank (PDF ou CSV) e planilhas/CSV de outros bancos.</p>
+      <div class="formats"><span class="badge muted">PDF</span><span class="badge muted">OFX</span><span class="badge muted">CSV</span><span class="badge muted">XLS</span><span class="badge muted">XLSX</span></div>
+      <p class="muted" style="margin-top:14px">Lê faturas do cartão e extratos da conta do Nubank (PDF, OFX ou CSV) e planilhas/CSV de outros bancos.</p>
     </div>
     <p class="muted center">Prefere começar anotando à mão? <button class="btn small" data-action="tab" data-value="lancamentos">Anotar um gasto</button></p>
     <div class="privacy">${ICON_LOCK} Tudo é processado neste computador. Nenhum dado sai daqui.</div>
@@ -557,7 +557,7 @@ function pageHead(a: Analysis, extra = ''): string {
   const s = a.st;
   const meta = [
     bankLabel(s),
-    s.source === 'pdf' ? 'PDF' : s.source === 'csv' ? 'CSV' : 'Planilha',
+    s.source === 'pdf' ? 'PDF' : s.source === 'csv' ? 'CSV' : s.source === 'ofx' ? 'OFX' : 'Planilha',
     s.dueDate ? `vence ${dateBR(s.dueDate)}` : '',
     s.kind === 'extrato' && s.startDate && s.endDate ? `${dateBR(s.startDate)} a ${dateBR(s.endDate)}` : '',
     plural(s.txs.length, 'lançamento'),

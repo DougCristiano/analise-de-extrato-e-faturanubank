@@ -1,10 +1,10 @@
 # Raio-X da Fatura
 
 App desktop para analisar **faturas de cartão de crédito** e **extratos da conta** — 100% local e offline.
-Nada é enviado para servidor nenhum: o PDF/CSV/planilha é lido e analisado no seu computador.
+Nada é enviado para servidor nenhum: o PDF/OFX/CSV/planilha é lido e analisado no seu computador.
 A única exceção é opcional e explícita: o **Assistente** com o Claude, que só fala com `api.anthropic.com` quando você envia uma pergunta.
 
-- **Entrada:** PDF (foco no Nubank: fatura e extrato), CSV, XLS, XLSX e ODS — vários arquivos de uma vez, pelo botão ou arrastando para qualquer lugar da janela.
+- **Entrada:** PDF (foco no Nubank: fatura e extrato), OFX, CSV, XLS, XLSX e ODS — vários arquivos de uma vez, pelo botão ou arrastando para qualquer lugar da janela.
 - **Início:** o mês inteiro (fatura do cartão + extrato da conta, sem contar o pagamento da fatura duas vezes), comparado com o mês anterior e com a média, com o andamento dos orçamentos e o que pede atenção.
 - **Orçamentos:** limite mensal por categoria, com alerta a partir de 80% e sugestão automática pela média dos últimos meses.
 - **Lançamentos:** anote gastos à mão numa linha só (“35,90 padaria ontem”, “feira 42 dinheiro”, “+1200 freela”) — de qualquer tela com a tecla **N**. Quando a fatura ou o extrato trouxer o mesmo valor (de 1 dia antes a 6 dias depois), o app junta os dois e não conta duas vezes; a categoria e as etiquetas que você deu passam para o lançamento importado. Gastos em dinheiro nunca são juntados.
@@ -158,11 +158,11 @@ Dispare de três formas:
 - **Por tag:** crie e envie uma tag `v*` (igual à versão do `package.json`) — mesmo resultado do botão:
 
 ```bash
-git tag v1.1.0
+git tag v1.1.1
 ```
 
 ```bash
-git push origin v1.1.0
+git push origin v1.1.1
 ```
 
 ---

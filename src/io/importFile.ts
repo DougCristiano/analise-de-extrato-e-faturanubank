@@ -1,11 +1,12 @@
 import type { Statement } from '../core/types.ts';
-import { groupLines } from '../core/lines.ts';
+import { groupRows } from '../core/lines.ts';
 import { ParseError, parsePdfLines } from '../core/pdfParse.ts';
-import { parseCsvBytes } from '../core/tabular.ts';
+import { decodeText, parseCsvBytes } from '../core/tabular.ts';
+import { isOfx, parseOfxText } from '../core/ofx.ts';
 import { extractItems, type PdfJsLike } from './pdfText.ts';
 import { readSpreadsheet } from './sheet.ts';
 
-export type FileKind = 'pdf' | 'csv' | 'sheet';
+export type FileKind = 'pdf' | 'csv' | 'ofx' | 'sheet';
 
 export function detectKind(bytes: Uint8Array, name: string): FileKind | null {
   const ext = name.toLowerCase().split('.').pop() ?? '';
@@ -14,6 +15,7 @@ export function detectKind(bytes: Uint8Array, name: string): FileKind | null {
   if (['xls', 'xlsx', 'ods', 'xlsm'].includes(ext)) return 'sheet';
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) return 'sheet'; // zip (xlsx/ods)
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) return 'sheet'; // xls antigo
+  if (['ofx', 'qfx'].includes(ext)) return 'ofx';
   if (['csv', 'txt', 'tsv'].includes(ext)) return 'csv';
   return null;
 }
@@ -29,9 +31,14 @@ export async function importBytes(bytes: Uint8Array, name: string, pdfjs: PdfJsL
       const msg = (e as Error)?.name === 'PasswordException' ? 'O PDF está protegido por senha. Remova a senha e tente de novo.' : `Não consegui abrir o PDF (${(e as Error).message}).`;
       throw new ParseError(msg);
     }
-    return parsePdfLines(groupLines(items), name);
+    const rows = groupRows(items);
+    return parsePdfLines(rows.map((r) => r.text), name, rows);
   }
   if (kind === 'sheet') return readSpreadsheet(bytes, name);
-  if (kind === 'csv') return parseCsvBytes(bytes, name);
-  throw new ParseError(`Formato não suportado: ${name}. Use PDF, CSV, XLS ou XLSX.`);
+  if (kind === 'ofx') return parseOfxText(decodeText(bytes), name);
+  if (kind === 'csv') {
+    const text = decodeText(bytes);
+    return isOfx(text) ? parseOfxText(text, name) : parseCsvBytes(bytes, name);
+  }
+  throw new ParseError(`Formato não suportado: ${name}. Use PDF, OFX, CSV, XLS ou XLSX.`);
 }

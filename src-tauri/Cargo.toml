@@ -1,6 +1,6 @@
 [package]
 name = "raio-x-da-fatura"
-version = "1.1.0"
+version = "1.1.1"
 description = "Raio-X da Fatura — análise local de faturas de cartão e extratos"
 authors = ["Raio-X da Fatura"]
 edition = "2021"

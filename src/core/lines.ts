@@ -6,7 +6,30 @@ import type { TextItem } from './types.ts';
  * desalinhadas em 1px. Dentro da linha, ordena por X.
  */
 export function groupLines(items: TextItem[]): string[] {
-  const out: string[] = [];
+  return groupRows(items).map((r) => r.text);
+}
+
+/** Um bloco de texto contínuo dentro da linha (uma "célula" da tabela). */
+export interface Cell {
+  x: number;
+  /** fim do bloco (x + largura), quando o PDF informa */
+  end?: number;
+  /** vão desde o bloco anterior da linha */
+  gap?: number;
+  text: string;
+}
+
+export interface Row {
+  page: number;
+  y: number;
+  text: string;
+  /** pedaços separados por um vão grande (colunas da tabela) */
+  cells: Cell[];
+}
+
+/** Como `groupLines`, mas guarda a página e as colunas de cada linha. */
+export function groupRows(items: TextItem[]): Row[] {
+  const out: Row[] = [];
   const pages = new Map<number, TextItem[]>();
   for (const it of items) {
     if (!it.str || !it.str.trim()) continue;
@@ -42,17 +65,34 @@ export function groupLines(items: TextItem[]): string[] {
       r.items.sort((a, b) => a.x - b.x);
       let line = '';
       let lastEnd: number | null = null;
+      const cells: Cell[] = [];
       for (const it of r.items) {
+        const h = it.h || 8;
+        const gap = lastEnd === null ? null : it.x - lastEnd;
         if (line) {
-          const h = it.h || 8;
-          const needSpace = lastEnd === null || it.x - lastEnd > 0.15 * h;
+          const needSpace = gap === null || gap > 0.15 * h;
           if (needSpace && !/\s$/.test(line) && !/^\s/.test(it.str)) line += ' ';
         }
         line += it.str;
-        lastEnd = it.w !== undefined && it.w > 0 ? it.x + it.w : null;
+        // cada bloco de texto do PDF vira uma célula (só junta pedaços colados)
+        const cell = cells[cells.length - 1];
+        const end = it.w !== undefined && it.w > 0 ? it.x + it.w : undefined;
+        if (!cell || gap === null || gap > 0.1 * h) cells.push({ x: it.x, end, gap: gap ?? undefined, text: it.str });
+        else {
+          cell.text += it.str;
+          cell.end = end;
+        }
+        lastEnd = end ?? null;
       }
       const clean = line.replace(/\s+/g, ' ').trim();
-      if (clean) out.push(clean);
+      if (clean) {
+        out.push({
+          page: p,
+          y: r.y,
+          text: clean,
+          cells: cells.map((c) => ({ ...c, text: c.text.replace(/\s+/g, ' ').trim() })).filter((c) => c.text),
+        });
+      }
     }
   }
   return out;

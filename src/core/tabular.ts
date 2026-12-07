@@ -157,7 +157,10 @@ function guessColumns(rows: Cell[][]): Mapping | null {
 
 export interface TabularOptions {
   fileName: string;
-  source: 'csv' | 'planilha';
+  source: 'csv' | 'planilha' | 'ofx';
+  /** quando o formato já diz o banco/tipo (ex.: OFX) */
+  bank?: string;
+  kind?: DocKind;
 }
 
 /** Data no nome do arquivo (ex.: Nubank_2026-12-06.csv = vencimento). */
@@ -213,7 +216,7 @@ export function parseRows(rows: Cell[][], opts: TabularOptions): Statement {
     cols.in !== undefined ||
     /transferencia (recebida|enviada)|pix (recebido|enviado)|compra no debito|transferencia recebida pelo pix|deposito|salario/.test(allDesc) ||
     header.some((h) => /identificador|saldo/.test(h));
-  const kind: DocKind = extratoHints ? 'extrato' : 'fatura';
+  const kind: DocKind = opts.kind ?? (extratoHints ? 'extrato' : 'fatura');
 
   let raws: RawTx[];
   if (kind === 'fatura') {
@@ -252,7 +255,7 @@ export function parseRows(rows: Cell[][], opts: TabularOptions): Statement {
   return finalize({
     id: '',
     kind,
-    bank: /nubank|nu_|^nu\b/i.test(opts.fileName) || (header.join(',') === 'date,title,amount') ? 'nubank' : 'generico',
+    bank: opts.bank ?? (/nubank|nu_|^nu\b/i.test(opts.fileName) || (header.join(',') === 'date,title,amount') ? 'nubank' : 'generico'),
     source: opts.source,
     fileName: opts.fileName,
     importedAt: new Date().toISOString(),
