@@ -2,6 +2,8 @@
 
 ## 1.1.1
 
+- **Atualização automática:** o app procura versão nova ao abrir e oferece “Atualizar e reiniciar” (Windows e AppImage). Dá para desligar em Regras → Atualizações. Quem está na 1.1.0 instala esta versão uma vez pelo instalador; daí em diante atualiza sozinho.
+- **Release automática:** subir a versão na `main` gera e publica a release com os instaladores assinados.
 - **Extrato em OFX:** importa o `.ofx` da conta e do cartão, com o mesmo resultado do CSV e do PDF do mesmo período (e o saldo final do banco na conferência).
 - **Saldo compartilhado (Nubank Família):** o “Movimento automático para realização de transação compartilhada” agora é transferência entre vocês, não renda; na aba Família aparece quem mandou.
 - **PDF do extrato lido por colunas:** descrições que quebram em várias linhas, que continuam na outra página ou que o PDF junta com a coluna do lado saem iguais às do CSV, sem texto do rodapé.

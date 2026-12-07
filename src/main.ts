@@ -16,6 +16,7 @@ import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBad
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
 import { isEnvelope } from './core/crypto.ts';
+import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/updater.ts';
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
@@ -1043,6 +1044,7 @@ function renderRules(): string {
       </section>
       ${securityCard()}
       ${connectorCard(host, vaultEnabled())}
+      ${updaterCard(host)}
       <section class="card"><header><h2>Backup</h2></header>
         <p class="note" style="margin-top:0">Exporte faturas, regras e escolhas em JSON para guardar ou levar para outro computador.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1074,6 +1076,7 @@ app.addEventListener('click', async (e) => {
   if (await assistantAction(action, el, host)) return;
   if (planAction(action, el, host)) return;
   if (familyAction(action, el, host)) return;
+  if (updaterAction(action, host)) return;
   if (await connectorAction(action, host)) return;
   switch (action) {
     case 'tab':
@@ -1366,6 +1369,7 @@ app.addEventListener('change', (e) => {
   if (assistantChange(action, el, host)) return;
   if (planChange(action, el, host)) return;
   if (familyChange(action, el, host)) return;
+  if (updaterChange(action, el as HTMLInputElement)) return;
   if (connectorChange(action, el as HTMLInputElement, host)) return;
   switch (action) {
     case 'vault-autolock':
@@ -1559,6 +1563,7 @@ installAutoLock(() => {
 installTooltip();
 render();
 startConnector(host);
+startUpdater(host);
 
 // Exposto para testes manuais no console do navegador
 (window as unknown as { raioX: unknown }).raioX = { get data() { return data; } };

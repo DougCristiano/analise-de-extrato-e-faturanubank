@@ -1,20 +1,34 @@
 name: Build desktop (Tauri)
 
+# Release automática: quando a versão do package.json muda na main (e ainda não existe a tag
+# v<versão>), este workflow cria a tag, gera os instaladores assinados, monta o release com o
+# latest.json do atualizador e o publica como "Latest". Os apps instalados veem a versão nova
+# ao abrir. Push na main sem mudar a versão só roda os testes.
+#
+# Também dá para:
+# - Actions → "Build desktop (Tauri)" → Run workflow: sem marcar nada gera só os instaladores
+#   como artefatos (para testar); com "publicar" faz a release da versão atual.
+# - Enviar uma tag v* à mão (igual à versão do package.json): mesmo resultado da release automática.
+#
+# Requer os secrets TAURI_SIGNING_PRIVATE_KEY e TAURI_SIGNING_PRIVATE_KEY_PASSWORD (chave que
+# assina as atualizações; a pública está em src-tauri/tauri.conf.json → plugins.updater.pubkey).
 on:
   push:
+    branches: [main]
     tags: ['v*']
-  # Actions → "Build desktop (Tauri)" → Run workflow.
-  # Com "publicar" marcado: cria a tag v<versão do package.json> e um release
-  # (rascunho) com os instaladores e o HTML único. Sem marcar: só artefatos.
   workflow_dispatch:
     inputs:
       publicar:
-        description: 'Criar a tag e o release (rascunho) da versão do package.json'
+        description: 'Publicar a release da versão do package.json (cria a tag)'
         type: boolean
         default: false
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -39,11 +53,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Versão e tag
+      - name: Versão, tag e decisão de publicar
         id: v
         shell: bash
         env:
           PUBLICAR: ${{ inputs.publicar }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           ver=$(node -p "require('./package.json').version")
           conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
@@ -51,21 +66,38 @@ jobs:
           if [ "$ver" != "$conf" ] || [ "$ver" != "$cargo" ]; then
             echo "::error::Versões diferentes: package.json $ver, tauri.conf.json $conf, Cargo.toml $cargo"; exit 1
           fi
-          tag=""
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            tag="$GITHUB_REF_NAME"
-            [ "$tag" = "v$ver" ] || { echo "::error::A tag $tag não bate com a versão $ver do package.json"; exit 1; }
-          elif [ "$PUBLICAR" = "true" ]; then
-            tag="v$ver"
-            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-              echo "::error::A tag $tag já existe. Suba a versão (package.json, tauri.conf.json, Cargo.toml) antes de publicar."; exit 1
+          tag="v$ver"
+          exists=false
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null && exists=true
+          publish=false
+          case "$GITHUB_EVENT_NAME" in
+            push)
+              if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+                [ "$GITHUB_REF_NAME" = "$tag" ] || { echo "::error::A tag $GITHUB_REF_NAME não bate com a versão $ver do package.json"; exit 1; }
+                publish=true
+              elif [ "$exists" = false ]; then
+                publish=true   # versão nova na main
+              fi ;;
+            workflow_dispatch)
+              if [ "$PUBLICAR" = "true" ]; then
+                [ "$exists" = false ] || { echo "::error::A tag $tag já existe. Suba a versão (package.json, tauri.conf.json, Cargo.toml) antes de publicar."; exit 1; }
+                publish=true
+              fi ;;
+          esac
+          if [ "$publish" = true ]; then
+            if [ "$HAS_KEY" != "true" ]; then
+              echo "::error::Falta o secret TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions). Sem ele as atualizações não podem ser assinadas."; exit 1
             fi
-            git tag "$tag" "$GITHUB_SHA"
-            git push origin "refs/tags/$tag"
+            if [ "$exists" = false ]; then
+              git tag "$tag" "$GITHUB_SHA"
+              git push origin "refs/tags/$tag"
+            fi
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            echo "Publicando $tag" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Versão $ver já publicada (ou só artefatos): nada a lançar." >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Versão $ver, tag: ${tag:-nenhuma (só artefatos)}" >> "$GITHUB_STEP_SUMMARY"
-      - name: Release (rascunho)
+      - name: Release (rascunho até os instaladores subirem)
         id: r
         if: steps.v.outputs.tag != ''
         shell: bash
@@ -83,6 +115,7 @@ jobs:
 
   build:
     needs: versao
+    if: needs.versao.outputs.release != '' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +125,9 @@ jobs:
           - platform: windows-latest
             bundles: nsis,msi
     runs-on: ${{ matrix.platform }}
+    env:
+      # Na release: gera os pacotes de atualização assinados (.sig) e o latest.json.
+      RELEASE_ARGS: ${{ needs.versao.outputs.release != '' && '--config src-tauri/tauri.release.conf.json' || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -120,13 +156,43 @@ jobs:
       - name: Testes do conector MCP (Rust)
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib mcp
 
-      - uses: tauri-apps/tauri-action@v0
+      # Upload para o GitHub às vezes falha de passagem (500, conexão cortada): repete cada
+      # arquivo e, se ainda assim falhar, roda de novo depois de um minuto (sem recompilar).
+      - name: Build e upload
+        id: tauri
+        continue-on-error: true
+        uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: --bundles ${{ matrix.bundles }}
-          # Com release (tag v* ou "publicar"): os instaladores vão para ele.
+          args: --bundles ${{ matrix.bundles }} ${{ env.RELEASE_ARGS }}
+          tagName: ${{ needs.versao.outputs.tag }}
           releaseId: ${{ needs.versao.outputs.release }}
+          updaterJsonPreferNsis: true
+          retryAttempts: 3
+
+      - name: Aguardar antes da segunda tentativa
+        if: steps.tauri.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::A primeira tentativa de build/upload falhou; tentando de novo em 60 s."
+          sleep 60
+
+      - name: Build e upload (segunda tentativa)
+        if: steps.tauri.outcome == 'failure'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: --bundles ${{ matrix.bundles }} ${{ env.RELEASE_ARGS }}
+          tagName: ${{ needs.versao.outputs.tag }}
+          releaseId: ${{ needs.versao.outputs.release }}
+          updaterJsonPreferNsis: true
+          retryAttempts: 3
 
       - name: Conector MCP responde por stdio (executável de release)
         shell: bash
@@ -151,6 +217,7 @@ jobs:
 
   single-html:
     needs: versao
+    if: needs.versao.outputs.release != '' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -170,5 +237,26 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ID: ${{ needs.versao.outputs.release }}
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[] | select(.name=="raio-x-da-fatura-navegador.html") | .id' \
+            | xargs -r -I{} gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/{}"
           gh api -X POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=raio-x-da-fatura-navegador.html" \
             -H 'Content-Type: text/html' --input dist-single/index.html --jq .browser_download_url
+
+  # Só publica depois que Linux, Windows e o HTML subiram: assim o latest.json que os apps
+  # instalados leem nunca aponta para um instalador que ainda não existe.
+  publicar:
+    needs: [versao, build, single-html]
+    if: needs.versao.outputs.release != ''
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Conferir e publicar como "Latest"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.versao.outputs.release }}
+        run: |
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets?per_page=100" --jq '.[].name')
+          echo "$assets"
+          for need in latest.json '.AppImage' '.deb' 'setup.exe' '.msi' 'navegador.html'; do
+            echo "$assets" | grep -qF -- "$need" || { echo "::error::Falta no release: $need"; exit 1; }
+          done
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -F prerelease=false -f make_latest=true --jq .html_url

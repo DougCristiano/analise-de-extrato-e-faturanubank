@@ -1,7 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões da janela principal: apenas o diálogo de salvar.",
-  "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-save"]
+  "description": "Permissões da janela principal: diálogo de salvar, atualização e reinício do app.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-save",
+    "updater:default",
+    "process:allow-restart"
+  ]
 }

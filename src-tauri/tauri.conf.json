@@ -43,7 +43,7 @@
     "targets": "all",
     "category": "Finance",
     "shortDescription": "Análise local de faturas e extratos",
-    "longDescription": "Analisa faturas de cartão e extratos bancários (PDF, CSV, XLS, XLSX) 100% offline.",
+    "longDescription": "Analisa faturas de cartão e extratos bancários (PDF, OFX, CSV, XLS, XLSX) no seu computador.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -52,10 +52,25 @@
       "icons/icon.ico"
     ],
     "linux": {
-      "deb": { "depends": [] }
+      "deb": {
+        "depends": []
+      }
     },
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" }
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIxRDU5MDRGNTg2MEYxNTkKUldSWjhXQllUNURWSVgxZU5YV1FXM1F1Y1BmcVdkbEJQN1lCSXpzVGRtRURza2NVZ1QwM2hYeUkK",
+      "endpoints": [
+        "https://github.com/DougCristiano/analise-de-extrato-e-faturanubank/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

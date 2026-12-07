@@ -19,6 +19,8 @@
     "@anthropic-ai/sdk": "^1.17.0",
     "@tauri-apps/api": "^2.9.0",
     "@tauri-apps/plugin-dialog": "^2.4.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "pdfjs-dist": "4.10.38",
     "xlsx": "0.18.5"
   },

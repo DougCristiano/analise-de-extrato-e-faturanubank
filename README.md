@@ -147,23 +147,35 @@ O workflow `.github/workflows/release.yml` roda os testes e depois usa `tauri-ap
 - **windows-latest:** `.exe` (NSIS) e `.msi`
 - e também o `index.html` único.
 
-Dispare de três formas:
+### Release automática
 
-- **Lançar versão pelo botão:** aba *Actions* → *Build desktop (Tauri)* → *Run workflow*, marque **publicar**.
-  O workflow confere se a versão é a mesma no `package.json`, `tauri.conf.json` e `Cargo.toml`, cria a tag
-  `v<versão>` no commit escolhido, gera os instaladores e monta um *release* em rascunho (notas tiradas do `CHANGELOG.md`)
-  com os instaladores e o HTML único. Depois é só revisar e clicar em *Publish release*. Se a tag já existir, ele para —
-  suba a versão antes.
-- **Só testar o build:** o mesmo *Run workflow* sem marcar **publicar**. Os instaladores aparecem como artefatos da execução.
-- **Por tag:** crie e envie uma tag `v*` (igual à versão do `package.json`) — mesmo resultado do botão:
+**Para lançar uma versão, basta subir o número da versão na `main`** (em `package.json`, `src-tauri/tauri.conf.json` e
+`src-tauri/Cargo.toml`, com uma seção `## <versão>` no `CHANGELOG.md`). No push, o workflow:
 
-```bash
-git tag v1.1.1
-```
+1. roda os testes e confere se a versão é a mesma nos três arquivos;
+2. vê que a tag `v<versão>` ainda não existe, cria a tag e um release em rascunho (notas tiradas do `CHANGELOG.md`);
+3. gera os instaladores de Linux e Windows **assinados** para o atualizador, o `latest.json` e o HTML único;
+4. confere se tudo subiu e **publica o release como "Latest"**.
 
-```bash
-git push origin v1.1.1
-```
+Push na `main` sem mudar a versão só roda os testes. Também dá para disparar à mão em *Actions* → *Build desktop (Tauri)* →
+*Run workflow* (marcando **publicar**, faz a release da versão atual; sem marcar, gera só os instaladores como artefatos)
+ou enviando uma tag `v<versão>`.
+
+### Atualização automática
+
+O app instalado procura versão nova ao abrir (dá para desligar em *Regras → Atualizações*). Ele baixa só o
+`latest.json` da última release — nenhum dado seu é enviado —, confere a assinatura e mostra **Atualizar e reiniciar**.
+No Windows atualiza o instalador `.exe`/`.msi`; no Linux, o AppImage (quem usa o `.deb` instala o novo `.deb`).
+
+As atualizações são assinadas com uma chave própria do projeto. A chave pública fica em
+`src-tauri/tauri.conf.json` (`plugins.updater.pubkey`); a privada e a senha ficam só nos secrets do repositório:
+
+- `TAURI_SIGNING_PRIVATE_KEY` — conteúdo do arquivo da chave privada;
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — a senha dela.
+
+Guarde uma cópia da chave privada num lugar seguro: sem ela não dá para assinar novas versões, e trocar de chave obriga
+quem já instalou a baixar o instalador de novo uma vez. Para compilar localmente sem a chave, o build normal
+(`npm run tauri build`) não gera os pacotes de atualização; eles só saem com `--config src-tauri/tauri.release.conf.json`.
 
 ---
 
@@ -178,7 +190,7 @@ maiores que o do fechamento são do ano anterior. Do resumo são lidos fatura an
 compras, outros lançamentos e total a pagar — e conferidos com as transações.
 
 **PDF do Nubank (extrato da conta).** Lê saldo inicial/final, totais de entradas/saídas por dia e as movimentações
-(a linha seguinte com a contraparte do Pix completa a descrição). Confere *saldo inicial + entradas − saídas = saldo final*.
+(lidas por coluna — descrição, contraparte e valor —, mesmo quando quebram em várias linhas ou continuam na página seguinte). Confere *saldo inicial + entradas − saídas = saldo final*.
 
 **Outros bancos.** Fallback genérico para linhas `DD/MM descrição 1.234,56`. PDF escaneado (sem texto) mostra um aviso pedindo CSV/Excel.
 

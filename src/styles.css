@@ -558,3 +558,9 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
 .mcp-how summary { cursor: pointer; color: var(--accent-text); font-weight: 600; }
 .mcp-how ol { padding-left: 20px; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
 .mcp-config { background: var(--surface-2); border-radius: 8px; padding: 10px; font-size: 12px; overflow-x: auto; white-space: pre; margin: 6px 0; }
+
+/* Aviso de atualização */
+.update-bar { position: fixed; left: 16px; bottom: 16px; z-index: 111; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent, #7c3aed); border-radius: 12px; padding: 12px 14px; box-shadow: 0 10px 28px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); font-size: 13.5px; }
+.update-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.update-progress { height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.update-progress span { display: block; height: 100%; background: var(--accent, #7c3aed); transition: width .2s; }
