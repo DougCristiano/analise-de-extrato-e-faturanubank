@@ -1,6 +1,7 @@
-import type { AppData, Goal, ManualTx, Person, Statement, TxNote } from '../core/types.ts';
+import type { AppData, Area, Goal, Household, IncomeSource, ManualTx, Person, Statement, TxNote } from '../core/types.ts';
 import { emptyData } from '../core/analysis.ts';
 import { fixRules } from '../core/categories.ts';
+import { defaultAreas, OTHER_AREA, OUT_OF_INCOME } from '../core/house.ts';
 
 const KEY = 'raiox:data:v1';
 const PREFS = 'raiox:prefs:v1';
@@ -98,7 +99,45 @@ export function sanitize(raw: unknown): AppData {
     .map((p) => ({ id: p.id, name: p.name.trim().slice(0, 60), aliases: strList(p.aliases, 80), cards: strList(p.cards, 8) }));
   const ids = new Set(base.people.map((p) => p.id));
   base.owners = Object.fromEntries(Object.entries(o.owners && typeof o.owners === 'object' ? o.owners : {}).filter(([, v]) => typeof v === 'string' && ids.has(v)));
+  if (o.house && typeof o.house === 'object') base.house = sanitizeHouse(o.house, ids);
   return base;
+}
+
+function sanitizeHouse(raw: object, people: Set<string>): Household {
+  const h = raw as Partial<Household>;
+  const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+  const seen = new Set<string>();
+  const areas: Area[] = (Array.isArray(h.areas) ? h.areas : [])
+    .filter((a): a is Area => !!a && typeof a === 'object' && typeof a.id === 'string' && !!a.id && typeof a.name === 'string')
+    .filter((a) => !seen.has(a.id) && !!seen.add(a.id))
+    .map((a) => ({
+      id: a.id.slice(0, 40),
+      name: a.name.trim().slice(0, 60) || 'Área',
+      categories: [...new Set((Array.isArray(a.categories) ? a.categories : []).filter((c): c is string => typeof c === 'string' && !!c).map((c) => c.slice(0, 80)))],
+      ...(isInt(a.target) && a.target > 0 && a.target <= 100 ? { target: a.target } : {}),
+    }));
+  // "Outros" sempre existe: recebe as categorias sem área
+  if (!areas.some((a) => a.id === OTHER_AREA)) areas.push(defaultAreas().find((a) => a.id === OTHER_AREA)!);
+  const incomes: IncomeSource[] = (Array.isArray(h.incomes) ? h.incomes : [])
+    .filter((s): s is IncomeSource => !!s && typeof s === 'object' && typeof s.id === 'string' && typeof s.person === 'string' && people.has(s.person) && isInt(s.amount) && s.amount >= 0)
+    .map((s) => ({
+      id: s.id.slice(0, 40),
+      person: s.person,
+      name: (typeof s.name === 'string' ? s.name.trim().slice(0, 60) : '') || 'Renda',
+      amount: s.amount,
+      ...(isInt(s.day) && s.day >= 1 && s.day <= 31 ? { day: s.day } : {}),
+    }));
+  const incomeIds = new Set(incomes.map((s) => s.id));
+  const incomeKeys = Object.fromEntries(
+    Object.entries(h.incomeKeys && typeof h.incomeKeys === 'object' ? h.incomeKeys : {}).filter(([, v]) => v === OUT_OF_INCOME || (typeof v === 'string' && incomeIds.has(v))),
+  ) as Record<string, string>;
+  const received: Record<string, Record<string, number>> = {};
+  for (const [period, m] of Object.entries(h.received && typeof h.received === 'object' ? h.received : {})) {
+    if (!/^\d{4}-\d{2}$/.test(period) || !m || typeof m !== 'object') continue;
+    const row = Object.fromEntries(Object.entries(m).filter(([id, v]) => incomeIds.has(id) && isInt(v) && v >= 0));
+    if (Object.keys(row).length) received[period] = row as Record<string, number>;
+  }
+  return { areas, incomes, incomeKeys, received };
 }
 
 export function loadData(): AppData {

@@ -11,6 +11,7 @@ import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
+import { AREAS_ICON, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, renderAreas, renderHouse, renderIncome, type HouseHost } from './ui/house.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
 import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
@@ -20,10 +21,13 @@ import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/up
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
-type Tab = 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'casa' | 'renda' | 'areas' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
-  inicio: 'Início',
+  casa: 'Painel da casa',
+  renda: 'Renda',
+  areas: 'Áreas',
+  inicio: 'Resumo do mês',
   lancamentos: 'Lançamentos',
   familia: 'Família',
   metas: 'Metas',
@@ -55,7 +59,8 @@ const TYPE_LABELS: Record<string, string> = {
 let data: AppData = vaultDetect() ? emptyData() : loadData();
 const prefs = loadPrefs();
 let selectedId: string | undefined = prefs.selectedId;
-let tab: Tab = (prefs.tab as Tab) in TAB_LABELS ? (prefs.tab as Tab) : 'inicio';
+// o painel da casa é a tela inicial (quem parou no antigo Início volta para ele)
+let tab: Tab = (prefs.tab as Tab) in TAB_LABELS && prefs.tab !== 'inicio' ? (prefs.tab as Tab) : 'casa';
 let monthSel: string | undefined = prefs.month;
 let histKind: DocKind = 'fatura';
 let rulesDraft: string | null = null;
@@ -75,7 +80,7 @@ function persist(): void {
   savePrefs({ selectedId, tab, month: monthSel });
 }
 
-const host: Host & PlanHost & FamilyHost & ConnectorHost = {
+const host: Host & PlanHost & FamilyHost & ConnectorHost & HouseHost = {
   locked: () => vaultLocked(),
   data: () => data,
   month: () => monthSel,
@@ -145,7 +150,7 @@ async function importFiles(files: File[]): Promise<void> {
     if (lastId) {
       selectedId = lastId;
       monthSel = data.statements.find((s) => s.id === lastId)?.period;
-      if (tab === 'regras' || tab === 'historico') tab = 'inicio';
+      if (tab === 'regras' || tab === 'historico') tab = 'casa';
       resetFilters();
       persist();
       render();
@@ -186,7 +191,10 @@ const ICON_THEME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
 
 const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV_ICONS: Record<Tab, string> = {
-  inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
+  casa: HOUSE_ICON,
+  renda: INCOME_ICON,
+  areas: AREAS_ICON,
+  inicio: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
   lancamentos: ENTRIES_ICON,
   familia: FAMILY_ICON,
   metas: GOALS_ICON,
@@ -241,7 +249,8 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Visão geral</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('familia')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
+      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('renda')}${navItem('areas')}${navItem('familia')}</div>
+      <div class="nav-group"><div class="nav-title">Documentos</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
     </nav>
@@ -267,6 +276,9 @@ function emptyState(): string {
 }
 
 function renderTab(st: Statement | undefined): string {
+  if (tab === 'casa') return renderHouse(host);
+  if (tab === 'renda') return renderIncome(host);
+  if (tab === 'areas') return renderAreas(host);
   if (tab === 'regras') return renderRules();
   if (tab === 'orcamentos') return renderBudgets();
   if (tab === 'lancamentos') return renderEntries(host);
@@ -1027,7 +1039,7 @@ function renderRules(): string {
   return `<div class="page-head"><div><h1>Regras e preferências</h1><div class="meta">Tudo fica salvo apenas neste computador.</div></div></div>
   <div class="grid main-side">
     <section class="card"><header><h2>Regras de categoria</h2><span class="sub">${plural(rules.length, 'regra')}</span></header>
-      <p class="note" style="margin-top:0">Uma por linha: <code>trecho =&gt; Categoria</code>. A primeira que casar vence; acentos e maiúsculas são ignorados; <code>~</code> no início usa expressão regular (ex.: <code>~\\btim\\b =&gt; Contas e telefonia</code>). Linhas com <code>#</code> são comentários.</p>
+      <p class="note" style="margin-top:0">Uma por linha: <code>trecho =&gt; Categoria</code>. A primeira que casar vence; acentos e maiúsculas são ignorados; <code>~</code> no início usa expressão regular (ex.: <code>~\\btim\\b =&gt; Internet e telefone</code>). Linhas com <code>#</code> são comentários.</p>
       <textarea class="rules-editor" id="rules-text" spellcheck="false" aria-label="Regras de categoria">${esc(text)}</textarea>
       ${errors.length ? `<div class="callout bad" style="margin-top:8px"><span class="ico">✗</span><span>${errors.map(esc).join('<br>')}</span></div>` : ''}
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -1076,6 +1088,7 @@ app.addEventListener('click', async (e) => {
   if (await assistantAction(action, el, host)) return;
   if (planAction(action, el, host)) return;
   if (familyAction(action, el, host)) return;
+  if (houseAction(action, el, host)) return;
   if (updaterAction(action, host)) return;
   if (await connectorAction(action, host)) return;
   switch (action) {
@@ -1278,7 +1291,7 @@ app.addEventListener('click', async (e) => {
         vaultForget();
         data = emptyData();
         selectedId = undefined;
-        tab = 'inicio';
+        tab = 'casa';
         saveData(data);
         render();
         toast('Tudo apagado. Você pode importar um backup em Regras.', 'info');
@@ -1339,7 +1352,7 @@ app.addEventListener('click', async (e) => {
         connectorWipe();
         data = emptyData();
         selectedId = undefined;
-        tab = 'inicio';
+        tab = 'casa';
         render();
         toast('Tudo apagado.', 'info');
       }
@@ -1369,6 +1382,7 @@ app.addEventListener('change', (e) => {
   if (assistantChange(action, el, host)) return;
   if (planChange(action, el, host)) return;
   if (familyChange(action, el, host)) return;
+  if (houseChange(action, el, host)) return;
   if (updaterChange(action, el as HTMLInputElement)) return;
   if (connectorChange(action, el as HTMLInputElement, host)) return;
   switch (action) {

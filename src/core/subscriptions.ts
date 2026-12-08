@@ -60,7 +60,7 @@ export interface SubInfo {
 }
 
 /** Categorias de gasto variável que não viram assinatura só por recorrência. */
-const NOT_RECURRING_CATS = new Set(['Mercado', 'Combustível', 'Restaurantes e delivery', 'Transporte', 'Pessoas (Pix/maquininha)', 'Saúde e farmácia', 'Compras online', 'Vestuário', 'Encargos e IOF']);
+const NOT_RECURRING_CATS = new Set(['Mercado', 'Combustível', 'Automóvel', 'Restaurantes e delivery', 'Transporte', 'Pessoas (Pix/maquininha)', 'Saúde e farmácia', 'Compras online', 'Vestuário', 'Encargos e IOF']);
 
 /**
  * Decide se uma transação é assinatura: escolha manual > nome conhecido > recorrência

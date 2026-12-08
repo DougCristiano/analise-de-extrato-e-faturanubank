@@ -25,6 +25,11 @@ export const RULE_FIXES: [string, string][] = [
   [String.raw`~salao|barbearia|barber|cabeleir|manicure|estetica|depila|boticario|\bnatura\b|sephora|eudora|\bavon\b|cosmetic|beleza|perfum|\bspa\b|esmalteria|sobrancelha => Beleza`, String.raw`~salao|barbearia|barber|cabeleir|manicure|estetica|depila|boticario|\bnatura\b|sephora|eudora|\bavon\b|cosmetic|beleza|perfum|\bspa\b|esmalteria|sobrancelha|\bhair\b|laser => Beleza`],
   [String.raw`~petz|cobasi|petlove|veterin|pet ?shop|\bpets?\b|agropecuaria|racao|clinica vet|\bdog\b|\bcao\b => Pets e veterinário`, String.raw`~petz|cobasi|petlove|veterin|pet ?shop|\bpets?\b|\w+pet\b|agropecuaria|racao|clinica vet|\bdog\b|\bcao\b => Pets e veterinário`],
   [String.raw`~meli\s*\+|meliplus|meli plus|mercado\W*livre\W*plus|nivel 6 => Streaming e apps`, String.raw`~meli\s*\+|meliplus|meli plus|melimais|mercado\W*livre\W*plus|nivel 6 => Streaming e apps`],
+  [String.raw`~\bvivo\b|\bclaro\b|\btim\b|\boi\b|nextel|net servicos|net virtua|\bsky\b|algar|telefonica|recarga|enel|\blight\b|cemig|copel|celesc|coelba|neoenergia|energisa|equatorial|cpfl|eletropaulo|sabesp|copasa|sanepar|cedae|embasa|compesa|\baguas? (de|do|da|dos)\b|saneamento|\bsaae\b|cagece|caesb|corsan|\bcasan\b|comgas|naturgy|condominio|aluguel|\biptu\b|\bipva\b|detran|internet|fibra|telecom => Contas e telefonia`, [String.raw`~aluguel|condominio|\biptu\b|imobiliaria|quinto ?andar|administradora de (imoveis|condominios) => Aluguel e condomínio`, String.raw`~enel|\blight\b|cemig|copel|celesc|coelba|neoenergia|energisa|equatorial|cpfl|eletropaulo|sabesp|copasa|sanepar|cedae|embasa|compesa|\baguas? (de|do|da|dos)\b|saneamento|\bsaae\b|cagece|caesb|corsan|\bcasan\b|comgas|naturgy|ultragaz|liquigas|supergasbras|copagaz|\bgas\b => Luz, água e gás`, String.raw`~\bvivo\b|\bclaro\b|\btim\b|\boi\b|nextel|net servicos|net virtua|\bsky\b|algar|telefonica|recarga|internet|fibra|telecom => Internet e telefone`].join('\n')],
+  [String.raw`~\btaxi\b|\bmetro\b|cptm|sptrans|bilhete unico|\bonibus\b|rodoviaria|buser|clickbus|estaciona|estapar|zona azul|sem parar|semparar|veloe|conectcar|move mais|pedagio|autoban|ecovias|\bccr\b|arteris|\bzul\b|parkimetro|indigo => Transporte`, [String.raw`~\btaxi\b|\bmetro\b|cptm|sptrans|bilhete unico|\bonibus\b|rodoviaria|buser|clickbus => Transporte`, String.raw``, String.raw`# --- Automóvel ---`, String.raw`~\bipva\b|detran|licenciamento|estaciona|estapar|zona azul|sem parar|semparar|veloe|conectcar|move mais|pedagio|autoban|ecovias|\bccr\b|arteris|\bzul\b|parkimetro|indigo|oficina|mecanica|auto ?pecas|autopecas|\bpneus?\b|borracharia|lava ?jato|lava rapido|funilaria|autocenter|auto center|retifica|vistoria => Automóvel`].join('\n')],
+  [String.raw`~escola|colegio|faculdade|universidade|udemy|alura|coursera|\bcurso|livraria|saraiva|estante virtual|papelaria|kalunga|duolingo|rocketseat|hotmart|kiwify|eduzz|ensino|idiomas => Educação`, [String.raw`~ri happy|pb ?kids|brinquedo|fralda|pampers|huggies|pediatr|bercario|creche|\bescola\b|colegio|\bbaby\b|\bbebe\b|infantil|\bkids\b|toy ?store|lojas? de brinquedos => Crianças`, String.raw`~escola|colegio|faculdade|universidade|udemy|alura|coursera|\bcurso|livraria|saraiva|estante virtual|papelaria|kalunga|duolingo|rocketseat|hotmart|kiwify|eduzz|ensino|idiomas => Educação`].join('\n')],
+  ['# --- Contas e telefonia ---', '# --- Contas da casa ---'],
+  ['# --- Educação ---', '# --- Crianças e educação ---'],
 ];
 
 /** Aplica as correções das regras padrão em um texto de regras salvo. */
@@ -99,7 +104,10 @@ atacadista => Mercado
 uber => Transporte
 cabify => Transporte
 indriver => Transporte
-~\\btaxi\\b|\\bmetro\\b|cptm|sptrans|bilhete unico|\\bonibus\\b|rodoviaria|buser|clickbus|estaciona|estapar|zona azul|sem parar|semparar|veloe|conectcar|move mais|pedagio|autoban|ecovias|\\bccr\\b|arteris|\\bzul\\b|parkimetro|indigo => Transporte
+~\\btaxi\\b|\\bmetro\\b|cptm|sptrans|bilhete unico|\\bonibus\\b|rodoviaria|buser|clickbus => Transporte
+
+# --- Automóvel ---
+~\\bipva\\b|detran|licenciamento|estaciona|estapar|zona azul|sem parar|semparar|veloe|conectcar|move mais|pedagio|autoban|ecovias|\\bccr\\b|arteris|\\bzul\\b|parkimetro|indigo|oficina|mecanica|auto ?pecas|autopecas|\\bpneus?\\b|borracharia|lava ?jato|lava rapido|funilaria|autocenter|auto center|retifica|vistoria => Automóvel
 
 # --- Combustível ---
 ~\\bposto\\b|auto posto|\\bshell\\b|ipiranga|petrobras|br mania|\\bale\\b combust|combustive|raizen|gasolina|\\bpetro\\b|graal => Combustível
@@ -117,8 +125,10 @@ indriver => Transporte
 # --- Streaming e apps ---
 ~netflix|spotify|disney|\\bhbo\\b|hbomax|\\bmax\\.com|globoplay|paramount|apple\\.com|itunes|google\\W*one|premiere|google storage|youtube|deezer|crunchyroll|star\\+|starplus|telecine|\\bmubi\\b|chatgpt|openai|claude\\.ai|anthropic|microsoft|office 365|adobe|canva|dropbox|icloud|notion|tinder|bumble|audible|skeelo|ubook|google play|apple music|tidal|twitch|patreon|onlyfans|github|\\bvpn\\b => Streaming e apps
 
-# --- Contas e telefonia ---
-~\\bvivo\\b|\\bclaro\\b|\\btim\\b|\\boi\\b|nextel|net servicos|net virtua|\\bsky\\b|algar|telefonica|recarga|enel|\\blight\\b|cemig|copel|celesc|coelba|neoenergia|energisa|equatorial|cpfl|eletropaulo|sabesp|copasa|sanepar|cedae|embasa|compesa|\\baguas? (de|do|da|dos)\\b|saneamento|\\bsaae\\b|cagece|caesb|corsan|\\bcasan\\b|comgas|naturgy|condominio|aluguel|\\biptu\\b|\\bipva\\b|detran|internet|fibra|telecom => Contas e telefonia
+# --- Contas da casa ---
+~aluguel|condominio|\\biptu\\b|imobiliaria|quinto ?andar|administradora de (imoveis|condominios) => Aluguel e condomínio
+~enel|\\blight\\b|cemig|copel|celesc|coelba|neoenergia|energisa|equatorial|cpfl|eletropaulo|sabesp|copasa|sanepar|cedae|embasa|compesa|\\baguas? (de|do|da|dos)\\b|saneamento|\\bsaae\\b|cagece|caesb|corsan|\\bcasan\\b|comgas|naturgy|ultragaz|liquigas|supergasbras|copagaz|\\bgas\\b => Luz, água e gás
+~\\bvivo\\b|\\bclaro\\b|\\btim\\b|\\boi\\b|nextel|net servicos|net virtua|\\bsky\\b|algar|telefonica|recarga|internet|fibra|telecom => Internet e telefone
 
 # --- Seguros ---
 ~seguro|segurador|tokio marine|mapfre|allianz|liberty|\\bhdi\\b|sompo|suhai|youse|\\bpier\\b|sulamerica|metlife|prudential|icatu|mag seguros|nubank vida|assistencia 24 => Seguros
@@ -129,7 +139,8 @@ indriver => Transporte
 # --- Casa ---
 ~leroy merlin|telhanorte|\\bc&c\\b|madeiramadeira|tok ?& ?stok|tok stok|\\betna\\b|camicado|mobly|casa ?& ?video|casa e video|home center|ferragens|material de construcao|construcao|eletrica|lavanderia|5asec|\\bikea\\b|havan|brastemp|electrolux|decorac|moveis|colchao => Casa
 
-# --- Educação ---
+# --- Crianças e educação ---
+~ri happy|pb ?kids|brinquedo|fralda|pampers|huggies|pediatr|bercario|creche|\\bescola\\b|colegio|\\bbaby\\b|\\bbebe\\b|infantil|\\bkids\\b|toy ?store|lojas? de brinquedos => Crianças
 ~escola|colegio|faculdade|universidade|udemy|alura|coursera|\\bcurso|livraria|saraiva|estante virtual|papelaria|kalunga|duolingo|rocketseat|hotmart|kiwify|eduzz|ensino|idiomas => Educação
 
 # --- Viagem ---

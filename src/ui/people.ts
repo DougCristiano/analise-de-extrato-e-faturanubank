@@ -180,10 +180,16 @@ export function familyAction(action: string, el: HTMLElement, host: FamilyHost):
     }
     case 'fam-del': {
       const p = data.people?.find((x) => x.id === el.dataset.value);
-      if (!p || !confirm(`Remover ${p.name}? Os lançamentos voltam para “sem pessoa definida”.`)) return true;
+      if (!p || !confirm(`Remover ${p.name}? Os lançamentos voltam para “sem pessoa definida” e as rendas cadastradas dessa pessoa são apagadas.`)) return true;
       data.people = data.people!.filter((x) => x.id !== p.id);
       for (const [k, v] of Object.entries(data.owners ?? {})) if (v === p.id) delete data.owners![k];
       for (const n of Object.values(data.notes ?? {})) if (n.person === p.id) delete n.person;
+      if (data.house) {
+        const gone = new Set(data.house.incomes.filter((s) => s.person === p.id).map((s) => s.id));
+        data.house.incomes = data.house.incomes.filter((s) => !gone.has(s.id));
+        for (const [k, v] of Object.entries(data.house.incomeKeys)) if (gone.has(v)) delete data.house.incomeKeys[k];
+        for (const m of Object.values(data.house.received)) for (const id of gone) delete m[id];
+      }
       host.persist();
       host.rerender();
       return true;

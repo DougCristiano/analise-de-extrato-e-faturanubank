@@ -1,5 +1,13 @@
 # Novidades
 
+## Em desenvolvimento — gestão da casa
+
+- **Painel da casa** (nova tela inicial): renda do mês, gasto e sobra, e cada área em R$, em % da renda e em % do gasto. Clique na área para ver as categorias e na categoria para ver os lançamentos.
+- **Renda:** a renda de cada pessoa da casa (salário, aposentadoria…), com o previsto e o recebido. Vale o que foi digitado; senão o que foi achado no extrato; senão o previsto. Entradas do extrato podem ser ligadas a uma renda (o app lembra nos meses seguintes) ou marcadas como “não é renda”.
+- **Áreas da casa:** Moradia, Alimentação, Saúde, Crianças, Automóveis e transporte, Assinaturas e serviços, Pessoal e lazer e Outros. Dá para renomear, criar, remover e escolher a área de cada categoria.
+- **Categorias novas:** Aluguel e condomínio; Luz, água e gás; Internet e telefone (antes juntas em “Contas e telefonia”); Automóvel (IPVA, estacionamento, pedágio, oficina) e Crianças (escola, brinquedos, fraldas). As regras padrão salvas são atualizadas ao abrir.
+- O antigo Início virou **Resumo do mês**, no grupo Documentos.
+
 ## 1.1.1
 
 - **Atualização automática:** o app procura versão nova ao abrir e oferece “Atualizar e reiniciar” (Windows e AppImage). Dá para desligar em Regras → Atualizações. Quem está na 1.1.0 instala esta versão uma vez pelo instalador; daí em diante atualiza sozinho.

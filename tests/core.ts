@@ -70,11 +70,11 @@ test('ordem das regras e trechos ambíguos', () => {
   assertEq(cat('Uber *Trip Help.Uber.Com'), 'Transporte');
   assertEq(cat('Uber Eats'), 'Restaurantes e delivery');
   assertEq(cat('99app *99app'), 'Transporte');
-  assertEq(cat('Tim Celular'), 'Contas e telefonia');
+  assertEq(cat('Tim Celular'), 'Internet e telefone');
   assertEq(cat('Estimulo Papelaria'), 'Educação');
   assertEq(cat('Amil Saude'), 'Saúde e farmácia');
   assertEq(cat('Familia Doces'), UNCLASSIFIED);
-  assertEq(cat('Oi Fibra'), 'Contas e telefonia');
+  assertEq(cat('Oi Fibra'), 'Internet e telefone');
   assertEq(cat('Oikos Moveis'), 'Casa');
   assertEq(cat('Amazon Prime Canais'), 'Streaming e apps');
   assertEq(cat('Amazon Marketplace'), 'Compras online');

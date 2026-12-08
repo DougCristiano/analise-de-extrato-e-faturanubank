@@ -103,6 +103,38 @@ export interface AppData {
   people?: Person[];
   /** id do documento -> id da pessoa dona (conta do extrato / titular da fatura) */
   owners?: Record<string, string>;
+  /** gestão da casa: renda, áreas e metas em % da renda */
+  house?: Household;
+}
+
+/** Área da casa (Moradia, Alimentação…): agrupa categorias. */
+export interface Area {
+  id: string;
+  name: string;
+  categories: string[];
+  /** meta: no máximo esta % da renda (inteiro, 0–100) */
+  target?: number;
+}
+
+/** Renda fixa de uma pessoa (salário, pensão, aluguel recebido…). */
+export interface IncomeSource {
+  id: string; // "r:…"
+  /** id da pessoa (Person.id) */
+  person: string;
+  name: string;
+  /** valor previsto por mês, em centavos */
+  amount: number;
+  /** dia do mês em que costuma cair (1–31) */
+  day?: number;
+}
+
+export interface Household {
+  areas: Area[];
+  incomes: IncomeSource[];
+  /** chave de uma entrada do extrato -> id da renda que ela é, ou OUT_OF_INCOME (não conta como renda) */
+  incomeKeys: Record<string, string>;
+  /** mês AAAA-MM -> id da renda -> valor recebido digitado (vence o extrato) */
+  received: Record<string, Record<string, number>>;
 }
 
 export interface Person {

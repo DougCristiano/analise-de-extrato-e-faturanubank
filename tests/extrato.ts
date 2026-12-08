@@ -177,7 +177,7 @@ test('categorias: “pagamento” não é Games; água; Pix para CPF é pessoa',
   assert(cat('Pagamento de boleto efetuado (saldo compartilhado) - ACADEMIA X LTDA') !== 'Games', 'pagamento ≠ Games');
   assert(cat('Fulana - •••.080.447-•• - NU PAGAMENTOS - IP (0260)') !== 'Games', 'NU PAGAMENTOS ≠ Games');
   assertEq(cat('Steam Games'), 'Games');
-  assertEq(cat('Transferência enviada pelo Pix (saldo compartilhado) - AGUAS DE NITEROI S/A - CNPJ 02.150.336/0001-66'), 'Contas e telefonia');
+  assertEq(cat('Transferência enviada pelo Pix (saldo compartilhado) - AGUAS DE NITEROI S/A - CNPJ 02.150.336/0001-66'), 'Luz, água e gás');
   assertEq(cat('Transferência enviada pelo Pix (saldo compartilhado) - FULANA DE TAL - CPF •••.446.797-•• - Conta 1-1'), PEOPLE);
   assertEq(cat('KAMYLLE XYZ - •••.006.147-•• - CAIXA ECONOMICA FEDERAL (0104)'), PEOPLE);
   assertEq(hasPersonDoc('IN JUNIOR - CNPJ 23.916.843/0001-38'), false);
