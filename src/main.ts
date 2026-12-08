@@ -11,7 +11,7 @@ import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
-import { AREAS_ICON, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, renderAreas, renderHouse, renderIncome, type HouseHost } from './ui/house.ts';
+import { AREAS_ICON, BILLS_ICON, CASH_TABS, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
 import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
@@ -21,12 +21,16 @@ import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/up
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
-type Tab = 'casa' | 'renda' | 'areas' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'casa' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
   casa: 'Painel da casa',
   renda: 'Renda',
-  areas: 'Áreas',
+  contas: 'Contas da casa',
+  plano: 'Divisão do salário',
+  guardado: 'Guardado',
+  areas: 'Áreas e metas',
+  area: 'Área',
   inicio: 'Resumo do mês',
   lancamentos: 'Lançamentos',
   familia: 'Família',
@@ -99,6 +103,12 @@ const host: Host & PlanHost & FamilyHost & ConnectorHost & HouseHost = {
     window.scrollTo(0, y);
   },
   persist: () => persist(),
+  go: (t: string) => {
+    if (!(t in TAB_LABELS)) return;
+    tab = t as Tab;
+    render();
+    window.scrollTo(0, 0);
+  },
 };
 
 function sortedStatements(): Statement[] {
@@ -193,7 +203,11 @@ const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill
 const NAV_ICONS: Record<Tab, string> = {
   casa: HOUSE_ICON,
   renda: INCOME_ICON,
+  contas: BILLS_ICON,
+  plano: PLAN_ICON,
+  guardado: SAVE_ICON,
   areas: AREAS_ICON,
+  area: AREAS_ICON,
   inicio: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
   lancamentos: ENTRIES_ICON,
   familia: FAMILY_ICON,
@@ -224,8 +238,8 @@ function render(): void {
   if (st && st.id !== selectedId) selectedId = st.id;
   current = st ? analyze(st, { data }) : null;
   if (current && tab === 'parcelas' && st!.kind === 'extrato') tab = 'resumo';
-  const periods = monthPeriods(data);
-  if (!monthSel || !periods.includes(monthSel)) monthSel = periods[0];
+  const periods = pickerPeriods();
+  if (!monthSel || !periods.includes(monthSel)) monthSel = monthPeriods(data)[0] ?? periods[0];
 
   const docOptions = sortedStatements()
     .map((s) => `<option value="${esc(s.id)}"${s.id === st?.id ? ' selected' : ''}>${esc(docTitle(s))} · ${esc(bankLabel(s))}</option>`)
@@ -249,7 +263,7 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('renda')}${navItem('areas')}${navItem('familia')}</div>
+      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('guardado')}${navItem('areas')}${navItem('familia')}</div>
       <div class="nav-group"><div class="nav-title">Documentos</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
@@ -278,7 +292,11 @@ function emptyState(): string {
 function renderTab(st: Statement | undefined): string {
   if (tab === 'casa') return renderHouse(host);
   if (tab === 'renda') return renderIncome(host);
+  if (tab === 'contas') return renderBills(host);
+  if (tab === 'plano') return renderPlan(host);
+  if (tab === 'guardado') return renderSavings(host);
   if (tab === 'areas') return renderAreas(host);
+  if (tab === 'area') return renderAreaDetail(host);
   if (tab === 'regras') return renderRules();
   if (tab === 'orcamentos') return renderBudgets();
   if (tab === 'lancamentos') return renderEntries(host);
@@ -308,8 +326,16 @@ function renderTab(st: Statement | undefined): string {
 
 // ----- Início e orçamentos -----
 
-function monthPicker(): string {
+/** Meses do seletor: os que têm dados; nas telas do pagamento também o mês seguinte e o mês atual. */
+function pickerPeriods(): string[] {
   const periods = monthPeriods(data);
+  if (!CASH_TABS.includes(tab)) return periods;
+  const extra = [today().slice(0, 7), ...(periods[0] ? [addMonths(periods[0], 1)] : [])];
+  return [...new Set([...periods, ...extra])].sort().reverse();
+}
+
+function monthPicker(): string {
+  const periods = pickerPeriods();
   if (!periods.length || !monthSel) return '';
   const i = periods.indexOf(monthSel);
   const older = periods[i + 1];

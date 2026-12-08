@@ -1,0 +1,314 @@
+// Gestão da casa, parte 2: contas da casa (paga / a pagar), divisão do salário, reserva (guardado)
+// e comparação com meses anteriores.
+//
+// Dois "meses" convivem aqui:
+// - mês do GASTO (competência): a fatura que vence em dezembro tem compras de novembro → gasto de novembro;
+// - mês do PAGAMENTO (caixa): o salário de dezembro paga as contas que vencem em dezembro, inclusive essa fatura.
+// Contas da casa e divisão do salário usam o mês do pagamento.
+import type { Allowance, AppData, Bill, Reserve, Rule, Statement } from './types.ts';
+import type { TxView } from './analysis.ts';
+import { statementDue } from './analysis.ts';
+import { parseRules } from './categories.ts';
+import { hasPeriod, monthPeriods, monthView } from './month.ts';
+import { personName } from './people.ts';
+import { addMonths, norm, pad2, sum } from './text.ts';
+import { houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
+
+// ---------------------------------------------------------------------------
+// Contas da casa
+// ---------------------------------------------------------------------------
+
+export type BillState = 'paga' | 'a pagar' | 'atrasada';
+
+export interface BillRow {
+  bill: Bill;
+  state: BillState;
+  /** quanto foi pago no mês (achado nos documentos) */
+  paid: number;
+  txs: TxView[];
+  /** marcado à mão */
+  manual: boolean;
+  dueDate?: string;
+  /** valor que conta no plano: o pago, se pagou; senão o previsto */
+  value: number;
+}
+
+export interface CardBillRow {
+  st: Statement;
+  due: number;
+  estimated: boolean;
+  paid: number;
+  state: BillState;
+  dueDate: string;
+}
+
+export interface BillsView {
+  period: string;
+  rows: BillRow[];
+  cards: CardBillRow[];
+  total: number;
+  paid: number;
+  open: number;
+}
+
+function lastDay(period: string): number {
+  const [y, m] = period.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+export function dueDateOf(period: string, day: number | undefined): string | undefined {
+  if (!day) return undefined;
+  return `${period}-${pad2(Math.min(day, lastDay(period)))}`;
+}
+
+/** Todos os lançamentos com data no mês, de qualquer documento (a fatura de um mês tem compras do outro). */
+export function txsDatedIn(data: AppData, period: string, rules: Rule[]): TxView[] {
+  const seen = new Set<string>();
+  const out: TxView[] = [];
+  for (const p of [addMonths(period, -1), period, addMonths(period, 1)]) {
+    if (!hasPeriod(data, p)) continue;
+    for (const t of monthView(data, p, rules).docs.flatMap((a) => a.txs)) {
+      if (t.date.slice(0, 7) !== period || seen.has(t.id)) continue;
+      seen.add(t.id);
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+/** O lançamento paga esta conta? Pela chave do estabelecimento ou pelo trecho da descrição. */
+export function billMatches(bill: Bill, t: TxView): boolean {
+  if (t.internal || !(t.type === 'compra' || t.type === 'encargo')) return false;
+  if (bill.keys.includes(t.key)) return true;
+  const m = norm(bill.match ?? '');
+  return m.length >= 3 && norm(`${t.raw} ${t.desc}`).includes(m);
+}
+
+export function billsView(data: AppData, period: string, today: string, rules: Rule[] = parseRules(data.rulesText).rules): BillsView {
+  const house = houseOf(data);
+  const txs = txsDatedIn(data, period, rules);
+  const marks = house.billPaid?.[period] ?? {};
+  const used = new Set<string>();
+  const rows: BillRow[] = (house.bills ?? []).map((bill) => {
+    const found = txs.filter((t) => !used.has(t.id) && billMatches(bill, t));
+    for (const t of found) used.add(t.id);
+    const paid = sum(found.map((t) => t.amount));
+    const dueDate = dueDateOf(period, bill.day);
+    const mark = marks[bill.id];
+    let state: BillState;
+    if (mark === true || (mark !== false && found.length)) state = 'paga';
+    else state = dueDate && today > dueDate ? 'atrasada' : 'a pagar';
+    const value = state === 'paga' && paid > 0 ? paid : bill.amount;
+    return { bill, state, paid, txs: found, manual: mark !== undefined, dueDate, value };
+  });
+  // faturas do cartão que vencem neste mês
+  const cardPay = txs.filter((t) => t.type === 'fatura').reduce((s, t) => s + t.amount, 0);
+  const cardPayInFatura = -txs.filter((t) => t.type === 'pagamento').reduce((s, t) => s + t.amount, 0);
+  let pool = Math.max(cardPay, cardPayInFatura);
+  const cards: CardBillRow[] = data.statements
+    .filter((s) => s.kind === 'fatura' && s.dueDate?.slice(0, 7) === period)
+    .sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1))
+    .map((st) => {
+      const d = statementDue(st, data.statements);
+      const due = Math.max(0, d?.value ?? 0);
+      const paid = Math.min(pool, due);
+      pool -= paid;
+      const state: BillState = due === 0 || paid >= due - 100 ? 'paga' : today > st.dueDate! ? 'atrasada' : 'a pagar';
+      return { st, due, estimated: !!d?.estimated, paid, state, dueDate: st.dueDate! };
+    });
+  const total = sum(rows.map((r) => r.value)) + sum(cards.map((c) => c.due));
+  const paid = sum(rows.filter((r) => r.state === 'paga').map((r) => r.value)) + sum(cards.map((c) => Math.min(c.paid, c.due)));
+  return { period, rows, cards, total, paid, open: total - paid };
+}
+
+export interface BillSuggestion {
+  key: string;
+  name: string;
+  amount: number;
+  day: number;
+}
+
+/** Nome curto para a conta: no extrato, o que vem depois de "Pagamento de boleto efetuado - " / "Pix - ". */
+export function billName(t: TxView): string {
+  if (t.subName) return t.subName;
+  const parts = t.desc.split(' - ');
+  const name = parts.length > 1 ? parts[1] : t.desc;
+  return name.trim().slice(0, 60) || t.desc.slice(0, 60);
+}
+
+/** Gastos fixos do mês que ainda não são conta da casa (para virar conta com um clique). */
+export function suggestBills(data: AppData, v: HouseView): BillSuggestion[] {
+  const bills = houseOf(data).bills ?? [];
+  const map = new Map<string, BillSuggestion>();
+  for (const h of v.txs) {
+    if (!h.fixed || bills.some((b) => billMatches(b, h.tx))) continue;
+    const s = map.get(h.tx.key) ?? { key: h.tx.key, name: billName(h.tx), amount: 0, day: +h.tx.date.slice(8, 10) };
+    s.amount += h.value;
+    map.set(h.tx.key, s);
+  }
+  return [...map.values()].sort((a, b) => b.amount - a.amount);
+}
+
+// ---------------------------------------------------------------------------
+// Divisão do salário
+// ---------------------------------------------------------------------------
+
+export interface AllowanceRow {
+  allowance: Allowance;
+  personName: string;
+  areaNames: string[];
+  /** gasto da pessoa nas áreas do combinado, no mês do gasto */
+  spent: number;
+  left: number;
+}
+
+export interface PlanView {
+  period: string;
+  income: HouseIncome;
+  bills: BillsView;
+  /** meta de guardar em R$ (saveTarget % da renda) */
+  saveGoal: number;
+  /** guardado de fato no mês */
+  saved: number;
+  allowances: AllowanceRow[];
+  allowanceTotal: number;
+  /** renda − contas − guardar − combinados de cada pessoa */
+  free: number;
+}
+
+export function planView(data: AppData, period: string, today: string, rules: Rule[] = parseRules(data.rulesText).rules): PlanView {
+  const house = houseOf(data);
+  const v = houseView(data, period, rules);
+  const bills = billsView(data, period, today, rules);
+  const saveGoal = Math.round((v.income.total * (house.saveTarget ?? 0)) / 100);
+  const allowances = (house.allowances ?? []).map((a) => {
+    const areas = new Set(a.areas);
+    const spent = sum(v.txs.filter((h) => h.tx.person === a.person && (!areas.size || areas.has(h.area))).map((h) => h.value));
+    return {
+      allowance: a,
+      personName: personName(data, a.person),
+      areaNames: house.areas.filter((x) => areas.has(x.id)).map((x) => x.name),
+      spent,
+      left: a.amount - spent,
+    };
+  });
+  const allowanceTotal = sum(allowances.map((a) => a.allowance.amount));
+  return { period, income: v.income, bills, saveGoal, saved: v.saved, allowances, allowanceTotal, free: v.income.total - bills.total - saveGoal - allowanceTotal };
+}
+
+// ---------------------------------------------------------------------------
+// Reserva (guardado acumulado)
+// ---------------------------------------------------------------------------
+
+export interface ReserveMonth {
+  period: string;
+  income: number;
+  saved: number;
+  /** saldo da reserva no fim do mês */
+  balance: number;
+  /** guardado / renda */
+  rate?: number;
+}
+
+export interface ReserveView {
+  reserve: Reserve;
+  months: ReserveMonth[];
+  balance: number;
+  goal?: number;
+  /** mês em que o saldo chegou na meta (o primeiro) */
+  reachedAt?: string;
+  left?: number;
+}
+
+export function emptyReserve(): Reserve {
+  return { initial: 0, fromStatements: true, entries: [] };
+}
+
+export function reserveView(data: AppData, rules: Rule[] = parseRules(data.rulesText).rules): ReserveView {
+  const reserve = houseOf(data).reserve ?? emptyReserve();
+  const periods = [...new Set([...monthPeriods(data), ...reserve.entries.map((e) => e.date.slice(0, 7))])].sort();
+  let balance = reserve.initial;
+  let reachedAt: string | undefined = reserve.goal && balance >= reserve.goal ? periods[0] : undefined;
+  const months = periods.map((p) => {
+    const v = houseView(data, p, rules);
+    balance += v.saved;
+    if (reserve.goal && !reachedAt && balance >= reserve.goal) reachedAt = p;
+    return { period: p, income: v.income.total, saved: v.saved, balance, ...(v.income.total > 0 ? { rate: v.saved / v.income.total } : {}) };
+  });
+  if (reserve.goal && balance < reserve.goal) reachedAt = undefined;
+  return { reserve, months, balance, goal: reserve.goal, reachedAt, ...(reserve.goal ? { left: Math.max(0, reserve.goal - balance) } : {}) };
+}
+
+// ---------------------------------------------------------------------------
+// Comparação com meses anteriores
+// ---------------------------------------------------------------------------
+
+export interface AreaCompare {
+  prev?: number;
+  prevOfIncome?: number;
+  avg?: number;
+  avgOfIncome?: number;
+}
+
+export interface HouseCompare {
+  prevPeriod?: string;
+  /** meses usados na média */
+  periods: string[];
+  byArea: Map<string, AreaCompare>;
+  spend: { prev?: number; avg?: number };
+  income: { prev?: number; avg?: number };
+  saved: { prev?: number; avg?: number };
+}
+
+/** Compara com o mês anterior e a média dos até `n` meses anteriores que têm dados. */
+export function houseCompare(data: AppData, period: string, n = 3, rules: Rule[] = parseRules(data.rulesText).rules): HouseCompare {
+  const have = new Set(monthPeriods(data));
+  const periods: string[] = [];
+  for (let k = 1; k <= 24 && periods.length < n; k++) {
+    const p = addMonths(period, -k);
+    if (have.has(p)) periods.push(p);
+  }
+  const views = periods.map((p) => houseView(data, p, rules));
+  const prevPeriod = addMonths(period, -1);
+  const prev = views.find((v) => v.period === prevPeriod);
+  const avg = (xs: number[]) => (xs.length ? Math.round(sum(xs) / xs.length) : undefined);
+  const byArea = new Map<string, AreaCompare>();
+  for (const a of houseOf(data).areas) {
+    const vals = views.map((v) => v.areas.find((x) => x.area.id === a.id)?.value ?? 0);
+    const rates = views.filter((v) => v.income.total > 0).map((v) => (v.areas.find((x) => x.area.id === a.id)?.value ?? 0) / v.income.total);
+    const p = prev?.areas.find((x) => x.area.id === a.id);
+    byArea.set(a.id, {
+      ...(prev ? { prev: p?.value ?? 0, prevOfIncome: p?.ofIncome } : {}),
+      ...(views.length ? { avg: avg(vals) } : {}),
+      ...(rates.length ? { avgOfIncome: sum(rates) / rates.length } : {}),
+    });
+  }
+  return {
+    ...(prev ? { prevPeriod } : {}),
+    periods,
+    byArea,
+    spend: { prev: prev?.spend, avg: avg(views.map((v) => v.spend)) },
+    income: { prev: prev?.income.total, avg: avg(views.map((v) => v.income.total)) },
+    saved: { prev: prev?.saved, avg: avg(views.map((v) => v.saved)) },
+  };
+}
+
+export interface HistoryCell {
+  value: number;
+  ofIncome?: number;
+}
+
+/** Últimos `n` meses com dados (do mais antigo ao mais novo): cada área em R$ e % da renda. */
+export function houseHistory(data: AppData, upTo: string, n = 6, rules: Rule[] = parseRules(data.rulesText).rules): { periods: string[]; rows: { id: string; name: string; cells: HistoryCell[] }[]; totals: { income: number; spend: number; saved: number }[] } {
+  const periods = monthPeriods(data).filter((p) => p <= upTo).slice(0, n).reverse();
+  const views = periods.map((p) => houseView(data, p, rules));
+  const rows = houseOf(data).areas.map((a) => ({
+    id: a.id,
+    name: a.name,
+    cells: views.map((v) => {
+      const r = v.areas.find((x) => x.area.id === a.id);
+      return { value: r?.value ?? 0, ...(r?.ofIncome !== undefined ? { ofIncome: r.ofIncome } : {}) };
+    }),
+  }));
+  return { periods, rows, totals: views.map((v) => ({ income: v.income.total, spend: v.spend, saved: v.saved })) };
+}

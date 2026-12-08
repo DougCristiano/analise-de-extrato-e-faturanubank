@@ -331,6 +331,7 @@ export function cleanNote(n: TxNote): TxNote | undefined {
   if (n.note?.trim()) out.note = n.note.trim().slice(0, 500);
   if (n.category) out.category = n.category;
   if (n.person) out.person = n.person;
+  if (n.item) out.item = n.item;
   if (n.split && n.split.with.trim()) out.split = { mine: Math.max(0, Math.round(n.split.mine)), with: n.split.with.trim().slice(0, 60), ...(n.split.settled ? { settled: true } : {}) };
   return Object.keys(out).length ? out : undefined;
 }

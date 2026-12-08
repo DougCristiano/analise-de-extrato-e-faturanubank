@@ -135,6 +135,73 @@ export interface Household {
   incomeKeys: Record<string, string>;
   /** mês AAAA-MM -> id da renda -> valor recebido digitado (vence o extrato) */
   received: Record<string, Record<string, number>>;
+  /** categorias que são gasto fixo (aluguel, luz…) */
+  fixedCats?: string[];
+  /** chave do estabelecimento -> fixo (true) ou variável (false), vence a categoria */
+  fixedKeys?: Record<string, boolean>;
+  /** contas da casa (aluguel, luz, escola…) que saem todo mês */
+  bills?: Bill[];
+  /** mês de pagamento AAAA-MM -> id da conta -> paga à mão (true) ou "não paga" (false) */
+  billPaid?: Record<string, Record<string, boolean>>;
+  /** quanto cada pessoa pode gastar por mês, e com quais áreas */
+  allowances?: Allowance[];
+  /** meta de guardar por mês, em % da renda (inteiro, 0–100) */
+  saveTarget?: number;
+  /** reserva: saldo acumulado do que foi guardado */
+  reserve?: Reserve;
+  /** itens de uma área para separar o gasto (cada carro, cada criança) */
+  items?: AreaItem[];
+  /** chave do estabelecimento -> id do item (ex.: posto -> carro) */
+  itemKeys?: Record<string, string>;
+}
+
+export interface Bill {
+  id: string; // "c:…"
+  name: string;
+  /** valor previsto, em centavos */
+  amount: number;
+  /** dia do vencimento */
+  day?: number;
+  /** chaves dos estabelecimentos que pagam esta conta */
+  keys: string[];
+  /** trecho da descrição que identifica o pagamento (opcional) */
+  match?: string;
+}
+
+export interface Allowance {
+  id: string;
+  /** id da pessoa */
+  person: string;
+  /** centavos por mês */
+  amount: number;
+  /** ids das áreas que esse dinheiro cobre (vazio = todo o gasto da pessoa) */
+  areas: string[];
+}
+
+export interface ReserveEntry {
+  id: string;
+  date: string; // AAAA-MM-DD
+  /** centavos; negativo = retirada */
+  amount: number;
+  note?: string;
+}
+
+export interface Reserve {
+  /** valor que se quer juntar (centavos) */
+  goal?: number;
+  /** quanto já havia guardado antes de começar a usar o app */
+  initial: number;
+  /** aplicações e resgates do extrato contam como guardado */
+  fromStatements: boolean;
+  /** lançamentos digitados (dinheiro guardado em outro banco, na poupança…) */
+  entries: ReserveEntry[];
+}
+
+export interface AreaItem {
+  id: string; // "i:…"
+  /** id da área */
+  area: string;
+  name: string;
 }
 
 export interface Person {
@@ -175,6 +242,8 @@ export interface TxNote {
   split?: Split;
   /** pessoa da família responsável por este lançamento (vence a regra automática) */
   person?: string;
+  /** item da área (carro, criança…) deste lançamento; "" = nenhum (vence o estabelecimento) */
+  item?: string;
 }
 
 export interface GoalDeposit {

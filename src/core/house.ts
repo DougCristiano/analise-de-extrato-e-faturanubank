@@ -5,6 +5,7 @@ import type { Bar, TxView } from './analysis.ts';
 import { INCOME_CAT, INVEST_CAT, PAYMENT_CAT, PEOPLE, REFUND_CAT, UNCLASSIFIED, parseRules } from './categories.ts';
 import { INTERNAL_CAT, personName } from './people.ts';
 import { monthView, type MonthView } from './month.ts';
+import { othersShare } from './planning.ts';
 import { sum } from './text.ts';
 
 /** Marca de uma entrada do extrato que não conta como renda (reembolso, venda de algo…). */
@@ -27,6 +28,16 @@ export function defaultAreas(): Area[] {
     { id: OTHER_AREA, name: 'Outros', categories: ['Encargos e IOF', PEOPLE, UNCLASSIFIED, REFUND_CAT] },
   ];
 }
+
+/** Categorias que contam como gasto fixo, até o usuário mudar. */
+export const DEFAULT_FIXED_CATS = ['Aluguel e condomínio', 'Luz, água e gás', 'Internet e telefone', 'Contas e telefonia', 'Seguros', 'Streaming e apps', 'Academia'];
+
+/** Item "nenhum" escolhido num lançamento (vence o item do estabelecimento). */
+export const NO_ITEM = '-';
+
+/** Metas sugeridas (% da renda) para começar; o resto (10%) é para guardar. */
+export const SUGGESTED_TARGETS: Record<string, number> = { moradia: 30, alimentacao: 15, saude: 8, criancas: 10, automoveis: 10, assinaturas: 5, pessoal: 10, outros: 2 };
+export const SUGGESTED_SAVE = 10;
 
 export function emptyHousehold(): Household {
   return { areas: defaultAreas(), incomes: [], incomeKeys: {}, received: {} };
@@ -137,6 +148,32 @@ export function houseIncome(data: AppData, period: string, m: MonthView): HouseI
 }
 
 // ---------------------------------------------------------------------------
+// Fixo × variável e itens
+// ---------------------------------------------------------------------------
+
+export function fixedCats(house: Household): string[] {
+  return house.fixedCats ?? DEFAULT_FIXED_CATS;
+}
+
+/** Gasto fixo: marcado no estabelecimento, assinatura detectada ou categoria fixa. */
+export function isFixed(house: Household, t: TxView): boolean {
+  const k = house.fixedKeys?.[t.key];
+  if (k !== undefined) return k;
+  if (t.sub) return true;
+  return fixedCats(house).includes(t.category);
+}
+
+/** Item da área (carro, criança…) de um lançamento, ou undefined. */
+export function itemOf(house: Household, area: string, t: TxView): string | undefined {
+  const items = (house.items ?? []).filter((i) => i.area === area);
+  if (!items.length) return undefined;
+  const chosen = t.note?.item;
+  if (chosen === NO_ITEM) return undefined;
+  const id = chosen ?? house.itemKeys?.[t.key];
+  return items.some((i) => i.id === id) ? id : undefined;
+}
+
+// ---------------------------------------------------------------------------
 // Áreas
 // ---------------------------------------------------------------------------
 
@@ -146,12 +183,26 @@ export interface AreaRow {
   area: Area;
   value: number;
   count: number;
+  /** parte fixa do gasto da área */
+  fixed: number;
   /** parte da renda do mês (0..1); undefined sem renda */
   ofIncome?: number;
   /** parte do gasto do mês (0..1) */
   ofSpend: number;
   cats: Bar[];
+  /** gasto por item da área (só se a área tiver itens); "" = sem item */
+  items: Bar[];
   level?: AreaLevel;
+}
+
+/** Lançamento de gasto com a área, a parte que é sua e se é fixo. */
+export interface HouseTx {
+  tx: TxView;
+  area: string;
+  /** sua parte (sem a parte de terceiros nos gastos divididos) */
+  value: number;
+  fixed: boolean;
+  item?: string;
 }
 
 export interface HouseView {
@@ -159,9 +210,16 @@ export interface HouseView {
   month: MonthView;
   income: HouseIncome;
   spend: number;
+  fixed: number;
+  variable: number;
   areas: AreaRow[];
+  txs: HouseTx[];
+  /** aplicações − resgates do mês (guardado pelo extrato) e lançamentos da reserva */
+  saved: number;
   /** renda − gasto */
   left: number;
+  /** renda − gasto − guardado */
+  free: number;
 }
 
 /** A partir de quanto da meta a área fica em alerta. */
@@ -175,24 +233,55 @@ export function areaLevel(ofIncome: number | undefined, target: number | undefin
   return 'ok';
 }
 
+function addBar(list: Bar[], label: string, value: number): void {
+  const b = list.find((x) => x.label === label);
+  if (b) {
+    b.value += value;
+    b.count++;
+  } else list.push({ label, value, count: 1 });
+}
+
+/** Guardado no mês: aplicações − resgates dos extratos (se ligado) + lançamentos da reserva. */
+export function savedIn(data: AppData, period: string, m: MonthView): { auto: number; manual: number; total: number; txs: TxView[] } {
+  const r = houseOf(data).reserve;
+  const txs = r?.fromStatements === false ? [] : m.docs.flatMap((a) => a.txs).filter((t) => t.type === 'investimento' && t.date.slice(0, 7) === period);
+  const auto = sum(txs.map((t) => t.amount));
+  const manual = sum((r?.entries ?? []).filter((e) => e.date.slice(0, 7) === period).map((e) => e.amount));
+  return { auto, manual, total: auto + manual, txs };
+}
+
 export function houseView(data: AppData, period: string, rules: Rule[] = parseRules(data.rulesText).rules): HouseView {
   const house = houseOf(data);
   const m = monthView(data, period, rules);
   const income = houseIncome(data, period, m);
-  const rows = new Map<string, AreaRow>(house.areas.map((a) => [a.id, { area: a, value: 0, count: 0, ofSpend: 0, cats: [] }]));
-  for (const b of m.byCategory) {
-    if (NOT_SPEND.has(b.label)) continue;
-    const r = rows.get(areaOf(house.areas, b.label).id)!;
-    r.value += b.value;
-    r.count += b.count;
-    r.cats.push(b);
+  const rows = new Map<string, AreaRow>(house.areas.map((a) => [a.id, { area: a, value: 0, count: 0, fixed: 0, ofSpend: 0, cats: [], items: [] }]));
+  const txs: HouseTx[] = [];
+  for (const t of m.docs.flatMap((a) => a.spendTxs)) {
+    if (NOT_SPEND.has(t.category)) continue;
+    const value = t.amount - othersShare(t.amount, t.note);
+    if (!value) continue;
+    const area = areaOf(house.areas, t.category).id;
+    const fixed = isFixed(house, t);
+    const item = itemOf(house, area, t);
+    txs.push({ tx: t, area, value, fixed, ...(item ? { item } : {}) });
+    const r = rows.get(area)!;
+    r.value += value;
+    r.count++;
+    if (fixed) r.fixed += value;
+    addBar(r.cats, t.category, value);
+    if ((house.items ?? []).some((i) => i.area === area)) addBar(r.items, item ?? '', value);
   }
-  const spend = sum([...rows.values()].map((r) => r.value));
+  const spend = sum(txs.map((t) => t.value));
+  const fixed = sum(txs.filter((t) => t.fixed).map((t) => t.value));
   const areas = [...rows.values()].map((r) => {
     const ofIncome = income.total > 0 ? r.value / income.total : undefined;
+    r.cats.sort((a, b) => b.value - a.value);
+    r.items.sort((a, b) => b.value - a.value);
     return { ...r, ofIncome, ofSpend: spend ? r.value / spend : 0, level: areaLevel(ofIncome, r.area.target) };
   });
-  return { period, month: m, income, spend, areas, left: income.total - spend };
+  const saved = savedIn(data, period, m).total;
+  const left = income.total - spend;
+  return { period, month: m, income, spend, fixed, variable: spend - fixed, areas, txs, saved, left, free: left - saved };
 }
 
 /** Categorias usadas (nos dados ou nas regras) que não estão em nenhuma área e caem em "Outros". */

@@ -1,9 +1,27 @@
-// Telas da gestão da casa: Painel (renda × áreas), Renda (de quem entra quanto) e Áreas (categorias de cada área).
+// Telas da gestão da casa: Painel, Renda, Contas da casa, Divisão do salário, Guardado, Áreas e o detalhe de uma área.
 import type { AppData, Household } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
-import { brl, dateShort, monthLabel, pct, plural } from '../core/format.ts';
-import { areaOf, ensureHouse, houseOf, houseView, OTHER_AREA, OUT_OF_INCOME, setCategoryArea, type AreaRow, type HouseIncome, type HouseView, type IncomeGroup, type IncomeRow } from '../core/house.ts';
-import { newId } from '../core/planning.ts';
+import { brl, dateBR, dateShort, monthLabel, pct, plural } from '../core/format.ts';
+import {
+  areaOf,
+  ensureHouse,
+  fixedCats,
+  houseOf,
+  houseView,
+  NO_ITEM,
+  OTHER_AREA,
+  OUT_OF_INCOME,
+  setCategoryArea,
+  SUGGESTED_SAVE,
+  SUGGESTED_TARGETS,
+  type AreaRow,
+  type HouseIncome,
+  type HouseView,
+  type IncomeGroup,
+  type IncomeRow,
+} from '../core/house.ts';
+import { billsView, emptyReserve, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
+import { cleanNote, newId } from '../core/planning.ts';
 import { norm, parseMoney } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
 
@@ -14,6 +32,8 @@ export interface HouseHost {
   categories(): string[];
   rerender(): void;
   persist(): void;
+  /** troca de tela */
+  go(tab: string): void;
 }
 
 const svg = (d: string) =>
@@ -21,36 +41,88 @@ const svg = (d: string) =>
 export const HOUSE_ICON = svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>');
 export const INCOME_ICON = svg('<path d="M12 3v18"/><path d="M17 7.5c0-1.9-2.2-3-5-3s-5 1.1-5 3 2.2 2.6 5 3 5 1.3 5 3.3-2.2 3-5 3-5-1.1-5-3"/>');
 export const AREAS_ICON = svg('<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>');
+export const BILLS_ICON = svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>');
+export const PLAN_ICON = svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.5 6.5"/>');
+export const SAVE_ICON = svg('<path d="M5 11a7 7 0 0 1 13-3.5h2v4h-1.5A7 7 0 0 1 15 17v3h-3v-2h-2v2H7v-3.5A7 7 0 0 1 5 11z"/><circle cx="15" cy="10" r="1"/>');
+
+/** Telas que usam o mês do pagamento (o seletor oferece também o mês seguinte). */
+export const CASH_TABS = ['contas', 'plano'];
+
+const ui = { area: '' };
 
 const STATUS_TEXT: Record<string, string> = { digitado: 'recebido (digitado)', extrato: 'recebido (extrato)', previsto: 'previsto' };
+const STATE_BADGE: Record<BillState, string> = { paga: 'good', 'a pagar': 'muted', atrasada: 'bad' };
+const LEVEL_BADGE: Record<string, [string, string]> = { ok: ['good', 'dentro da meta'], warn: ['warn', 'perto da meta'], over: ['bad', 'passou da meta'] };
+
+export function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 function ofIncome(value: number, income: number): string {
   return income > 0 ? pct(value, income, 1) : '—';
+}
+
+function rate(r: number | undefined): string {
+  return r === undefined ? '—' : `${(Math.round(r * 1000) / 10).toLocaleString('pt-BR')}%`;
 }
 
 function money(cents: number | undefined): string {
   return cents === undefined ? '' : (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function vs(cur: number, ref: number | undefined, label: string): string {
+  if (ref === undefined || !ref) return '';
+  const d = cur - ref;
+  return `<span class="small ${d > 0 ? 'lvl-text lvl-over' : 'muted'}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${pct(Math.abs(d), ref)} ${label}</span>`;
+}
+
+function badge(kind: string, text: string): string {
+  return `<span class="badge ${kind}">${esc(text)}</span>`;
+}
+
+function callout(kind: string, html: string): string {
+  return `<div class="callout ${kind}"><span class="ico">●</span><span>${html}</span></div>`;
+}
+
+function rules(data: AppData) {
+  return parseRules(data.rulesText).rules;
+}
+
+function personOptions(data: AppData, selected: string): string {
+  return (data.people ?? []).map((p) => `<option value="${esc(p.id)}"${p.id === selected ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+}
+
+function fail(msg: string): true {
+  toast(msg, 'error');
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Painel
 // ---------------------------------------------------------------------------
 
-function areaRowHtml(r: AreaRow, income: number, spend: number): string {
+function areaRowHtml(r: AreaRow, v: HouseView, cmp: ReturnType<typeof houseCompare>, items: Map<string, string>): string {
+  const income = v.income.total;
+  const c = cmp.byArea.get(r.area.id);
   const cats = r.cats
-    .filter((b) => b.value !== 0)
-    .sort((a, b) => b.value - a.value)
     .map(
       (b) => `<li><button type="button" class="doc-link" data-action="month-cat" data-value="${esc(b.label)}">
         <span>${esc(b.label)} <span class="muted">· ${plural(b.count, 'lançamento')}</span></span>
         <span class="num">${brl(b.value)} <span class="muted">${ofIncome(b.value, income)}</span></span></button></li>`,
     )
     .join('');
+  const its = r.items.length ? `<p class="small"><b>Por item:</b> ${r.items.map((b) => `${esc(b.label ? (items.get(b.label) ?? b.label) : 'sem item')} ${brl(b.value)}`).join(' · ')}</p>` : '';
+  const target = r.area.target ? `${r.area.target}%${r.level ? ` ${badge(LEVEL_BADGE[r.level][0], LEVEL_BADGE[r.level][1])}` : ''}` : '<span class="muted">—</span>';
   return `<tr class="area-row">
-    <td><details${r.value ? '' : ' class="muted"'}><summary><b>${esc(r.area.name)}</b></summary>${cats ? `<ul class="list">${cats}</ul>` : '<p class="muted small">Nada neste mês.</p>'}</details></td>
+    <td><details><summary><b>${esc(r.area.name)}</b>${r.fixed ? ` <span class="muted small">fixo ${brl(r.fixed)}</span>` : ''}</summary>
+      ${cats ? `<ul class="list">${cats}</ul>` : '<p class="muted small">Nada neste mês.</p>'}${its}
+      <button class="btn small" data-action="area-open" data-value="${esc(r.area.id)}">Detalhar ${esc(r.area.name)}</button></details></td>
     <td class="num right">${brl(r.value)}</td>
     <td class="num right"><b>${ofIncome(r.value, income)}</b></td>
-    <td class="num right muted">${spend ? pct(r.value, spend, 1) : '—'}</td>
+    <td class="right">${target}</td>
+    <td class="num right muted">${c?.prev !== undefined ? `${brl(c.prev)}<br>${vs(r.value, c.prev, '')}` : '—'}</td>
+    <td class="num right muted">${c?.avg !== undefined ? `${brl(c.avg)}<br><span class="small">${rate(c.avgOfIncome)}</span>` : '—'}</td>
   </tr>`;
 }
 
@@ -60,58 +132,93 @@ function incomeSummary(inc: HouseIncome): string {
   return parts.length ? parts.join(' · ') : 'Nenhuma renda cadastrada e nenhuma entrada no extrato.';
 }
 
+function billsMini(b: BillsView): string {
+  if (!b.rows.length && !b.cards.length) return '<p class="muted">Nenhuma conta cadastrada. Cadastre aluguel, luz, escola… em Contas da casa.</p>';
+  const open = [
+    ...b.rows.filter((r) => r.state !== 'paga').map((r) => ({ name: r.bill.name, value: r.value, state: r.state, due: r.dueDate })),
+    ...b.cards.filter((c) => c.state !== 'paga').map((c) => ({ name: 'Fatura do cartão', value: c.due - c.paid, state: c.state, due: c.dueDate as string | undefined })),
+  ];
+  return `<p><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta <b class="num">${brl(b.open)}</b>` : ' · tudo pago'}</p>
+    ${open.length ? `<ul class="list">${open.map((o) => `<li class="rcv-person"><span>${esc(o.name)}${o.due ? ` <span class="muted">· vence ${dateShort(o.due)}</span>` : ''}</span><span>${badge(STATE_BADGE[o.state], o.state)} <span class="num">${brl(o.value)}</span></span></li>`).join('')}</ul>` : ''}`;
+}
+
 export function renderHouse(host: HouseHost): string {
   const data = host.data();
   const month = host.month();
-  const head = `<div class="page-head"><div><h1>Painel da casa</h1><div class="meta">Para onde vai a renda do mês: cada área em R$ e em % da renda.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  const head = `<div class="page-head"><div><h1>Painel da casa</h1><div class="meta">Para onde vai a renda do mês: cada área em R$ e em % da renda. O gasto conta no mês da compra.</div></div>${month ? host.monthPicker() : ''}</div>`;
   if (!month) {
-    return `${head}<div class="stack"><div class="callout info"><span class="ico">◎</span><span>Importe uma fatura ou extrato (ou anote um gasto) para montar o painel do mês. Enquanto isso, cadastre a renda da casa. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button></span></div></div>`;
+    return `${head}<div class="stack">${callout('info', `Importe uma fatura ou extrato (ou anote um gasto) para montar o painel do mês. Enquanto isso, cadastre a renda da casa. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`)}</div>`;
   }
-  const v: HouseView = houseView(data, month, parseRules(data.rulesText).rules);
-  const inc = v.income;
+  const rl = rules(data);
+  const v = houseView(data, month, rl);
+  const cmp = houseCompare(data, month, 3, rl);
   const house = houseOf(data);
-  const setup: string[] = [];
-  if (!(data.people ?? []).length) setup.push(`Cadastre as pessoas da casa em <button class="btn small" data-action="tab" data-value="familia">Família</button> e a renda de cada uma em <button class="btn small" data-action="tab" data-value="renda">Renda</button>.`);
-  else if (!house.incomes.length) setup.push(`Nenhuma renda cadastrada: a base do mês são só as entradas dos extratos. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`);
-  if (inc.others.length) setup.push(`${plural(inc.others.length, 'entrada do extrato ainda não foi identificada', 'entradas do extrato ainda não foram identificadas')} (contam na renda). <button class="btn small" data-action="tab" data-value="renda">Identificar</button>`);
-  const unc = v.areas.find((a) => a.area.id === OTHER_AREA);
-  const uncCount = v.month.unclassified;
-  if (uncCount) setup.push(`${plural(uncCount, 'lançamento', 'lançamentos')} “A classificar” estão em ${esc(unc?.area.name ?? 'Outros')}. <button class="btn small" data-action="go-unclassified">Classificar</button>`);
+  const inc = v.income;
+  const bills = billsView(data, month, today(), rl);
+  const reserve = reserveView(data, rl);
+  const items = new Map((house.items ?? []).map((i) => [i.id, i.name]));
 
+  const notes: string[] = [];
+  if (!(data.people ?? []).length) notes.push(callout('info', `Cadastre as pessoas da casa em <button class="btn small" data-action="tab" data-value="familia">Família</button> e a renda de cada uma em <button class="btn small" data-action="tab" data-value="renda">Renda</button>.`));
+  else if (!house.incomes.length) notes.push(callout('info', `Nenhuma renda cadastrada: a base do mês são só as entradas dos extratos. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`));
+  if (inc.others.length) notes.push(callout('info', `${plural(inc.others.length, 'entrada do extrato ainda não foi identificada', 'entradas do extrato ainda não foram identificadas')} (contam na renda). <button class="btn small" data-action="tab" data-value="renda">Identificar</button>`));
+  if (v.month.unclassified) notes.push(callout('warn', `${plural(v.month.unclassified, 'lançamento', 'lançamentos')} “A classificar” estão em Outros. <button class="btn small" data-action="go-unclassified">Classificar</button>`));
+  for (const r of v.areas.filter((a) => a.level === 'over')) notes.push(callout('bad', `<b>${esc(r.area.name)}</b> passou da meta: ${brl(r.value)} (${rate(r.ofIncome)} da renda); a meta é ${r.area.target}% (${brl(Math.round((inc.total * r.area.target!) / 100))}), passou ${brl(r.value - Math.round((inc.total * r.area.target!) / 100))}.`));
+  for (const r of v.areas.filter((a) => a.level === 'warn')) notes.push(callout('warn', `<b>${esc(r.area.name)}</b> já está em ${rate(r.ofIncome)} da renda; a meta é ${r.area.target}%.`));
+  if (house.saveTarget && inc.total > 0 && v.saved < (inc.total * house.saveTarget) / 100) notes.push(callout('warn', `Guardado no mês: ${brl(v.saved)} (${ofIncome(v.saved, inc.total)}); a meta é guardar ${house.saveTarget}% da renda (${brl(Math.round((inc.total * house.saveTarget) / 100))}).`));
+  const late = bills.rows.filter((r) => r.state === 'atrasada').length + bills.cards.filter((c) => c.state === 'atrasada').length;
+  if (late) notes.push(callout('bad', `${plural(late, 'conta atrasada', 'contas atrasadas')} em ${monthLabel(month)}. <button class="btn small" data-action="tab" data-value="contas">Ver contas</button>`));
+
+  const savedRate = inc.total > 0 ? v.saved / inc.total : undefined;
   const kpis = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Renda do mês</div><div class="kpi-value num">${brl(inc.total)}</div>
-      <div class="kpi-sub">${inc.pending ? `${brl(inc.pending)} ainda previsto` : inc.total ? 'tudo já recebido' : 'sem renda'}</div></div>
+      <div class="kpi-sub">${inc.pending ? `${brl(inc.pending)} ainda previsto` : inc.total ? 'tudo já recebido' : 'sem renda'}</div><div class="kpi-sub">${vs(inc.total, cmp.income.prev, 'vs mês anterior')}</div></div>
     <div class="card kpi"><div class="kpi-label">Gasto do mês</div><div class="kpi-value num">${brl(v.spend)}</div>
-      <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda` : ''}</div></div>
-    <div class="card kpi"><div class="kpi-label">${v.left >= 0 ? 'Sobra' : 'Faltou'}</div><div class="kpi-value num ${v.left >= 0 ? 'pos' : 'neg'}">${brl(Math.abs(v.left))}</div>
-      <div class="kpi-sub">${inc.total > 0 ? `${pct(Math.abs(v.left), inc.total, 1)} da renda` : ''}</div></div>
+      <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda · ` : ''}fixo ${brl(v.fixed)} · variável ${brl(v.variable)}</div><div class="kpi-sub">${vs(v.spend, cmp.spend.prev, 'vs mês anterior')} ${vs(v.spend, cmp.spend.avg, 'vs média')}</div></div>
+    <div class="card kpi"><div class="kpi-label">Guardado</div><div class="kpi-value num">${v.saved > 0 ? brl(v.saved) : v.saved < 0 ? brl(v.saved) : 'Não guardamos'}</div>
+      <div class="kpi-sub">${savedRate !== undefined && v.saved ? `${rate(savedRate)} da renda` : ''}${house.saveTarget ? ` · meta ${house.saveTarget}%` : ''}</div><div class="kpi-sub">reserva: ${brl(reserve.balance)}${reserve.goal ? ` de ${brl(reserve.goal)}` : ''}</div></div>
+    <div class="card kpi"><div class="kpi-label">${v.free >= 0 ? 'Sobra livre' : 'Faltou'}</div><div class="kpi-value num">${brl(Math.abs(v.free))}</div>
+      <div class="kpi-sub ${v.free >= 0 ? '' : 'lvl-text lvl-over'}">${v.free >= 0 ? 'renda − gasto − guardado' : 'gasto + guardado passaram da renda'}${inc.total > 0 ? ` · ${pct(Math.abs(v.free), inc.total, 1)} da renda` : ''}</div></div>
   </div>`;
 
-  const areas = `<section class="card"><header><h2>Áreas</h2><button class="btn small" data-action="tab" data-value="areas">Organizar áreas</button></header>
-    <div class="table-wrap"><table class="data house-areas"><thead><tr><th>Área</th><th class="right">Gasto</th><th class="right">% da renda</th><th class="right">% do gasto</th></tr></thead>
-    <tbody>${v.areas.map((r) => areaRowHtml(r, inc.total, v.spend)).join('')}</tbody>
-    <tfoot><tr><td><b>Total</b></td><td class="num right"><b>${brl(v.spend)}</b></td><td class="num right"><b>${ofIncome(v.spend, inc.total)}</b></td><td class="num right muted">100%</td></tr></tfoot></table></div>
-    <p class="note">Clique numa área para ver as categorias; clique numa categoria para ver os lançamentos. Gastos divididos contam só a sua parte. O pagamento da fatura e as transferências entre vocês não entram.</p>
+  const areas = `<section class="card"><header><h2>Áreas</h2><button class="btn small" data-action="tab" data-value="areas">Organizar áreas e metas</button></header>
+    <div class="table-wrap"><table class="data house-areas"><thead><tr><th>Área</th><th class="right">Gasto</th><th class="right">% da renda</th><th class="right">Meta</th><th class="right">${cmp.prevPeriod ? monthLabel(cmp.prevPeriod) : 'Mês anterior'}</th><th class="right">Média${cmp.periods.length ? ` (${plural(cmp.periods.length, 'mês', 'meses')})` : ''}</th></tr></thead>
+    <tbody>${v.areas.map((r) => areaRowHtml(r, v, cmp, items)).join('')}</tbody>
+    <tfoot><tr><td><b>Total</b></td><td class="num right"><b>${brl(v.spend)}</b></td><td class="num right"><b>${ofIncome(v.spend, inc.total)}</b></td><td></td><td class="num right muted">${cmp.spend.prev !== undefined ? brl(cmp.spend.prev) : '—'}</td><td class="num right muted">${cmp.spend.avg !== undefined ? brl(cmp.spend.avg) : '—'}</td></tr></tfoot></table></div>
+    <p class="note">Clique numa área para ver as categorias; clique numa categoria para ver os lançamentos. Gastos divididos contam só a sua parte. O pagamento da fatura, as transferências entre vocês e o dinheiro guardado não entram como gasto.</p>
   </section>`;
 
-  const renda = `<section class="card"><header><h2>Renda de ${monthLabel(month)}</h2><button class="btn small" data-action="tab" data-value="renda">Detalhes</button></header>
-    <p>${incomeSummary(inc)}</p></section>`;
+  const side = `<div class="grid two">
+    <section class="card"><header><h2>Contas que vencem em ${monthLabel(month)}</h2><button class="btn small" data-action="tab" data-value="contas">Contas da casa</button></header>${billsMini(bills)}</section>
+    <section class="card"><header><h2>Renda de ${monthLabel(month)}</h2><button class="btn small" data-action="tab" data-value="renda">Detalhes</button></header><p>${incomeSummary(inc)}</p>
+      <p class="note">O salário de um mês paga as contas que vencem nele, inclusive a fatura das compras do mês anterior. Veja em <button class="btn small" data-action="tab" data-value="plano">Divisão do salário</button>.</p></section>
+  </div>`;
 
   return `${head}<div class="stack">
-    ${setup.map((t) => `<div class="callout info"><span class="ico">●</span><span>${t}</span></div>`).join('')}
+    ${notes.join('')}
     ${kpis}
     ${areas}
-    ${renda}
+    ${side}
+    ${historyCard(data, month)}
   </div>`;
+}
+
+function historyCard(data: AppData, month: string): string {
+  const h = houseHistory(data, month, 6);
+  if (h.periods.length < 2) return '';
+  const cell = (c: { value: number; ofIncome?: number }) => `<td class="num right">${c.ofIncome !== undefined ? rate(c.ofIncome) : brl(c.value)}<br><span class="muted small">${brl(c.value)}</span></td>`;
+  return `<section class="card"><header><h2>Últimos meses</h2><span class="sub">cada área em % da renda do mês</span></header>
+    <div class="table-wrap"><table class="data house-history"><thead><tr><th>Área</th>${h.periods.map((p) => `<th class="right">${monthLabel(p)}</th>`).join('')}</tr></thead><tbody>
+    ${h.rows.map((r) => `<tr><td>${esc(r.name)}</td>${r.cells.map(cell).join('')}</tr>`).join('')}
+    <tr><td><b>Renda</b></td>${h.totals.map((t) => `<td class="num right"><b>${brl(t.income)}</b></td>`).join('')}</tr>
+    <tr><td><b>Gasto</b></td>${h.totals.map((t) => `<td class="num right">${t.income > 0 ? pct(t.spend, t.income, 1) : '—'}<br><span class="muted small">${brl(t.spend)}</span></td>`).join('')}</tr>
+    <tr><td><b>Guardado</b></td>${h.totals.map((t) => `<td class="num right">${t.saved ? `${t.income > 0 ? pct(t.saved, t.income, 1) : ''}<br><span class="muted small">${brl(t.saved)}</span>` : 'não guardamos'}</td>`).join('')}</tr>
+    </tbody></table></div></section>`;
 }
 
 // ---------------------------------------------------------------------------
 // Renda
 // ---------------------------------------------------------------------------
-
-function personOptions(data: AppData, selected: string): string {
-  return (data.people ?? []).map((p) => `<option value="${esc(p.id)}"${p.id === selected ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
-}
 
 function sourcesTable(data: AppData, house: Household): string {
   if (!house.incomes.length) return '<p class="muted">Nenhuma renda cadastrada ainda.</p>';
@@ -146,27 +253,24 @@ function monthRows(rows: IncomeRow[]): string {
       <td><div class="desc">${esc(r.source.name)}</div><div class="muted small">${esc(r.personName)}${r.txs.length ? ` · ${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)}`).join('; ')}` : ''}</div></td>
       <td class="num right">${brl(r.planned)}</td>
       <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="inc-received" data-key="${esc(r.source.id)}" value="${r.status === 'digitado' ? money(r.real) : ''}" placeholder="${r.status === 'extrato' ? money(r.real) : 'digitar'}" aria-label="Recebido de ${esc(r.source.name)}"></td>
-      <td><span class="badge ${r.status === 'previsto' ? 'muted' : ''}">${STATUS_TEXT[r.status]}</span></td>
+      <td>${badge(r.status === 'previsto' ? 'muted' : 'good', STATUS_TEXT[r.status])}</td>
     </tr>`,
     )
     .join('')}</tbody></table></div>`;
 }
 
-function groupSelect(house: Household, g: IncomeGroup, current: string, names: Map<string, string>): string {
-  const opts = [
-    `<option value=""${current === '' ? ' selected' : ''}>Outra entrada (conta na renda)</option>`,
-    ...house.incomes.map((s) => `<option value="${esc(s.id)}"${current === s.id ? ' selected' : ''}>É: ${esc(s.name)} · ${esc(names.get(s.person) ?? '')}</option>`),
-    `<option value="${OUT_OF_INCOME}"${current === OUT_OF_INCOME ? ' selected' : ''}>Não é renda (não conta)</option>`,
-  ];
-  return `<select data-action="inc-key" data-key="${esc(g.key)}" aria-label="O que é ${esc(g.desc)}">${opts.join('')}</select>`;
-}
-
-function groupsList(data: AppData, house: Household, groups: IncomeGroup[], current: (g: IncomeGroup) => string): string {
+function groupsList(data: AppData, house: Household, groups: IncomeGroup[], current: string): string {
   const names = new Map((data.people ?? []).map((p) => [p.id, p.name]));
+  const select = (g: IncomeGroup) =>
+    `<select data-action="inc-key" data-key="${esc(g.key)}" aria-label="O que é ${esc(g.desc)}">${[
+      `<option value=""${current === '' ? ' selected' : ''}>Outra entrada (conta na renda)</option>`,
+      ...house.incomes.map((s) => `<option value="${esc(s.id)}">É: ${esc(s.name)} · ${esc(names.get(s.person) ?? '')}</option>`),
+      `<option value="${OUT_OF_INCOME}"${current === OUT_OF_INCOME ? ' selected' : ''}>Não é renda (não conta)</option>`,
+    ].join('')}</select>`;
   return `<ul class="list">${groups
     .map(
       (g) => `<li class="rcv-person"><span><span class="desc">${esc(g.desc)}</span> <span class="muted">· ${g.txs.map((t) => dateShort(t.date)).join(', ')}</span></span>
-      <span class="row-actions"><span class="num">${brl(g.value)}</span>${groupSelect(house, g, current(g), names)}</span></li>`,
+      <span class="row-actions"><span class="num">${brl(g.value)}</span>${select(g)}</span></li>`,
     )
     .join('')}</ul>`;
 }
@@ -176,8 +280,7 @@ export function renderIncome(host: HouseHost): string {
   const month = host.month();
   const house = houseOf(data);
   const head = `<div class="page-head"><div><h1>Renda</h1><div class="meta">A base de todas as porcentagens: a renda de todas as pessoas da casa.</div></div>${month ? host.monthPicker() : ''}</div>`;
-  const people = data.people ?? [];
-  const setup = people.length
+  const setup = (data.people ?? []).length
     ? `<section class="card"><header><h2>Rendas cadastradas</h2><span class="sub">o que cada pessoa costuma receber</span></header>
         ${sourcesTable(data, house)}
         <h3 class="sub-h">Adicionar renda</h3>${addSourceForm(data)}
@@ -185,15 +288,181 @@ export function renderIncome(host: HouseHost): string {
     : `<section class="card"><header><h2>Quem mora na casa?</h2></header><p>Primeiro cadastre as pessoas (você, sua esposa, sua mãe…) em Família. Depois volte aqui para dizer a renda de cada uma.</p>
         <button class="btn primary" data-action="tab" data-value="familia">Ir para Família</button></section>`;
   if (!month) return `${head}<div class="stack">${setup}</div>`;
-  const inc = houseView(data, month, parseRules(data.rulesText).rules).income;
+  const inc = houseView(data, month, rules(data)).income;
   const monthCard = `<section class="card"><header><h2>${monthLabel(month)}</h2><span class="sub">base do mês: <b class="num">${brl(inc.total)}</b>${inc.pending ? ` · ${brl(inc.pending)} ainda previsto` : ''}</span></header>
     ${monthRows(inc.rows)}
     <p class="note">Sem nada digitado, vale o que foi achado no extrato; sem extrato, vale o previsto. Digite o recebido quando o salário não passa por um extrato importado.</p>
-    ${inc.others.length ? `<h3 class="sub-h">Outras entradas do extrato</h3><p class="muted small">Contam na renda. Se alguma for uma renda cadastrada (ex.: o salário), escolha qual: nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.others, () => '')}` : ''}
-    ${inc.outside.length ? `<h3 class="sub-h">Não contam como renda</h3>${groupsList(data, house, inc.outside, () => OUT_OF_INCOME)}` : ''}
+    ${inc.others.length ? `<h3 class="sub-h">Outras entradas do extrato</h3><p class="muted small">Contam na renda. Se alguma for uma renda cadastrada (ex.: o salário), escolha qual: nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.others, '')}` : ''}
+    ${inc.outside.length ? `<h3 class="sub-h">Não contam como renda</h3>${groupsList(data, house, inc.outside, OUT_OF_INCOME)}` : ''}
     <p class="note">Transferências entre pessoas da casa não aparecem aqui: o dinheiro só mudou de conta.</p>
   </section>`;
   return `${head}<div class="stack">${monthCard}${setup}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Contas da casa
+// ---------------------------------------------------------------------------
+
+export function renderBills(host: HouseHost): string {
+  const data = host.data();
+  const month = host.month();
+  const house = houseOf(data);
+  const head = `<div class="page-head"><div><h1>Contas da casa</h1><div class="meta">O que precisa ser pago em cada mês, pelo vencimento. A conta fica “paga” sozinha quando o pagamento aparece no extrato ou na fatura.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  const rl = rules(data);
+  const list = (house.bills ?? []).length
+    ? `<div class="table-wrap"><table class="data house-bill-list"><thead><tr><th>Conta</th><th class="right">Valor previsto</th><th>Dia</th><th>Trecho no extrato</th><th></th></tr></thead><tbody>${house
+        .bills!.map(
+          (b) => `<tr>
+        <td><input type="text" data-action="bill-edit" data-field="name" data-key="${esc(b.id)}" value="${esc(b.name)}" maxlength="60" aria-label="Nome da conta"></td>
+        <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="bill-edit" data-field="amount" data-key="${esc(b.id)}" value="${money(b.amount)}" aria-label="Valor de ${esc(b.name)}"></td>
+        <td><input type="number" min="1" max="31" data-action="bill-edit" data-field="day" data-key="${esc(b.id)}" value="${b.day ?? ''}" style="width:5em" aria-label="Dia do vencimento"></td>
+        <td><input type="text" data-action="bill-edit" data-field="match" data-key="${esc(b.id)}" value="${esc(b.match ?? '')}" placeholder="${b.keys.length ? `reconhecida pela loja` : 'ex.: ENEL'}" maxlength="80" aria-label="Trecho da descrição"></td>
+        <td class="right"><button class="btn small danger" data-action="bill-del" data-value="${esc(b.id)}">Remover</button></td></tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '<p class="muted">Nenhuma conta cadastrada ainda.</p>';
+  const form = `<div class="goal-form"><label class="grow">Conta<input type="text" id="bill-name" placeholder="Aluguel, luz, escola, plano de saúde…" maxlength="60"></label>
+    <label>Valor<input type="text" id="bill-amount" inputmode="decimal" placeholder="0,00"></label>
+    <label>Dia<input type="number" id="bill-day" min="1" max="31" placeholder="10" style="width:5em"></label>
+    <label>Trecho no extrato<input type="text" id="bill-match" placeholder="ex.: ENEL" maxlength="80"></label>
+    <div class="row-actions"><button class="btn primary" data-action="bill-add">Adicionar</button></div></div>`;
+  const setup = `<section class="card"><header><h2>Contas cadastradas</h2></header>${list}<h3 class="sub-h">Nova conta</h3>${form}
+    <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja.</p></section>`;
+  if (!month) return `${head}<div class="stack">${setup}</div>`;
+  const b = billsView(data, month, today(), rl);
+  const rows = [
+    ...b.rows.map(
+      (r) => `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
+      <td>${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right">${brl(r.bill.amount)}</td><td class="num right">${r.paid ? brl(r.paid) : '—'}</td>
+      <td>${badge(STATE_BADGE[r.state], r.state)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</td>
+      <td class="right">${r.manual ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="auto">Automático</button>` : r.state === 'paga' ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>` : `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`}</td></tr>`,
+    ),
+    ...b.cards.map(
+      (c) => `<tr><td><div class="desc">Fatura do cartão</div><div class="muted small">compras de ${monthLabel(c.st.period)}${c.estimated ? ' · valor estimado' : ''}</div></td>
+      <td>${dateBR(c.dueDate)}</td><td class="num right">${brl(c.due)}</td><td class="num right">${c.paid ? brl(c.paid) : '—'}</td><td>${badge(STATE_BADGE[c.state], c.state)}</td><td></td></tr>`,
+    ),
+  ];
+  const monthCard = `<section class="card"><header><h2>Vencem em ${monthLabel(month)}</h2><span class="sub"><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta ${brl(b.open)}` : ''}</span></header>
+    ${rows.length ? `<div class="table-wrap"><table class="data house-bills"><thead><tr><th>Conta</th><th>Vence</th><th class="right">Previsto</th><th class="right">Pago</th><th>Situação</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="muted">Nada vence neste mês.</p>'}
+    <p class="note">A fatura do cartão entra no mês em que vence: as compras de um mês saem do salário do mês seguinte.</p></section>`;
+  const sug = suggestBills(data, houseView(data, month, rl)).slice(0, 12);
+  const sugCard = sug.length
+    ? `<section class="card"><header><h2>Gastos fixos que podem virar conta</h2><span class="sub">compras de ${monthLabel(month)}</span></header><ul class="list">${sug
+        .map(
+          (s) => `<li class="rcv-person"><span>${esc(s.name)} <span class="muted">· dia ${s.day}</span></span><span class="row-actions"><span class="num">${brl(s.amount)}</span><button class="btn small" data-action="bill-from" data-key="${esc(s.key)}" data-name="${esc(s.name)}" data-amount="${s.amount}" data-day="${s.day}">Virar conta</button></span></li>`,
+        )
+        .join('')}</ul></section>`
+    : '';
+  return `${head}<div class="stack">${monthCard}${sugCard}${setup}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Divisão do salário
+// ---------------------------------------------------------------------------
+
+export function renderPlan(host: HouseHost): string {
+  const data = host.data();
+  const month = host.month();
+  const house = houseOf(data);
+  const head = `<div class="page-head"><div><h1>Divisão do salário</h1><div class="meta">A renda do mês paga as contas, depois separa o guardado, e o resto vira o dinheiro de cada um.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  if (!month) return `${head}<div class="stack">${callout('info', 'Importe um documento ou cadastre a renda para planejar o mês.')}</div>`;
+  const p = planView(data, month, today(), rules(data));
+  const step = (label: string, value: number, sub: string, sign = '−') =>
+    `<tr><td><b>${label}</b><div class="muted small">${sub}</div></td><td class="num right">${sign} ${brl(value)}</td><td class="num right muted">${ofIncome(value, p.income.total)}</td></tr>`;
+  const areaChecks = (sel: string[], id: string) =>
+    house.areas.map((a) => `<label class="small" style="display:inline-flex;gap:4px;margin-right:8px"><input type="checkbox" data-action="allow-area" data-key="${esc(id)}" data-value="${esc(a.id)}"${sel.includes(a.id) ? ' checked' : ''}>${esc(a.name)}</label>`).join('');
+  const flow = `<section class="card"><header><h2>${monthLabel(month)}</h2></header>
+    <div class="table-wrap"><table class="data house-plan"><tbody>
+      ${step('Renda do mês', p.income.total, p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'recebida', '')}
+      ${step('Contas da casa', p.bills.total, `${brl(p.bills.paid)} já pagos · inclui a fatura que vence no mês`)}
+      ${step('Guardar', p.saveGoal, house.saveTarget ? `meta de ${house.saveTarget}% da renda · guardado de fato: ${brl(p.saved)}` : 'sem meta de guardar (defina abaixo)')}
+      ${step('Dinheiro de cada um', p.allowanceTotal, p.allowances.length ? p.allowances.map((a) => `${esc(a.personName)} ${brl(a.allowance.amount)}`).join(' · ') : 'nenhum combinado')}
+      <tr><td><b>${p.free >= 0 ? 'Livre' : 'Faltou'}</b><div class="muted small">o que ainda não tem destino</div></td><td class="num right"><b>${brl(p.free)}</b></td><td class="num right">${badge(p.free >= 0 ? 'good' : 'bad', ofIncome(Math.abs(p.free), p.income.total))}</td></tr>
+    </tbody></table></div>
+    <div class="goal-form"><label>Guardar por mês (% da renda)<input type="number" min="0" max="100" data-action="save-target" value="${house.saveTarget ?? ''}" placeholder="${SUGGESTED_SAVE}" style="width:6em"></label></div>
+  </section>`;
+  const allowTable = p.allowances.length
+    ? `<div class="table-wrap"><table class="data house-allow"><thead><tr><th>Pessoa</th><th class="right">Pode gastar</th><th>Com o quê</th><th class="right">Gastou</th><th class="right">Sobra</th><th></th></tr></thead><tbody>${p.allowances
+        .map(
+          (a) => `<tr><td>${esc(a.personName)}</td>
+        <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="allow-amount" data-key="${esc(a.allowance.id)}" value="${money(a.allowance.amount)}" aria-label="Quanto ${esc(a.personName)} pode gastar"></td>
+        <td>${areaChecks(a.allowance.areas, a.allowance.id)}${a.areaNames.length ? '' : '<div class="muted small">nenhuma marcada = todo o gasto da pessoa</div>'}</td>
+        <td class="num right">${brl(a.spent)}</td><td class="num right">${badge(a.left >= 0 ? 'good' : 'bad', brl(a.left))}</td>
+        <td class="right"><button class="btn small danger" data-action="allow-del" data-value="${esc(a.allowance.id)}">Remover</button></td></tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '<p class="muted">Nenhum combinado ainda.</p>';
+  const allowCard = `<section class="card"><header><h2>Dinheiro de cada um</h2><span class="sub">quanto cada pessoa pode gastar no mês, e com o quê</span></header>
+    ${allowTable}
+    ${
+      (data.people ?? []).length
+        ? `<div class="goal-form"><label>Pessoa<select id="allow-person">${personOptions(data, '')}</select></label><label>Pode gastar<input type="text" id="allow-amount" inputmode="decimal" placeholder="0,00"></label><div class="row-actions"><button class="btn primary" data-action="allow-add">Adicionar</button></div></div>`
+        : `<p class="note">Cadastre as pessoas em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p>`
+    }
+    <p class="note">“Gastou” é o gasto da pessoa nas áreas marcadas, no mês da compra (pelo portador do cartão, pelo dono do extrato ou pela pessoa escolhida no lançamento).</p></section>`;
+  return `${head}<div class="stack">${flow}${allowCard}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Guardado (reserva)
+// ---------------------------------------------------------------------------
+
+export function renderSavings(host: HouseHost): string {
+  const data = host.data();
+  const house = houseOf(data);
+  const r = reserveView(data, rules(data));
+  const res = house.reserve ?? emptyReserve();
+  const head = `<div class="page-head"><div><h1>Guardado</h1><div class="meta">Quanto a casa guardou em cada mês e o saldo acumulado da reserva.</div></div></div>`;
+  const status = r.goal
+    ? r.reachedAt
+      ? callout('good', `<b>Meta batida</b> em ${monthLabel(r.reachedAt)}: a reserva tem ${brl(r.balance)} de ${brl(r.goal)}.`)
+      : callout('info', `Faltam <b>${brl(r.left ?? 0)}</b> para a meta de ${brl(r.goal)} (${pct(r.balance, r.goal)} juntados).`)
+    : callout('info', 'Defina uma meta para a reserva (ex.: 6 meses de gastos) para saber quando vocês chegam lá.');
+  const kpis = `<div class="grid kpis">
+    <div class="card kpi"><div class="kpi-label">Saldo da reserva</div><div class="kpi-value num">${brl(r.balance)}</div><div class="kpi-sub">${r.goal ? `${pct(r.balance, r.goal)} da meta` : ''}</div></div>
+    <div class="card kpi"><div class="kpi-label">Meta</div><div class="kpi-value num">${r.goal ? brl(r.goal) : '—'}</div><div class="kpi-sub">${house.saveTarget ? `guardar ${house.saveTarget}% da renda por mês` : ''}</div></div>
+  </div>`;
+  const months = r.months
+    .slice()
+    .reverse()
+    .map((m) => {
+      const goal = house.saveTarget && m.income > 0 ? Math.round((m.income * house.saveTarget) / 100) : undefined;
+      const st =
+        m.saved > 0
+          ? goal !== undefined
+            ? m.saved >= goal
+              ? badge('good', `guardamos · meta de ${house.saveTarget}% batida`)
+              : badge('warn', `guardamos, abaixo de ${house.saveTarget}%`)
+            : badge('good', 'guardamos')
+          : m.saved < 0
+            ? badge('bad', 'tiramos da reserva')
+            : badge('muted', 'não guardamos');
+      return `<tr><td>${monthLabel(m.period)}</td><td class="num right">${brl(m.income)}</td><td class="num right">${brl(m.saved)}</td><td class="num right">${rate(m.rate)}</td><td class="num right">${brl(m.balance)}</td><td>${st}${r.reachedAt === m.period ? ` ${badge('good', 'meta da reserva batida')}` : ''}</td></tr>`;
+    })
+    .join('');
+  const entries = res.entries
+    .slice()
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .map((e) => `<li class="rcv-person"><span>${dateBR(e.date)} ${e.note ? esc(e.note) : ''}</span><span class="row-actions"><span class="num">${brl(e.amount)}</span><button class="btn small danger" data-action="res-del" data-value="${esc(e.id)}">Remover</button></span></li>`)
+    .join('');
+  const settings = `<section class="card"><header><h2>Reserva</h2></header>
+    <div class="goal-form">
+      <label>Meta da reserva<input type="text" inputmode="decimal" data-action="res-field" data-field="goal" value="${money(res.goal)}" placeholder="0,00"></label>
+      <label>Já tinha guardado<input type="text" inputmode="decimal" data-action="res-field" data-field="initial" value="${res.initial ? money(res.initial) : ''}" placeholder="0,00"></label>
+      <label>Guardar por mês (% da renda)<input type="number" min="0" max="100" data-action="save-target" value="${house.saveTarget ?? ''}" placeholder="${SUGGESTED_SAVE}" style="width:6em"></label>
+    </div>
+    <label class="small"><input type="checkbox" data-action="res-auto"${res.fromStatements ? ' checked' : ''}> Aplicações e resgates do extrato (caixinha, RDB, CDB…) contam como guardado</label>
+    <h3 class="sub-h">Lançar à mão</h3>
+    <div class="goal-form"><label>Data<input type="date" id="res-date" value="${today()}"></label>
+      <label>Valor<input type="text" id="res-amount" inputmode="decimal" placeholder="0,00"></label>
+      <label>Tipo<select id="res-kind"><option value="in">Guardamos</option><option value="out">Tiramos</option></select></label>
+      <label class="grow">Nota<input type="text" id="res-note" placeholder="Poupança, outro banco…" maxlength="120"></label>
+      <div class="row-actions"><button class="btn primary" data-action="res-add">Lançar</button></div></div>
+    ${entries ? `<ul class="list">${entries}</ul>` : ''}
+  </section>`;
+  return `${head}<div class="stack">${status}${kpis}
+    <section class="card"><header><h2>Mês a mês</h2></header>${months ? `<div class="table-wrap"><table class="data house-save"><thead><tr><th>Mês</th><th class="right">Renda</th><th class="right">Guardado</th><th class="right">% da renda</th><th class="right">Saldo</th><th></th></tr></thead><tbody>${months}</tbody></table></div>` : '<p class="muted">Sem meses ainda.</p>'}</section>
+    ${settings}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -203,28 +472,81 @@ export function renderIncome(host: HouseHost): string {
 export function renderAreas(host: HouseHost): string {
   const data = host.data();
   const house = houseOf(data);
+  const fixed = new Set(fixedCats(house));
   const cats = [...new Set([...host.categories(), ...house.areas.flatMap((a) => a.categories)])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const areaOpts = (sel: string) => house.areas.map((a) => `<option value="${esc(a.id)}"${a.id === sel ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
-  const areasTable = `<div class="table-wrap"><table class="data house-area-list"><thead><tr><th>Área</th><th>Categorias</th><th></th></tr></thead><tbody>${house.areas
+  const sumTargets = house.areas.reduce((s, a) => s + (a.target ?? 0), 0) + (house.saveTarget ?? 0);
+  const areasTable = `<div class="table-wrap"><table class="data house-area-list"><thead><tr><th>Área</th><th>Meta</th><th>Categorias</th><th></th></tr></thead><tbody>${house.areas
     .map(
       (a) => `<tr>
       <td><input type="text" data-action="area-name" data-key="${esc(a.id)}" value="${esc(a.name)}" maxlength="60" aria-label="Nome da área"></td>
+      <td><input type="number" min="0" max="100" data-action="area-target" data-key="${esc(a.id)}" value="${a.target ?? ''}" placeholder="—" style="width:5em" aria-label="Meta de ${esc(a.name)} em % da renda"> %</td>
       <td class="small">${a.categories.length ? esc(a.categories.join(', ')) : '<span class="muted">nenhuma</span>'}${a.id === OTHER_AREA ? ' <span class="muted">+ tudo que não tem área</span>' : ''}</td>
-      <td class="right">${a.id === OTHER_AREA ? '' : `<button class="btn small danger" data-action="area-del" data-value="${esc(a.id)}">Remover</button>`}</td>
+      <td class="right"><button class="btn small" data-action="area-open" data-value="${esc(a.id)}">Detalhar</button> ${a.id === OTHER_AREA ? '' : `<button class="btn small danger" data-action="area-del" data-value="${esc(a.id)}">Remover</button>`}</td>
     </tr>`,
     )
+    .join('')}
+    <tr><td><b>Guardar</b></td><td><input type="number" min="0" max="100" data-action="save-target" value="${house.saveTarget ?? ''}" placeholder="—" style="width:5em" aria-label="Meta de guardar em % da renda"> %</td><td class="small muted">vai para a reserva</td><td></td></tr>
+    </tbody></table></div>
+    <p class="note">Metas em % da renda do mês. Soma das metas: <b>${sumTargets}%</b>${sumTargets > 100 ? ' — passa de 100%!' : sumTargets ? ` (sobram ${100 - sumTargets}% sem destino)` : ''}. <button class="btn small" data-action="targets-suggest">Sugerir metas</button></p>`;
+  const catTable = `<div class="table-wrap"><table class="data house-cats"><thead><tr><th>Categoria</th><th>Área</th><th>Fixo</th></tr></thead><tbody>${cats
+    .map(
+      (c) =>
+        `<tr><td>${esc(c)}</td><td><select data-action="cat-area" data-key="${esc(c)}" aria-label="Área de ${esc(c)}">${areaOpts(areaOf(house.areas, c).id)}</select></td><td><input type="checkbox" data-action="fix-cat" data-key="${esc(c)}"${fixed.has(c) ? ' checked' : ''} aria-label="${esc(c)} é gasto fixo"></td></tr>`,
+    )
     .join('')}</tbody></table></div>`;
-  const catTable = `<div class="table-wrap"><table class="data house-cats"><thead><tr><th>Categoria</th><th>Área</th></tr></thead><tbody>${cats
-    .map((c) => `<tr><td>${esc(c)}</td><td><select data-action="cat-area" data-key="${esc(c)}" aria-label="Área de ${esc(c)}">${areaOpts(areaOf(house.areas, c).id)}</select></td></tr>`)
-    .join('')}</tbody></table></div>`;
-  return `<div class="page-head"><div><h1>Áreas da casa</h1><div class="meta">Cada categoria pertence a uma área. Renomeie, crie ou remova áreas como fizer sentido para vocês.</div></div></div>
+  return `<div class="page-head"><div><h1>Áreas da casa</h1><div class="meta">Cada categoria pertence a uma área; cada área pode ter uma meta em % da renda.</div></div></div>
   <div class="stack"><div class="grid two">
-    <section class="card"><header><h2>Áreas</h2></header>${areasTable}
+    <section class="card"><header><h2>Áreas e metas</h2></header>${areasTable}
       <h3 class="sub-h">Nova área</h3>
       <div class="goal-form"><label class="grow">Nome<input type="text" id="area-new" placeholder="Ex.: Pets, Casa de praia" maxlength="60"></label><div class="row-actions"><button class="btn primary" data-action="area-add">Criar</button></div></div>
-      <p class="note">Para criar uma categoria nova (ex.: separar “Escola” de “Crianças”), use uma regra na tela Regras ou mude a categoria de um lançamento.</p></section>
-    <section class="card"><header><h2>Categoria → área</h2></header>${catTable}</section>
+      <p class="note">Para separar carros ou crianças dentro de uma área, abra “Detalhar” e cadastre os itens. Para uma categoria nova, use uma regra em Regras.</p></section>
+    <section class="card"><header><h2>Categoria → área</h2><span class="sub">“Fixo” = conta que se repete (aluguel, luz…); o resto é variável</span></header>${catTable}</section>
   </div></div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Detalhe de uma área (itens: cada carro, cada criança…)
+// ---------------------------------------------------------------------------
+
+export function renderAreaDetail(host: HouseHost): string {
+  const data = host.data();
+  const month = host.month();
+  const house = houseOf(data);
+  const area = house.areas.find((a) => a.id === ui.area) ?? house.areas[0];
+  ui.area = area.id;
+  const items = (house.items ?? []).filter((i) => i.area === area.id);
+  const head = `<div class="page-head"><div><h1>${esc(area.name)}</h1><div class="meta"><button class="btn small" data-action="tab" data-value="casa">‹ Painel</button> Lançamentos da área no mês, separados por item.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  const placeholder = area.id === 'automoveis' ? 'Ex.: Onix' : area.id === 'criancas' ? 'Ex.: nome da criança' : 'Ex.: …';
+  const itemsCard = `<section class="card"><header><h2>Itens de ${esc(area.name)}</h2><span class="sub">ex.: cada carro, cada criança</span></header>
+    ${items.length ? `<ul class="list">${items.map((i) => `<li class="rcv-person"><input type="text" data-action="item-name" data-key="${esc(i.id)}" value="${esc(i.name)}" maxlength="60" aria-label="Nome do item"><button class="btn small danger" data-action="item-del" data-value="${esc(i.id)}">Remover</button></li>`).join('')}</ul>` : '<p class="muted">Nenhum item. Sem itens, a área aparece junta.</p>'}
+    <div class="goal-form"><label class="grow">Novo item<input type="text" id="item-new" placeholder="${placeholder}" maxlength="60"></label><div class="row-actions"><button class="btn primary" data-action="item-add">Adicionar</button></div></div></section>`;
+  if (!month) return `${head}<div class="stack">${itemsCard}</div>`;
+  const v = houseView(data, month, rules(data));
+  const row = v.areas.find((a) => a.area.id === area.id)!;
+  const txs = v.txs.filter((h) => h.area === area.id).sort((a, b) => (a.tx.date < b.tx.date ? -1 : 1));
+  const names = new Map(items.map((i) => [i.id, i.name]));
+  const itemSel = (h: (typeof txs)[number]) =>
+    `<select data-action="item-tx" data-key="${esc(h.tx.id)}" aria-label="Item"><option value="${NO_ITEM}">—</option>${items.map((i) => `<option value="${esc(i.id)}"${h.item === i.id ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select>${
+      h.item && house.itemKeys?.[h.tx.key] !== h.item
+        ? ` <button class="btn small" data-action="item-key" data-key="${esc(h.tx.key)}" data-value="${esc(h.item)}" title="Usar ${esc(names.get(h.item) ?? '')} para todos os lançamentos desta loja">sempre</button>`
+        : ''
+    }`;
+  const kpis = `<div class="grid kpis">
+    <div class="card kpi"><div class="kpi-label">Gasto</div><div class="kpi-value num">${brl(row.value)}</div><div class="kpi-sub">${rate(row.ofIncome)} da renda${area.target ? ` · meta ${area.target}%` : ''}</div></div>
+    <div class="card kpi"><div class="kpi-label">Fixo</div><div class="kpi-value num">${brl(row.fixed)}</div><div class="kpi-sub">variável ${brl(row.value - row.fixed)}</div></div>
+    ${row.items.map((b) => `<div class="card kpi"><div class="kpi-label">${esc(b.label ? (names.get(b.label) ?? b.label) : 'Sem item')}</div><div class="kpi-value num">${brl(b.value)}</div><div class="kpi-sub">${plural(b.count, 'lançamento')}</div></div>`).join('')}
+  </div>`;
+  const table = txs.length
+    ? `<div class="table-wrap"><table class="data house-area-txs"><thead><tr><th>Data</th><th>Lançamento</th><th>Categoria</th><th class="right">Valor</th><th>Fixo</th>${items.length ? '<th>Item</th>' : ''}</tr></thead><tbody>${txs
+        .map(
+          (h) => `<tr><td>${dateShort(h.tx.date)}</td><td>${esc(h.tx.desc)}${h.tx.inst ? ` <span class="muted small">${h.tx.inst.n}/${h.tx.inst.total}</span>` : ''}</td><td class="small">${esc(h.tx.category)}</td><td class="num right">${brl(h.value)}</td>
+          <td><input type="checkbox" data-action="fix-key" data-key="${esc(h.tx.key)}"${h.fixed ? ' checked' : ''} aria-label="Gasto fixo" title="Vale para todos os lançamentos desta loja"></td>${items.length ? `<td>${itemSel(h)}</td>` : ''}</tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '<p class="muted">Nada nesta área no mês.</p>';
+  return `${head}<div class="stack">${kpis}<section class="card"><header><h2>Lançamentos de ${monthLabel(month)}</h2></header>${table}
+    <p class="note">“Fixo” vale para a loja inteira. O item vale só para o lançamento; “sempre” passa a usar o item para todos os lançamentos daquela loja.</p></section>${itemsCard}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -235,6 +557,13 @@ function val(id: string): string {
   return (document.getElementById(id) as HTMLInputElement | null)?.value ?? '';
 }
 
+function done(host: HouseHost, later = false): true {
+  host.persist();
+  if (later) setTimeout(() => host.rerender(), 0);
+  else host.rerender();
+  return true;
+}
+
 export function houseAction(action: string, el: HTMLElement, host: HouseHost): boolean {
   const data = host.data();
   switch (action) {
@@ -242,21 +571,15 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       const person = val('inc-person');
       const name = val('inc-name').trim() || 'Salário';
       const amount = parseMoney(val('inc-amount'));
-      if (!person) {
-        toast('Escolha a pessoa.', 'error');
-        return true;
-      }
+      if (!person) return fail('Escolha a pessoa.');
       if (amount === null || amount < 0) {
-        toast('Digite o valor por mês (ex.: 3.500,00).', 'error');
         document.getElementById('inc-amount')?.focus();
-        return true;
+        return fail('Digite o valor por mês (ex.: 3.500,00).');
       }
       const day = Math.round(Number(val('inc-day')));
       ensureHouse(data).incomes.push({ id: newId('r'), person, name: name.slice(0, 60), amount, ...(day >= 1 && day <= 31 ? { day } : {}) });
-      host.persist();
-      host.rerender();
       toast(`Renda “${name}” adicionada.`);
-      return true;
+      return done(host);
     }
     case 'inc-del': {
       const house = ensureHouse(data);
@@ -265,36 +588,126 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       house.incomes = house.incomes.filter((x) => x.id !== s.id);
       for (const [k, v] of Object.entries(house.incomeKeys)) if (v === s.id) delete house.incomeKeys[k];
       for (const m of Object.values(house.received)) delete m[s.id];
-      host.persist();
-      host.rerender();
-      return true;
+      return done(host);
     }
     case 'area-add': {
       const name = val('area-new').trim();
-      if (!name) {
-        toast('Digite o nome da área.', 'error');
-        return true;
-      }
+      if (!name) return fail('Digite o nome da área.');
       const house = ensureHouse(data);
-      if (house.areas.some((a) => norm(a.name) === norm(name))) {
-        toast(`Já existe a área ${name}.`, 'error');
-        return true;
-      }
-      // fica antes de "Outros"
+      if (house.areas.some((a) => norm(a.name) === norm(name))) return fail(`Já existe a área ${name}.`);
       const i = house.areas.findIndex((a) => a.id === OTHER_AREA);
       house.areas.splice(i < 0 ? house.areas.length : i, 0, { id: newId('a'), name: name.slice(0, 60), categories: [] });
-      host.persist();
-      host.rerender();
-      return true;
+      return done(host);
     }
     case 'area-del': {
       const house = ensureHouse(data);
       const a = house.areas.find((x) => x.id === el.dataset.value);
       if (!a || a.id === OTHER_AREA || !confirm(`Remover a área “${a.name}”? As categorias dela vão para Outros.`)) return true;
       house.areas = house.areas.filter((x) => x.id !== a.id);
-      host.persist();
-      host.rerender();
+      const gone = new Set((house.items ?? []).filter((i) => i.area === a.id).map((i) => i.id));
+      house.items = (house.items ?? []).filter((i) => !gone.has(i.id));
+      for (const [k, v] of Object.entries(house.itemKeys ?? {})) if (gone.has(v)) delete house.itemKeys![k];
+      for (const al of house.allowances ?? []) al.areas = al.areas.filter((x) => x !== a.id);
+      return done(host);
+    }
+    case 'area-open':
+      ui.area = el.dataset.value ?? '';
+      host.go('area');
       return true;
+    case 'targets-suggest': {
+      const house = ensureHouse(data);
+      if ((house.areas.some((a) => a.target) || house.saveTarget) && !confirm('Trocar as metas atuais pelas sugeridas?')) return true;
+      for (const a of house.areas) {
+        if (a.id in SUGGESTED_TARGETS) a.target = SUGGESTED_TARGETS[a.id];
+        else delete a.target;
+      }
+      house.saveTarget = SUGGESTED_SAVE;
+      toast('Metas sugeridas: ajuste como fizer sentido para vocês.');
+      return done(host);
+    }
+    case 'bill-add': {
+      const name = val('bill-name').trim();
+      const amount = parseMoney(val('bill-amount'));
+      if (!name) return fail('Digite o nome da conta.');
+      if (amount === null || amount < 0) return fail('Digite o valor previsto (ex.: 1.800,00).');
+      const day = Math.round(Number(val('bill-day')));
+      const match = val('bill-match').trim().slice(0, 80);
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], ...(day >= 1 && day <= 31 ? { day } : {}), ...(match ? { match } : {}) });
+      return done(host);
+    }
+    case 'bill-from': {
+      const d = el.dataset;
+      const day = Number(d.day);
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: (d.name ?? 'Conta').slice(0, 60), amount: Number(d.amount) || 0, keys: [d.key!], ...(day >= 1 && day <= 31 ? { day } : {}) });
+      toast(`“${d.name}” virou conta da casa.`);
+      return done(host);
+    }
+    case 'bill-del': {
+      const house = ensureHouse(data);
+      const b = house.bills?.find((x) => x.id === el.dataset.value);
+      if (!b || !confirm(`Remover a conta “${b.name}”?`)) return true;
+      house.bills = house.bills!.filter((x) => x.id !== b.id);
+      for (const m of Object.values(house.billPaid ?? {})) delete m[b.id];
+      return done(host);
+    }
+    case 'bill-mark': {
+      const month = host.month();
+      if (!month) return true;
+      const house = ensureHouse(data);
+      const row = ((house.billPaid ??= {})[month] ??= {});
+      const id = el.dataset.key!;
+      if (el.dataset.value === 'auto') delete row[id];
+      else row[id] = el.dataset.value === 'yes';
+      if (!Object.keys(row).length) delete house.billPaid![month];
+      return done(host);
+    }
+    case 'allow-add': {
+      const person = val('allow-person');
+      const amount = parseMoney(val('allow-amount'));
+      if (!person) return fail('Escolha a pessoa.');
+      if (amount === null || amount < 0) return fail('Digite quanto a pessoa pode gastar.');
+      const house = ensureHouse(data);
+      (house.allowances ??= []).push({ id: newId('d'), person, amount, areas: house.areas.some((x) => x.id === 'pessoal') ? ['pessoal'] : [] });
+      return done(host);
+    }
+    case 'allow-del': {
+      const house = ensureHouse(data);
+      house.allowances = (house.allowances ?? []).filter((a) => a.id !== el.dataset.value);
+      return done(host);
+    }
+    case 'res-add': {
+      const date = val('res-date');
+      const amount = parseMoney(val('res-amount'));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('Escolha a data.');
+      if (!amount || amount <= 0) return fail('Digite o valor.');
+      const note = val('res-note').trim().slice(0, 120);
+      (ensureHouse(data).reserve ??= emptyReserve()).entries.push({ id: newId('g'), date, amount: val('res-kind') === 'out' ? -amount : amount, ...(note ? { note } : {}) });
+      return done(host);
+    }
+    case 'res-del': {
+      const r = ensureHouse(data).reserve;
+      if (r) r.entries = r.entries.filter((e) => e.id !== el.dataset.value);
+      return done(host);
+    }
+    case 'item-add': {
+      const name = val('item-new').trim();
+      if (!name) return fail('Digite o nome do item.');
+      (ensureHouse(data).items ??= []).push({ id: newId('i'), area: ui.area, name: name.slice(0, 60) });
+      return done(host);
+    }
+    case 'item-del': {
+      const house = ensureHouse(data);
+      const it = house.items?.find((i) => i.id === el.dataset.value);
+      if (!it || !confirm(`Remover o item “${it.name}”?`)) return true;
+      house.items = house.items!.filter((i) => i.id !== it.id);
+      for (const [k, v] of Object.entries(house.itemKeys ?? {})) if (v === it.id) delete house.itemKeys![k];
+      return done(host);
+    }
+    case 'item-key': {
+      const house = ensureHouse(data);
+      (house.itemKeys ??= {})[el.dataset.key!] = el.dataset.value!;
+      toast('Os próximos lançamentos desta loja usam este item.');
+      return done(host);
     }
   }
   return false;
@@ -302,6 +715,10 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
 
 export function houseChange(action: string, el: HTMLInputElement | HTMLSelectElement, host: HouseHost): boolean {
   const data = host.data();
+  const intPct = (s: string) => {
+    const n = Math.round(Number(s));
+    return s.trim() && n > 0 && n <= 100 ? n : undefined;
+  };
   switch (action) {
     case 'inc-edit': {
       const s = ensureHouse(data).incomes.find((x) => x.id === el.dataset.key);
@@ -318,49 +735,122 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
         if (d >= 1 && d <= 31) s.day = d;
         else delete s.day;
       }
-      host.persist();
-      setTimeout(() => host.rerender(), 0);
-      return true;
+      return done(host, true);
     }
     case 'inc-received': {
       const month = host.month();
-      const id = el.dataset.key!;
       if (!month) return true;
+      const id = el.dataset.key!;
       const house = ensureHouse(data);
       const row = (house.received[month] ??= {});
       if (!el.value.trim()) delete row[id];
       else {
         const v = parseMoney(el.value);
-        if (v === null || v < 0) {
-          toast('Valor inválido.', 'error');
-          return true;
-        }
+        if (v === null || v < 0) return fail('Valor inválido.');
         row[id] = v;
       }
       if (!Object.keys(row).length) delete house.received[month];
-      host.persist();
-      setTimeout(() => host.rerender(), 0);
-      return true;
+      return done(host, true);
     }
     case 'inc-key': {
       const keys = ensureHouse(data).incomeKeys;
       if (el.value) keys[el.dataset.key!] = el.value;
       else delete keys[el.dataset.key!];
-      host.persist();
-      host.rerender();
-      return true;
+      return done(host);
     }
     case 'cat-area':
       setCategoryArea(ensureHouse(data), el.dataset.key!, el.value);
-      host.persist();
-      host.rerender();
-      return true;
+      return done(host);
     case 'area-name': {
       const a = ensureHouse(data).areas.find((x) => x.id === el.dataset.key);
       if (a && el.value.trim()) a.name = el.value.trim().slice(0, 60);
-      host.persist();
-      setTimeout(() => host.rerender(), 0);
-      return true;
+      return done(host, true);
+    }
+    case 'area-target': {
+      const a = ensureHouse(data).areas.find((x) => x.id === el.dataset.key);
+      if (!a) return true;
+      const t = intPct(el.value);
+      if (t) a.target = t;
+      else delete a.target;
+      return done(host, true);
+    }
+    case 'save-target': {
+      const house = ensureHouse(data);
+      const t = intPct(el.value);
+      if (t) house.saveTarget = t;
+      else delete house.saveTarget;
+      return done(host, true);
+    }
+    case 'fix-cat': {
+      const house = ensureHouse(data);
+      const set = new Set(fixedCats(house));
+      if ((el as HTMLInputElement).checked) set.add(el.dataset.key!);
+      else set.delete(el.dataset.key!);
+      house.fixedCats = [...set];
+      return done(host);
+    }
+    case 'fix-key':
+      (ensureHouse(data).fixedKeys ??= {})[el.dataset.key!] = (el as HTMLInputElement).checked;
+      return done(host);
+    case 'bill-edit': {
+      const b = ensureHouse(data).bills?.find((x) => x.id === el.dataset.key);
+      if (!b) return true;
+      const f = el.dataset.field;
+      if (f === 'name') b.name = el.value.trim().slice(0, 60) || b.name;
+      else if (f === 'amount') {
+        const v = parseMoney(el.value);
+        if (v === null || v < 0) toast('Valor inválido.', 'error');
+        else b.amount = v;
+      } else if (f === 'day') {
+        const d = Math.round(Number(el.value));
+        if (d >= 1 && d <= 31) b.day = d;
+        else delete b.day;
+      } else if (f === 'match') {
+        const m = el.value.trim().slice(0, 80);
+        if (m) b.match = m;
+        else delete b.match;
+      }
+      return done(host, true);
+    }
+    case 'allow-amount': {
+      const a = ensureHouse(data).allowances?.find((x) => x.id === el.dataset.key);
+      const v = parseMoney(el.value);
+      if (!a || v === null || v < 0) return fail('Valor inválido.');
+      a.amount = v;
+      return done(host, true);
+    }
+    case 'allow-area': {
+      const a = ensureHouse(data).allowances?.find((x) => x.id === el.dataset.key);
+      if (!a) return true;
+      const id = el.dataset.value!;
+      a.areas = (el as HTMLInputElement).checked ? [...new Set([...a.areas, id])] : a.areas.filter((x) => x !== id);
+      return done(host);
+    }
+    case 'res-field': {
+      const r = (ensureHouse(data).reserve ??= emptyReserve());
+      const v = el.value.trim() ? parseMoney(el.value) : 0;
+      if (v === null || v < 0) return fail('Valor inválido.');
+      if (el.dataset.field === 'goal') {
+        if (v) r.goal = v;
+        else delete r.goal;
+      } else r.initial = v;
+      return done(host, true);
+    }
+    case 'res-auto':
+      (ensureHouse(data).reserve ??= emptyReserve()).fromStatements = (el as HTMLInputElement).checked;
+      return done(host);
+    case 'item-name': {
+      const it = ensureHouse(data).items?.find((i) => i.id === el.dataset.key);
+      if (it && el.value.trim()) it.name = el.value.trim().slice(0, 60);
+      return done(host, true);
+    }
+    case 'item-tx': {
+      const id = el.dataset.key!;
+      const notes = (data.notes ??= {});
+      const n = cleanNote({ ...(notes[id] ?? {}), item: el.value });
+      if (n) notes[id] = n;
+      else delete notes[id];
+      return done(host);
     }
   }
   return false;

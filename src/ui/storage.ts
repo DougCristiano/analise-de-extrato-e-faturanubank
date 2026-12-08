@@ -1,4 +1,4 @@
-import type { AppData, Area, Goal, Household, IncomeSource, ManualTx, Person, Statement, TxNote } from '../core/types.ts';
+import type { Allowance, AppData, Area, AreaItem, Bill, Goal, Household, IncomeSource, ManualTx, Person, ReserveEntry, Statement, TxNote } from '../core/types.ts';
 import { emptyData } from '../core/analysis.ts';
 import { fixRules } from '../core/categories.ts';
 import { defaultAreas, OTHER_AREA, OUT_OF_INCOME } from '../core/house.ts';
@@ -81,6 +81,7 @@ export function sanitize(raw: unknown): AppData {
       out.split = { mine: x.split.mine, with: x.split.with.slice(0, 60), ...(x.split.settled ? { settled: true } : {}) };
     }
     if (typeof x.person === 'string' && x.person) out.person = x.person.slice(0, 40);
+    if (typeof x.item === 'string' && x.item) out.item = x.item.slice(0, 40);
     if (Object.keys(out).length) base.notes[id] = out;
   }
   base.goals = (Array.isArray(o.goals) ? o.goals : [])
@@ -137,7 +138,58 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
     const row = Object.fromEntries(Object.entries(m).filter(([id, v]) => incomeIds.has(id) && isInt(v) && v >= 0));
     if (Object.keys(row).length) received[period] = row as Record<string, number>;
   }
-  return { areas, incomes, incomeKeys, received };
+  const out: Household = { areas, incomes, incomeKeys, received };
+  const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+  const pct = (v: unknown): v is number => isInt(v) && v > 0 && v <= 100;
+  if (Array.isArray(h.fixedCats)) out.fixedCats = [...new Set(h.fixedCats.filter((c): c is string => typeof c === 'string' && !!c).map((c) => c.slice(0, 80)))];
+  const fixedKeys = Object.fromEntries(Object.entries(obj(h.fixedKeys)).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean>;
+  if (Object.keys(fixedKeys).length) out.fixedKeys = fixedKeys;
+  const bills: Bill[] = (Array.isArray(h.bills) ? h.bills : [])
+    .filter((b): b is Bill => !!b && typeof b === 'object' && typeof b.id === 'string' && isInt(b.amount) && b.amount >= 0)
+    .map((b) => ({
+      id: b.id.slice(0, 40),
+      name: str(b.name, 60) || 'Conta',
+      amount: b.amount,
+      keys: [...new Set((Array.isArray(b.keys) ? b.keys : []).filter((k): k is string => typeof k === 'string' && !!k).map((k) => k.slice(0, 120)))].slice(0, 20),
+      ...(isInt(b.day) && b.day >= 1 && b.day <= 31 ? { day: b.day } : {}),
+      ...(str(b.match, 80) ? { match: str(b.match, 80) } : {}),
+    }));
+  if (bills.length) out.bills = bills;
+  const billIds = new Set(bills.map((b) => b.id));
+  const billPaid: Record<string, Record<string, boolean>> = {};
+  for (const [period, m] of Object.entries(obj(h.billPaid))) {
+    if (!/^\d{4}-\d{2}$/.test(period)) continue;
+    const row = Object.fromEntries(Object.entries(obj(m)).filter(([id, v]) => billIds.has(id) && typeof v === 'boolean'));
+    if (Object.keys(row).length) billPaid[period] = row as Record<string, boolean>;
+  }
+  if (Object.keys(billPaid).length) out.billPaid = billPaid;
+  const areaIds = new Set(areas.map((a) => a.id));
+  const allowances: Allowance[] = (Array.isArray(h.allowances) ? h.allowances : [])
+    .filter((a): a is Allowance => !!a && typeof a === 'object' && typeof a.id === 'string' && typeof a.person === 'string' && people.has(a.person) && isInt(a.amount) && a.amount >= 0)
+    .map((a) => ({ id: a.id.slice(0, 40), person: a.person, amount: a.amount, areas: (Array.isArray(a.areas) ? a.areas : []).filter((x): x is string => typeof x === 'string' && areaIds.has(x)) }));
+  if (allowances.length) out.allowances = allowances;
+  if (pct(h.saveTarget)) out.saveTarget = h.saveTarget;
+  if (h.reserve && typeof h.reserve === 'object') {
+    const r = h.reserve;
+    out.reserve = {
+      initial: isInt(r.initial) ? r.initial : 0,
+      fromStatements: r.fromStatements !== false,
+      entries: (Array.isArray(r.entries) ? r.entries : [])
+        .filter((e): e is ReserveEntry => !!e && typeof e === 'object' && typeof e.id === 'string' && isDate(e.date) && isInt(e.amount) && e.amount !== 0)
+        .map((e) => ({ id: e.id.slice(0, 40), date: e.date, amount: e.amount, ...(str(e.note, 120) ? { note: str(e.note, 120) } : {}) })),
+      ...(isInt(r.goal) && r.goal > 0 ? { goal: r.goal } : {}),
+    };
+  }
+  const items: AreaItem[] = (Array.isArray(h.items) ? h.items : [])
+    .filter((i): i is AreaItem => !!i && typeof i === 'object' && typeof i.id === 'string' && typeof i.area === 'string' && areaIds.has(i.area) && !!str(i.name, 60))
+    .map((i) => ({ id: i.id.slice(0, 40), area: i.area, name: str(i.name, 60) }));
+  if (items.length) out.items = items;
+  const itemIds = new Set(items.map((i) => i.id));
+  const itemKeys = Object.fromEntries(Object.entries(obj(h.itemKeys)).filter(([, v]) => typeof v === 'string' && itemIds.has(v))) as Record<string, string>;
+  if (Object.keys(itemKeys).length) out.itemKeys = itemKeys;
+  return out;
 }
 
 export function loadData(): AppData {

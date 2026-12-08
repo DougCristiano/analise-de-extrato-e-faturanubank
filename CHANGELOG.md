@@ -7,6 +7,13 @@
 - **Áreas da casa:** Moradia, Alimentação, Saúde, Crianças, Automóveis e transporte, Assinaturas e serviços, Pessoal e lazer e Outros. Dá para renomear, criar, remover e escolher a área de cada categoria.
 - **Categorias novas:** Aluguel e condomínio; Luz, água e gás; Internet e telefone (antes juntas em “Contas e telefonia”); Automóvel (IPVA, estacionamento, pedágio, oficina) e Crianças (escola, brinquedos, fraldas). As regras padrão salvas são atualizadas ao abrir.
 - O antigo Início virou **Resumo do mês**, no grupo Documentos.
+- **Metas em % da renda** por área e para guardar, com aviso quando chega perto (90%) ou passa; botão “Sugerir metas” (Moradia 30%, Alimentação 15%, Guardar 10%…).
+- **Fixo × variável:** categorias fixas (aluguel, luz, internet, seguros, assinaturas…) e marcação por loja; o painel mostra quanto do gasto é fixo.
+- **Contas da casa:** aluguel, luz, escola… com valor, vencimento e situação (paga / a pagar / atrasada) no mês do vencimento. Ficam pagas sozinhas quando o pagamento aparece no extrato ou na fatura; dá para marcar à mão. A fatura do cartão entra no mês em que vence. Gastos fixos viram conta com um clique.
+- **Divisão do salário:** renda do mês − contas que vencem no mês − guardar − dinheiro de cada pessoa (quanto pode gastar e em quais áreas, com o quanto já gastou) = livre.
+- **Guardado:** aplicações e resgates do extrato (e lançamentos à mão) por mês, em % da renda; saldo acumulado da reserva, meta e o mês em que a meta foi batida.
+- **Itens dentro de uma área** (cada carro, cada criança): o gasto da área separado por item, escolhido por loja ou por lançamento.
+- **Comparação:** cada área contra o mês anterior e a média dos 3 meses anteriores, e uma tabela dos últimos 6 meses em % da renda.
 
 ## 1.1.1
 

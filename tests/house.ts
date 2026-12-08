@@ -5,6 +5,7 @@ import { monthView } from '../src/core/month.ts';
 import { areaOf, defaultAreas, emptyHousehold, houseView, OTHER_AREA, OUT_OF_INCOME, setCategoryArea, unmappedCategories } from '../src/core/house.ts';
 import { DEFAULT_RULES, parseRules } from '../src/core/categories.ts';
 import { sanitize } from '../src/ui/storage.ts';
+import { billsView, houseCompare, planView, reserveView, suggestBills } from '../src/core/houseplan.ts';
 import type { AppData } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
 
@@ -173,6 +174,150 @@ test('dados da casa são validados ao abrir', () => {
   assertEq(h.incomeKeys, { a: 'r1', c: OUT_OF_INCOME });
   assertEq(h.received, { '2026-11': { r1: 510000 } });
   assertEq(sanitize({ statements: [] }).house, undefined, 'sem casa configurada continua sem');
+});
+
+/** Dois meses: outubro e novembro, cada um com fatura (vence no mês seguinte) e extrato. */
+function twoMonths(): AppData {
+  const data = emptyData();
+  const fatura = (due: string, rows: string[]) => parseCsvBytes(enc(['date,title,amount', ...rows].join('\n')), `Nubank_${due}.csv`);
+  const extrato = (name: string, rows: string[]) => parseCsvBytes(enc(['Data,Valor,Identificador,Descrição', ...rows].join('\n')), name);
+  data.statements = [
+    fatura('2026-11-07', ['2026-10-03,Supermercado Bom Preço,500.00', '2026-10-08,Netflix.Com,55.90', '2026-10-12,Posto Shell,200.00']),
+    fatura('2026-12-07', ['2026-11-03,Supermercado Bom Preço,700.00', '2026-11-08,Netflix.Com,55.90', '2026-11-12,Posto Shell,300.00', '2026-11-13,Posto Shell,100.00']),
+    extrato('NU_1_01OUT2026_31OUT2026.csv', [
+      '05/10/2026,5000.00,o1,Transferência recebida - EMPRESA EXEMPLO LTDA',
+      '06/10/2026,-1800.00,o2,Transferência enviada pelo Pix - IMOBILIARIA BOA CASA LTDA',
+      '08/10/2026,-400.00,o3,Aplicação RDB',
+    ]),
+    extrato('NU_1_01NOV2026_30NOV2026.csv', [
+      '05/11/2026,5000.00,n1,Transferência recebida - EMPRESA EXEMPLO LTDA',
+      '06/11/2026,-1800.00,n2,Transferência enviada pelo Pix - IMOBILIARIA BOA CASA LTDA',
+      '07/11/2026,-755.90,n3,Pagamento de fatura',
+      '20/11/2026,-600.00,n4,Aplicação RDB',
+      '25/11/2026,100.00,n5,Resgate RDB',
+    ]),
+  ];
+  data.people = [{ id: 'p1', name: 'Douglas', aliases: [], cards: [] }];
+  data.owners = Object.fromEntries(data.statements.map((s) => [s.id, 'p1']));
+  data.house = emptyHousehold();
+  return data;
+}
+
+test('contas da casa: paga pelo extrato, a pagar, atrasada e a fatura no mês do vencimento', () => {
+  const data = twoMonths();
+  const h = data.house!;
+  h.bills = [
+    { id: 'c1', name: 'Aluguel', amount: 180000, day: 6, keys: [], match: 'imobiliaria boa casa' },
+    { id: 'c2', name: 'Escola', amount: 90000, day: 10, keys: [] },
+    { id: 'c3', name: 'Luz', amount: 15000, day: 28, keys: [] },
+  ];
+  const b = billsView(data, '2026-11', '2026-11-20');
+  assertEq(b.rows.map((r) => r.state), ['paga', 'atrasada', 'a pagar']);
+  assertEq(b.rows[0].paid, 180000);
+  // a fatura que vence em 07/11 é a das compras de outubro, paga pelo extrato de novembro
+  assertEq(b.cards.map((c) => [c.st.period, c.due, c.paid, c.state]), [['2026-10', 75590, 75590, 'paga']]);
+  assertEq(b.total, 180000 + 90000 + 15000 + 75590);
+  assertEq(b.open, 90000 + 15000);
+  // marcar à mão vence o automático
+  h.billPaid = { '2026-11': { c2: true, c1: false } };
+  assertEq(billsView(data, '2026-11', '2026-11-20').rows.map((r) => r.state), ['atrasada', 'paga', 'a pagar']);
+  // dezembro: a fatura das compras de novembro vence e ainda não foi paga
+  const dez = billsView(data, '2026-12', '2026-12-01');
+  assertEq(dez.cards.map((c) => [c.st.period, c.state]), [['2026-11', 'a pagar']]);
+});
+
+test('fixo × variável e sugestão de contas', () => {
+  const data = twoMonths();
+  let v = houseView(data, '2026-11');
+  // Netflix é assinatura (fixo); aluguel é categoria fixa
+  assertEq(v.fixed, 5590 + 180000);
+  assertEq(v.variable, v.spend - v.fixed);
+  assertEq(suggestBills(data, v).map((s) => s.amount).sort(), [5590, 180000].sort());
+  data.house!.fixedKeys = { [v.txs.find((t) => t.tx.desc.includes('Netflix'))!.tx.key]: false };
+  v = houseView(data, '2026-11');
+  assertEq(v.fixed, 180000);
+});
+
+test('guardado: aplicações − resgates, reserva acumulada e mês em que bateu a meta', () => {
+  const data = twoMonths();
+  assertEq(houseView(data, '2026-10').saved, 40000);
+  assertEq(houseView(data, '2026-11').saved, 50000);
+  data.house!.reserve = { initial: 100000, fromStatements: true, goal: 180000, entries: [{ id: 'g1', date: '2026-11-28', amount: 20000 }] };
+  const r = reserveView(data);
+  assertEq(r.months.map((m) => [m.period, m.saved, m.balance]), [['2026-10', 40000, 140000], ['2026-11', 70000, 210000]]);
+  assertEq(r.reachedAt, '2026-11');
+  assertEq(r.left, 0);
+  data.house!.reserve.fromStatements = false;
+  assertEq(reserveView(data).balance, 120000);
+  assertEq(reserveView(data).reachedAt, undefined);
+  // guardado não é gasto
+  const v = houseView(data, '2026-11');
+  assertEq(v.free, v.left - v.saved);
+});
+
+test('divisão do salário: renda − contas − guardar − dinheiro de cada um', () => {
+  const data = twoMonths();
+  const h = data.house!;
+  h.incomes = [{ id: 'r1', person: 'p1', name: 'Salário', amount: 500000 }];
+  h.incomeKeys[houseView(data, '2026-11').month.docs.flatMap((a) => a.txs).find((t) => t.desc.includes('EMPRESA'))!.key] = 'r1';
+  h.bills = [{ id: 'c1', name: 'Aluguel', amount: 180000, day: 6, keys: [], match: 'imobiliaria' }];
+  h.saveTarget = 10;
+  h.allowances = [{ id: 'd1', person: 'p1', amount: 50000, areas: ['automoveis'] }];
+  const p = planView(data, '2026-11', '2026-11-30');
+  assertEq(p.income.total, 500000);
+  assertEq(p.bills.total, 180000 + 75590);
+  assertEq(p.saveGoal, 50000);
+  assertEq(p.allowances[0].spent, 40000, 'posto em novembro');
+  assertEq(p.allowances[0].left, 10000);
+  assertEq(p.free, 500000 - 255590 - 50000 - 50000);
+});
+
+test('itens da área: carro pelo estabelecimento e por lançamento', () => {
+  const data = twoMonths();
+  const h = data.house!;
+  h.items = [{ id: 'i1', area: 'automoveis', name: 'Onix' }, { id: 'i2', area: 'automoveis', name: 'Moto' }];
+  let v = houseView(data, '2026-11');
+  const posto = v.txs.filter((t) => t.area === 'automoveis');
+  h.itemKeys = { [posto[0].tx.key]: 'i1' };
+  data.notes = { [posto[1].tx.id]: { item: 'i2' } };
+  v = houseView(data, '2026-11');
+  assertEq(v.areas.find((a) => a.area.id === 'automoveis')!.items.map((b) => [b.label, b.value]), [['i1', 30000], ['i2', 10000]]);
+  data.notes = { [posto[1].tx.id]: { item: '-' } };
+  v = houseView(data, '2026-11');
+  assertEq(v.areas.find((a) => a.area.id === 'automoveis')!.items.map((b) => [b.label, b.value]), [['i1', 30000], ['', 10000]]);
+});
+
+test('comparação com o mês anterior e a média', () => {
+  const data = twoMonths();
+  const c = houseCompare(data, '2026-11');
+  assertEq(c.prevPeriod, '2026-10');
+  assertEq(c.byArea.get('alimentacao')!.prev, 50000);
+  assertEq(c.byArea.get('automoveis')!.avg, 20000);
+  assertEq(c.spend.prev, 50000 + 5590 + 20000 + 180000);
+});
+
+test('dados novos da casa sobrevivem ao salvar e abrir', () => {
+  const data = twoMonths();
+  const h = data.house!;
+  h.bills = [{ id: 'c1', name: 'Aluguel', amount: 180000, day: 6, keys: ['k'], match: 'imob' }];
+  h.billPaid = { '2026-11': { c1: true, sumiu: true } };
+  h.allowances = [{ id: 'd1', person: 'p1', amount: 50000, areas: ['automoveis', 'nao-existe'] }, { id: 'd2', person: 'ninguem', amount: 1, areas: [] }];
+  h.saveTarget = 10;
+  h.reserve = { initial: 100, fromStatements: false, goal: 1000, entries: [{ id: 'g', date: '2026-11-01', amount: 5 }, { id: 'x', date: 'ruim', amount: 1 }] };
+  h.items = [{ id: 'i1', area: 'automoveis', name: 'Onix' }, { id: 'i2', area: 'sumiu', name: 'X' }];
+  h.itemKeys = { a: 'i1', b: 'i2' };
+  h.fixedKeys = { a: true, b: 'x' as unknown as boolean };
+  h.fixedCats = ['Mercado'];
+  const o = sanitize(JSON.parse(JSON.stringify(data))).house!;
+  assertEq(o.bills, [{ id: 'c1', name: 'Aluguel', amount: 180000, keys: ['k'], day: 6, match: 'imob' }]);
+  assertEq(o.billPaid, { '2026-11': { c1: true } });
+  assertEq(o.allowances, [{ id: 'd1', person: 'p1', amount: 50000, areas: ['automoveis'] }]);
+  assertEq(o.saveTarget, 10);
+  assertEq(o.reserve, { initial: 100, fromStatements: false, entries: [{ id: 'g', date: '2026-11-01', amount: 5 }], goal: 1000 });
+  assertEq(o.items, [{ id: 'i1', area: 'automoveis', name: 'Onix' }]);
+  assertEq(o.itemKeys, { a: 'i1' });
+  assertEq(o.fixedKeys, { a: true });
+  assertEq(o.fixedCats, ['Mercado']);
 });
 
 await done();

@@ -189,6 +189,7 @@ export function familyAction(action: string, el: HTMLElement, host: FamilyHost):
         data.house.incomes = data.house.incomes.filter((s) => !gone.has(s.id));
         for (const [k, v] of Object.entries(data.house.incomeKeys)) if (gone.has(v)) delete data.house.incomeKeys[k];
         for (const m of Object.values(data.house.received)) for (const id of gone) delete m[id];
+        data.house.allowances = (data.house.allowances ?? []).filter((a) => a.person !== p.id);
       }
       host.persist();
       host.rerender();
