@@ -132,6 +132,12 @@ export async function vaultSeal(json: string): Promise<Envelope | null> {
   return st.key ? seal(st.key, st.salt, st.iter, json) : null;
 }
 
+/** Abre um envelope feito com a senha atual (ex.: o arquivo de dados). Falha se foi outra senha. */
+export async function vaultOpen(env: Envelope): Promise<string> {
+  if (!st.key || env.salt !== st.salt || env.iter !== st.iter) throw new WrongPassword();
+  return unseal(st.key, env);
+}
+
 /** Abre um backup criptografado com a senha dele. */
 export async function openBackup(env: Envelope, password: string): Promise<string> {
   return unseal(await deriveKey(password, env.salt, env.iter), env);

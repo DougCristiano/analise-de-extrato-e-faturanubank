@@ -13,6 +13,7 @@ import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assista
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { AREAS_ICON, BILLS_ICON, CASH_TABS, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
+import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
 import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
@@ -82,13 +83,15 @@ if (theme) document.documentElement.dataset.theme = theme;
 function persist(): void {
   if (vaultLocked()) return;
   scheduleSync(host);
+  const json = JSON.stringify(data);
+  noteLocalSave(json, host);
   if (vaultEnabled()) {
-    vaultSave(JSON.stringify(data)).catch((e) => toast(`Não consegui salvar os dados criptografados: ${(e as Error).message}`, 'error'));
+    vaultSave(json).catch((e) => toast(`Não consegui salvar os dados criptografados: ${(e as Error).message}`, 'error'));
   } else if (!saveData(data)) toast('Não consegui salvar no armazenamento local (espaço cheio?). Exporte um backup.', 'error');
   savePrefs({ selectedId, tab, month: monthSel });
 }
 
-const host: Host & PlanHost & FamilyHost & ConnectorHost & HouseHost = {
+const host: Host & PlanHost & FamilyHost & ConnectorHost & HouseHost & FileHost = {
   locked: () => vaultLocked(),
   data: () => data,
   month: () => monthSel,
@@ -107,6 +110,12 @@ const host: Host & PlanHost & FamilyHost & ConnectorHost & HouseHost = {
     window.scrollTo(0, y);
   },
   persist: () => persist(),
+  replaceData: (d: AppData) => {
+    data = d;
+    selectedId = undefined;
+    current = null;
+    render();
+  },
   go: (t: string) => {
     if (!(t in TAB_LABELS)) return;
     tab = t as Tab;
@@ -292,7 +301,7 @@ function render(): void {
     <div class="side-foot">${ICON_LOCK}<span>${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste computador'}</span>${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}</div>
   </aside>`;
 
-  app.innerHTML = `<div class="shell">${side}<main>${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
+  app.innerHTML = `<div class="shell">${side}<main>${storageBanner(data, tab === 'casa')}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
   persist();
 }
 
@@ -1106,6 +1115,7 @@ function renderRules(): string {
       ${securityCard()}
       ${connectorCard(host, vaultEnabled())}
       ${updaterCard(host)}
+      ${dataFileCard()}
       <section class="card"><header><h2>Backup</h2></header>
         <p class="note" style="margin-top:0">Exporte faturas, regras e escolhas em JSON para guardar ou levar para outro computador.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1134,6 +1144,7 @@ app.addEventListener('click', async (e) => {
   const action = el.dataset.action!;
   const value = el.dataset.value ?? '';
   const key = el.dataset.key ?? '';
+  if (await fileAction(action, host)) return;
   if (await assistantAction(action, el, host)) return;
   if (planAction(action, el, host)) return;
   if (familyAction(action, el, host)) return;
@@ -1317,7 +1328,10 @@ app.addEventListener('click', async (e) => {
     case 'backup-export': {
       const name = `raio-x-backup-${new Date().toISOString().slice(0, 10)}.json`;
       try {
-        if (await saveTextFile(name, backupJson(data), 'application/json', 'json')) toast('Backup exportado.');
+        if (await saveTextFile(name, backupJson(data), 'application/json', 'json')) {
+          toast('Backup exportado.');
+          await fileAction('backup-exported', host);
+        }
       } catch (err) {
         toast(`Não consegui salvar: ${(err as Error).message}`, 'error');
       }
@@ -1328,7 +1342,10 @@ app.addEventListener('click', async (e) => {
       if (!env) break;
       const name = `raio-x-backup-criptografado-${new Date().toISOString().slice(0, 10)}.json`;
       try {
-        if (await saveTextFile(name, JSON.stringify(env), 'application/json', 'json')) toast('Backup criptografado exportado. Para importar, use a mesma senha.');
+        if (await saveTextFile(name, JSON.stringify(env), 'application/json', 'json')) {
+          toast('Backup criptografado exportado. Para importar, use a mesma senha.');
+          await fileAction('backup-exported', host);
+        }
       } catch (err) {
         toast(`Não consegui salvar: ${(err as Error).message}`, 'error');
       }
@@ -1401,6 +1418,7 @@ app.addEventListener('click', async (e) => {
       if (confirm('Apagar todas as faturas, regras e escolhas deste computador? Isso não pode ser desfeito.')) {
         vaultForget();
         connectorWipe();
+        void fileForget();
         data = emptyData();
         selectedId = undefined;
         tab = 'casa';
@@ -1607,7 +1625,9 @@ async function unlockNow(): Promise<void> {
   render();
   try {
     data = sanitize(JSON.parse(await vaultUnlock(pass)));
+    primeLocal(JSON.stringify(data));
     setTimeout(() => {
+      void startDataFile(host);
       void pullInbox(host);
       scheduleSync(host, 300);
     }, 0);
@@ -1630,6 +1650,7 @@ installAutoLock(() => {
 installTooltip();
 render();
 startConnector(host);
+void startDataFile(host);
 startUpdater(host);
 
 // Exposto para testes manuais no console do navegador

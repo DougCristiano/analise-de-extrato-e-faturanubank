@@ -588,3 +588,8 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
   .table-wrap { overflow: visible !important; max-height: none !important; }
   tr { break-inside: avoid; }
 }
+
+/* ---- avisos no topo (arquivo de dados, backup) ---- */
+.banner { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 10px 14px; margin: 0 0 16px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--surface); font-size: 14px; }
+.banner.warn { border-left-color: var(--bad, #d33); }
+.banner > span:first-child { flex: 1 1 260px; min-width: 0; }
