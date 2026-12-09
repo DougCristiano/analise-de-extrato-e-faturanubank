@@ -13,6 +13,7 @@
 - **Divisão do salário:** renda do mês − contas que vencem no mês − guardar − dinheiro de cada pessoa (quanto pode gastar e em quais áreas, com o quanto já gastou) = livre.
 - **Guardado:** aplicações e resgates do extrato (e lançamentos à mão) por mês, em % da renda; saldo acumulado da reserva, meta e o mês em que a meta foi batida.
 - **Itens dentro de uma área** (cada carro, cada criança): o gasto da área separado por item, escolhido por loja ou por lançamento.
+- **Visão do ano:** envie de uma vez os extratos e faturas de vários meses (um aviso só no fim) e veja os 12 meses lado a lado, por área ou categoria, em R$ ou % da renda: quais meses têm fatura e extrato, total, média por mês, mês bem acima ou abaixo da média, tendência e média do ano anterior. Mês sem documento não vira zero; área que começou no meio do ano (ex.: Crianças) tem a média contada a partir do primeiro mês dela.
 - **Comparação:** cada área contra o mês anterior e a média dos 3 meses anteriores, e uma tabela dos últimos 6 meses em % da renda.
 
 ## 1.1.1

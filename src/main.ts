@@ -12,6 +12,7 @@ import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { AREAS_ICON, BILLS_ICON, CASH_TABS, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
+import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
 import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
@@ -21,10 +22,11 @@ import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/up
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
-type Tab = 'casa' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'casa' | 'ano' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
   casa: 'Painel da casa',
+  ano: 'Visão do ano',
   renda: 'Renda',
   contas: 'Contas da casa',
   plano: 'Divisão do salário',
@@ -143,19 +145,34 @@ async function importFiles(files: File[]): Promise<void> {
   try {
     const [{ importBytes }, { pdfjs }] = await Promise.all([import('./io/importFile.ts'), import('./io/pdf.ts')]);
     let lastId: string | undefined;
-    for (const f of files) {
+    // muitos arquivos de uma vez: um aviso só no fim (erros e conferências que não bateram continuam aparecendo)
+    const bulk = files.length > 3;
+    let added = 0;
+    let updated = 0;
+    let failed = 0;
+    const months = new Set<string>();
+    for (const [i, f] of files.entries()) {
+      overlay.textContent = `Lendo ${i + 1} de ${plural(files.length, 'arquivo')}…`;
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
         const st = await importBytes(bytes, f.name, pdfjs);
         const replaced = data.statements.some((s) => s.id === st.id);
         data.statements = data.statements.filter((s) => s.id !== st.id).concat(st);
         lastId = st.id;
+        months.add(st.period);
+        if (replaced) updated++;
+        else added++;
         const a = analyze(st, { data });
         const checks = a.checks.length ? (a.checksOk ? ' — conferências ✓' : ' — atenção: conferência não bateu') : '';
-        toast(`${docTitle(st)} ${replaced ? (st.kind === 'fatura' ? 'atualizada' : 'atualizado') : st.kind === 'fatura' ? 'importada' : 'importado'}: ${plural(st.txs.length, 'lançamento')}${checks}.`, a.checksOk ? 'ok' : 'error');
+        if (!bulk || !a.checksOk) toast(`${docTitle(st)} ${replaced ? (st.kind === 'fatura' ? 'atualizada' : 'atualizado') : st.kind === 'fatura' ? 'importada' : 'importado'}: ${plural(st.txs.length, 'lançamento')}${checks}.`, a.checksOk ? 'ok' : 'error');
       } catch (e) {
+        failed++;
         toast(`${f.name}: ${(e as Error).message}`, 'error');
       }
+    }
+    if (bulk) {
+      const ms = [...months].sort();
+      toast(`${plural(added, 'documento novo', 'documentos novos')}${updated ? `, ${updated} já existiam (atualizados)` : ''}${failed ? `, ${failed} com erro` : ''}${ms.length ? ` — ${ms.length === 1 ? monthLabel(ms[0]) : `${monthLabel(ms[0])} a ${monthLabel(ms[ms.length - 1])}`}` : ''}.`, failed ? 'error' : 'ok');
     }
     if (lastId) {
       selectedId = lastId;
@@ -202,6 +219,7 @@ const ICON_THEME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
 const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV_ICONS: Record<Tab, string> = {
   casa: HOUSE_ICON,
+  ano: YEAR_ICON,
   renda: INCOME_ICON,
   contas: BILLS_ICON,
   plano: PLAN_ICON,
@@ -263,7 +281,7 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('guardado')}${navItem('areas')}${navItem('familia')}</div>
+      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('ano')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('guardado')}${navItem('areas')}${navItem('familia')}</div>
       <div class="nav-group"><div class="nav-title">Documentos</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
@@ -291,6 +309,7 @@ function emptyState(): string {
 
 function renderTab(st: Statement | undefined): string {
   if (tab === 'casa') return renderHouse(host);
+  if (tab === 'ano') return renderYear(host);
   if (tab === 'renda') return renderIncome(host);
   if (tab === 'contas') return renderBills(host);
   if (tab === 'plano') return renderPlan(host);
@@ -1115,6 +1134,7 @@ app.addEventListener('click', async (e) => {
   if (planAction(action, el, host)) return;
   if (familyAction(action, el, host)) return;
   if (houseAction(action, el, host)) return;
+  if (yearAction(action, el, host)) return;
   if (updaterAction(action, host)) return;
   if (await connectorAction(action, host)) return;
   switch (action) {
@@ -1409,6 +1429,7 @@ app.addEventListener('change', (e) => {
   if (planChange(action, el, host)) return;
   if (familyChange(action, el, host)) return;
   if (houseChange(action, el, host)) return;
+  if (yearChange(action, el, host)) return;
   if (updaterChange(action, el as HTMLInputElement)) return;
   if (connectorChange(action, el as HTMLInputElement, host)) return;
   switch (action) {
