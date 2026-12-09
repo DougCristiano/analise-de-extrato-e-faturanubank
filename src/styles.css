@@ -564,3 +564,27 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
 .update-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .update-progress { height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; }
 .update-progress span { display: block; height: 100%; background: var(--accent, #7c3aed); transition: width .2s; }
+
+/* ---- Explorar gastos ---- */
+.exp-filters { align-items: flex-end; }
+.exp-filters .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; flex: 1 1 150px; }
+.exp-filters .field.grow { flex: 2 1 220px; }
+.exp-filters .field.small-field { flex: 0 1 110px; }
+.exp-filters .field input, .exp-filters .field select { width: 100%; min-width: 0; flex: none; }
+.card > .chips:first-of-type { justify-content: flex-start; margin: 0 0 12px; }
+.saved-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.chip-group { display: inline-flex; }
+.chip-group .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.chip-group .btn:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+.print-only { display: none; }
+
+@media print {
+  .sidebar, .no-print, .toast, .toasts, #toasts, [data-action='import'] { display: none !important; }
+  .print-only { display: inline; }
+  p.print-only { display: block; }
+  .shell, main, .main { display: block !important; margin: 0 !important; padding: 0 !important; }
+  body { background: #fff !important; color: #000 !important; }
+  .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #ccc !important; }
+  .table-wrap { overflow: visible !important; max-height: none !important; }
+  tr { break-inside: avoid; }
+}

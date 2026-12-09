@@ -2,6 +2,7 @@ import type { Allowance, AppData, Area, AreaItem, Bill, Goal, Household, IncomeS
 import { emptyData } from '../core/analysis.ts';
 import { fixRules } from '../core/categories.ts';
 import { defaultAreas, OTHER_AREA, OUT_OF_INCOME } from '../core/house.ts';
+import { parseFilter, PRESETS } from '../core/explore.ts';
 
 const KEY = 'raiox:data:v1';
 const PREFS = 'raiox:prefs:v1';
@@ -101,6 +102,16 @@ export function sanitize(raw: unknown): AppData {
   const ids = new Set(base.people.map((p) => p.id));
   base.owners = Object.fromEntries(Object.entries(o.owners && typeof o.owners === 'object' ? o.owners : {}).filter(([, v]) => typeof v === 'string' && ids.has(v)));
   if (o.house && typeof o.house === 'object') base.house = sanitizeHouse(o.house, ids);
+  const saved = (Array.isArray(o.savedFilters) ? o.savedFilters : [])
+    .filter((x) => !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.name === 'string' && !!x.name.trim())
+    .map((x) => ({
+      id: x.id.slice(0, 40),
+      name: x.name.trim().slice(0, 60),
+      filter: parseFilter(x.filter) as Record<string, string | number>,
+      ...(typeof x.preset === 'string' && PRESETS.some(([k]) => k === x.preset) ? { preset: x.preset } : {}),
+    }))
+    .slice(0, 50);
+  if (saved.length) base.savedFilters = saved;
   return base;
 }
 

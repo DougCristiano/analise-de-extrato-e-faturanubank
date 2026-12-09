@@ -14,7 +14,7 @@ export const OUT_OF_INCOME = 'fora';
 export const OTHER_AREA = 'outros';
 
 /** Categorias que não são gasto (ficam fora das áreas). */
-const NOT_SPEND = new Set([PAYMENT_CAT, INVEST_CAT, INCOME_CAT, INTERNAL_CAT]);
+export const NOT_SPEND = new Set([PAYMENT_CAT, INVEST_CAT, INCOME_CAT, INTERNAL_CAT]);
 
 export function defaultAreas(): Area[] {
   return [

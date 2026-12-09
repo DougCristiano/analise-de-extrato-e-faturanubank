@@ -105,6 +105,16 @@ export interface AppData {
   owners?: Record<string, string>;
   /** gestão da casa: renda, áreas e metas em % da renda */
   house?: Household;
+  /** filtros salvos da tela Explorar gastos */
+  savedFilters?: SavedFilterData[];
+}
+
+/** Filtro salvo do Explorar (ver core/explore.ts). */
+export interface SavedFilterData {
+  id: string;
+  name: string;
+  filter: Record<string, string | number>;
+  preset?: string;
 }
 
 /** Área da casa (Moradia, Alimentação…): agrupa categorias. */

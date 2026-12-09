@@ -13,6 +13,7 @@ import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assista
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { AREAS_ICON, BILLS_ICON, CASH_TABS, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
+import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
 import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
@@ -22,11 +23,12 @@ import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/up
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
-type Tab = 'casa' | 'ano' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'casa' | 'ano' | 'explorar' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
 
 const TAB_LABELS: Record<Tab, string> = {
   casa: 'Painel da casa',
   ano: 'Visão do ano',
+  explorar: 'Explorar gastos',
   renda: 'Renda',
   contas: 'Contas da casa',
   plano: 'Divisão do salário',
@@ -220,6 +222,7 @@ const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill
 const NAV_ICONS: Record<Tab, string> = {
   casa: HOUSE_ICON,
   ano: YEAR_ICON,
+  explorar: EXPLORE_ICON,
   renda: INCOME_ICON,
   contas: BILLS_ICON,
   plano: PLAN_ICON,
@@ -281,7 +284,7 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('ano')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('guardado')}${navItem('areas')}${navItem('familia')}</div>
+      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('ano')}${navItem('explorar')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('guardado')}${navItem('areas')}${navItem('familia')}</div>
       <div class="nav-group"><div class="nav-title">Documentos</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
@@ -310,6 +313,7 @@ function emptyState(): string {
 function renderTab(st: Statement | undefined): string {
   if (tab === 'casa') return renderHouse(host);
   if (tab === 'ano') return renderYear(host);
+  if (tab === 'explorar') return renderExplore(host);
   if (tab === 'renda') return renderIncome(host);
   if (tab === 'contas') return renderBills(host);
   if (tab === 'plano') return renderPlan(host);
@@ -1135,6 +1139,7 @@ app.addEventListener('click', async (e) => {
   if (familyAction(action, el, host)) return;
   if (houseAction(action, el, host)) return;
   if (yearAction(action, el, host)) return;
+  if (exploreAction(action, el, host)) return;
   if (updaterAction(action, host)) return;
   if (await connectorAction(action, host)) return;
   switch (action) {
@@ -1430,6 +1435,7 @@ app.addEventListener('change', (e) => {
   if (familyChange(action, el, host)) return;
   if (houseChange(action, el, host)) return;
   if (yearChange(action, el, host)) return;
+  if (exploreChange(action, el, host)) return;
   if (updaterChange(action, el as HTMLInputElement)) return;
   if (connectorChange(action, el as HTMLInputElement, host)) return;
   switch (action) {
