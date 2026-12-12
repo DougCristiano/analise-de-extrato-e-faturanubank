@@ -1,0 +1,154 @@
+// Testes do Meu carro: previsto de cada mês, real vindo do extrato, parcelas, garantia e informações que faltam.
+import { parseCsvBytes } from '../src/core/tabular.ts';
+import { emptyData } from '../src/core/analysis.ts';
+import { carAccum, carMonth, carSpan, costPlanned, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
+import { sanitize } from '../src/ui/storage.ts';
+import type { AppData, Car } from '../src/core/types.ts';
+import { assert, assertEq, done, test } from './assert.ts';
+
+const enc = (s: string) => new TextEncoder().encode(s);
+
+function car(): Car {
+  const c = newCar('k:1', 'Nivus');
+  c.price = 11099000;
+  c.pickup = '2026-12-15';
+  c.loan = { amount: 215000, count: 48, first: '2027-01-10', match: 'volkswagen' };
+  c.oneOffs = [
+    { id: 'o1', name: 'Entrada', amount: 3500000, date: '2026-12-15' },
+    { id: 'o2', name: 'Câmera de ré', amount: 100000, date: '2026-12-15' },
+  ];
+  const cost = (id: string) => c.costs.find((x) => x.id === id)!;
+  Object.assign(cost('ipva'), { start: '2027-01', splits: 3 });
+  Object.assign(cost('seguro'), { min: 30000, max: 45000 });
+  Object.assign(cost('combustivel'), { amount: 20000 });
+  Object.assign(cost('revisao'), { amount: 80000 });
+  c.reserveMin = 300000;
+  c.reserveMax = 500000;
+  return c;
+}
+
+function data(): AppData {
+  const d = emptyData();
+  d.statements.push(
+    parseCsvBytes(
+      enc(
+        [
+          'Data,Valor,Identificador,Descrição',
+          '05/01/2027,8000.00,e1,Transferência recebida - EMPRESA EXEMPLO LTDA',
+          '10/01/2027,-2150.00,e2,Pagamento de boleto efetuado - BANCO VOLKSWAGEN SA',
+          '12/01/2027,-180.00,e3,Compra no débito - POSTO SHELL CENTRO',
+          '15/01/2027,-1479.95,e4,Pagamento de boleto efetuado - DETRAN RJ IPVA 2027',
+          '20/01/2027,-25.00,e5,Compra no débito - ESTAPAR ESTACIONAMENTO',
+        ].join('\n'),
+      ),
+      'NU_1_01JAN2027_31JAN2027.csv',
+    ),
+  );
+  return d;
+}
+
+test('previsto: mensal, faixa, IPVA em cotas e revisão depois da retirada', () => {
+  const c = car();
+  const ipva = c.costs.find((x) => x.id === 'ipva')!;
+  assertEq(costPlanned(c, ipva, '2027-01'), { value: 147986, part: [1, 3] }, '4% de 110.990 / 3');
+  assertEq(costPlanned(c, ipva, '2027-03')?.value, 443960 - 2 * 147986, 'última cota fecha o total');
+  assertEq(costPlanned(c, ipva, '2027-04'), undefined);
+  assertEq(costPlanned(c, ipva, '2028-01')?.part, [1, 3], 'todo ano');
+  assertEq(costPlanned(c, c.costs.find((x) => x.id === 'seguro')!, '2027-05'), { value: 37500 }, 'meio da faixa');
+  const rev = c.costs.find((x) => x.id === 'revisao')!;
+  assertEq(costPlanned(c, rev, '2027-11'), undefined);
+  assertEq(costPlanned(c, rev, '2027-12'), { value: 80000 }, '12 meses depois da retirada');
+  assertEq(costPlanned(c, c.costs.find((x) => x.id === 'combustivel')!, '2026-11'), undefined, 'antes da retirada não há custo');
+});
+
+test('sem mês definido vira reserva mensal; sem valor não conta', () => {
+  const c = newCar('k:2', 'Carro');
+  c.costs.find((x) => x.id === 'revisao')!.amount = 78000;
+  assertEq(costPlanned(c, c.costs.find((x) => x.id === 'revisao')!, '2027-03'), { value: 6500, provision: true });
+  assertEq(costPlanned(c, c.costs.find((x) => x.id === 'licenciamento')!, '2027-03'), undefined);
+  assertEq(missingInfo(c), ['data de retirada (garantia e revisões)', 'valor de IPVA', 'valor de Seguro', 'valor de Combustível', 'mês de Revisão', 'valor de Licenciamento']);
+});
+
+test('real do mês vem do extrato: parcela, IPVA, combustível e outros do carro', () => {
+  const m = carMonth(data(), car(), '2027-01');
+  const r = (id: string) => m.rows.find((x) => x.id === id)!;
+  assert(m.hasData, 'mês com extrato');
+  assertEq(r('parcela').real, 215000);
+  assertEq(r('parcela').n, 1);
+  assertEq(r('ipva').real, 147995);
+  assertEq(r('combustivel').real, 18000);
+  assertEq(r('outros').real, 2500, 'estacionamento');
+  assertEq(r('licenciamento').real, 0, 'DETRAN com "ipva" foi para o IPVA');
+  assertEq(m.planned, 215000 + 147986 + 37500 + 20000);
+  assertEq(m.real, 215000 + 147995 + 18000 + 2500);
+});
+
+test('valor digitado vence o automático; mês sem documento só tem o digitado', () => {
+  const c = car();
+  c.actual = { '2027-01': { combustivel: 25000 }, '2027-02': { seguro: 41000 } };
+  const d = data();
+  assertEq(carMonth(d, c, '2027-01').rows.find((x) => x.id === 'combustivel')!.real, 25000);
+  const feb = carMonth(d, c, '2027-02');
+  assert(!feb.hasData, 'fevereiro sem documento');
+  assertEq(feb.real, 41000);
+  assertEq(feb.rows.find((x) => x.id === 'parcela')!.real, undefined);
+  assertEq(feb.plannedWithReal, 37500);
+});
+
+test('parcelas pagas, restantes e o que falta pagar', () => {
+  const s = loanStatus(data(), car(), '2027-03-20')!;
+  assertEq(s.paid, 1);
+  assertEq(s.remaining, 47);
+  assertEq(s.left, 47 * 215000);
+  assertEq(s.current, 3);
+  assertEq(s.lastMonth, '2030-12');
+  assertEq(s.missing, [], 'fev e mar sem documentos: não acusa');
+  const c = car();
+  c.actual = { '2027-02': { parcela: 215000 } };
+  assertEq(loanStatus(data(), c, '2027-03-20')!.paid, 2);
+});
+
+test('garantia: fim e parcelas depois dela; próximos vencimentos', () => {
+  const w = warranty(car(), '2027-01-10')!;
+  assertEq(w.end, '2029-12-15');
+  assertEq(w.loanAfter, 13, 'dez/2029 a dez/2030');
+  assertEq(w.afterFrom, '2029-12');
+  const up = upcoming(car(), '2027-01-10');
+  assertEq(up.slice(0, 3).map((u) => u.name), ['IPVA (cota 1/3)', 'IPVA (cota 2/3)', 'IPVA (cota 3/3)']);
+  assert(up.some((u) => u.name === 'Revisão' && u.period === '2027-12'), 'revisão');
+  assert(upcoming(car(), '2030-06-01').some((u) => u.name === 'Última parcela (48ª)' && u.period === '2030-12'), 'última parcela');
+});
+
+test('antes do carro existir não há previsto nem real', () => {
+  const c = newCar('k:3', 'Carro', '2027-01');
+  c.costs.find((x) => x.id === 'combustivel')!.amount = 20000;
+  c.loan = { amount: 215000, count: 2 };
+  const d = data();
+  assertEq(carMonth(d, c, '2026-12').planned, 0);
+  assertEq(carMonth(d, c, '2027-01').planned, 235000, 'parcela sem data conta a partir do cadastro');
+  assertEq(carMonth(d, c, '2027-03').planned, 20000, 'só 2 parcelas');
+  c.created = '2027-02';
+  const jan = carMonth(d, c, '2027-01');
+  assert(!jan.hasData && jan.real === 0, 'extrato de janeiro não conta: carro é de fevereiro');
+});
+
+test('ano e acumulado', () => {
+  const d = data();
+  const y = carSpan(d, car(), '2027-01', '2027-12');
+  assertEq(y.months.length, 12);
+  assertEq(y.monthsWithReal, 1);
+  const a = carAccum(d, car(), '2027-01-31');
+  assertEq(a.from, '2026-12');
+  assertEq(a.oneOffs, 3600000);
+  assertEq(a.span!.real, 215000 + 147995 + 18000 + 2500);
+});
+
+test('dados do carro são validados ao salvar', () => {
+  const d = sanitize({ version: 1, statements: [], rulesText: '', overrides: {}, subs: {}, cars: [{ ...car(), loan: { amount: 215000, count: 48, first: 'amanhã' }, actual: { '2027-01': { parcela: 215000, xyz: 5, seguro: -3 } } }, { id: '' }] });
+  assertEq(d.cars?.length, 1);
+  assertEq(d.cars![0].loan, { amount: 215000, count: 48 });
+  assertEq(d.cars![0].actual, { '2027-01': { parcela: 215000 } });
+  assertEq(d.cars![0].costs.length, 5);
+});
+
+done();

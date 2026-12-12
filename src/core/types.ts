@@ -107,6 +107,73 @@ export interface AppData {
   house?: Household;
   /** filtros salvos da tela Explorar gastos */
   savedFilters?: SavedFilterData[];
+  /** veículos: financiamento, custos previstos e valores reais (tela Meu carro) */
+  cars?: Car[];
+}
+
+/** Custo previsto de um veículo (IPVA, seguro, revisão…). Tudo opcional: o que faltar vira estimativa. */
+export interface CarCost {
+  id: string;
+  name: string;
+  /** valor previsto por ocorrência, em centavos (mensal = por mês) */
+  amount?: number;
+  /** faixa estimada (centavos): sem valor previsto, usa o meio da faixa */
+  min?: number;
+  max?: number;
+  /** % do valor do carro (IPVA): quando há preço, vence o valor fixo */
+  pct?: number;
+  /** a cada quantos meses (1 = todo mês, 12 = uma vez por ano) */
+  every: number;
+  /** mês AAAA-MM da primeira ocorrência; sem ele (e every > 1), vira reserva mensal */
+  start?: string;
+  /** primeira ocorrência N meses depois da retirada (revisão: 12) */
+  afterPickup?: number;
+  /** dividir cada ocorrência em N cotas mensais (IPVA em 3x) */
+  splits?: number;
+  /** categorias cujos gastos contam como real deste custo */
+  cats: string[];
+  /** trecho da descrição que identifica o pagamento (ex.: "ipva", nome da seguradora) */
+  match?: string;
+}
+
+/** Gasto único (entrada, acessório). */
+export interface CarOneOff {
+  id: string;
+  name: string;
+  amount: number;
+  date?: string; // AAAA-MM-DD
+}
+
+export interface CarLoan {
+  /** valor da parcela (centavos) */
+  amount: number;
+  /** número de parcelas */
+  count: number;
+  /** vencimento da 1ª parcela AAAA-MM-DD */
+  first?: string;
+  /** trecho da descrição que identifica o pagamento no extrato (ex.: "volkswagen") */
+  match?: string;
+}
+
+export interface Car {
+  id: string;
+  name: string;
+  model?: string;
+  /** preço do carro (centavos) */
+  price?: number;
+  /** retirada AAAA-MM-DD: início da garantia e das revisões */
+  pickup?: string;
+  warrantyYears?: number;
+  loan?: CarLoan;
+  costs: CarCost[];
+  oneOffs: CarOneOff[];
+  /** valor real digitado: mês AAAA-MM -> id do custo ("parcela" = financiamento) -> centavos (vence o automático) */
+  actual?: Record<string, Record<string, number>>;
+  /** mês AAAA-MM do cadastro: início dos custos enquanto não há retirada nem 1ª parcela */
+  created?: string;
+  /** reserva sugerida para depois da garantia (centavos) */
+  reserveMin?: number;
+  reserveMax?: number;
 }
 
 /** Filtro salvo do Explorar (ver core/explore.ts). */

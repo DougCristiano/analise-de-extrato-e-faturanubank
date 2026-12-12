@@ -593,3 +593,11 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
 .banner { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 10px 14px; margin: 0 0 16px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--surface); font-size: 14px; }
 .banner.warn { border-left-color: var(--bad, #d33); }
 .banner > span:first-child { flex: 1 1 260px; min-width: 0; }
+
+/* ---- Meu carro ---- */
+.money-input { width: 110px; max-width: 100%; text-align: right; }
+.car-cost { padding: 12px; }
+.car-cost header h3, #car-edit h3 { margin: 12px 0 8px; font-size: 15px; }
+.car-cost header h3 { margin: 0; }
+#car-edit summary { cursor: pointer; }
+.exp-filters .field small { font-size: 11px; }

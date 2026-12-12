@@ -1,0 +1,363 @@
+// Tela "Meu carro": previsto × real do mês, parcelas, vencimentos, projeção, ano para trás e o cadastro (tudo editável depois).
+import type { AppData, Car, CarCost } from '../core/types.ts';
+import { parseRules } from '../core/categories.ts';
+import { brl, dateBR, decimalBR, monthLabel, plural } from '../core/format.ts';
+import { carAccum, carMonth, carSpan, costAmount, costStart, LOAN_ID, loanStatus, missingInfo, newCar, OTHER_ID, upcoming, warranty, type CarRow } from '../core/car.ts';
+import { addMonths, parseMoney, sum } from '../core/text.ts';
+import { columns, hbars } from './charts.ts';
+import { esc, toast } from './dom.ts';
+
+export interface CarHost {
+  data(): AppData;
+  month(): string | undefined;
+  categories(): string[];
+  rerender(): void;
+  persist(): void;
+  go(tab: string): void;
+}
+
+const svg = (d: string) =>
+  `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+export const CAR_ICON = svg('<path d="M5 17h14M3 13l2-5a2 2 0 0 1 2-1.3h10A2 2 0 0 1 19 8l2 5v4a1 1 0 0 1-1 1h-1M4 18H3v-5h18"/><circle cx="7.5" cy="16.5" r="1.5"/><circle cx="16.5" cy="16.5" r="1.5"/>');
+
+const ui = { car: '', period: '', year: '', edit: false };
+
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const money = (c?: number) => (c === undefined ? '' : decimalBR(c));
+const EVERY: [number, string][] = [
+  [1, 'Todo mês'],
+  [3, 'A cada 3 meses'],
+  [6, 'A cada 6 meses'],
+  [12, 'Uma vez por ano'],
+  [24, 'A cada 2 anos'],
+];
+const everyLabel = (n: number) => EVERY.find(([k]) => k === n)?.[1] ?? `A cada ${n} meses`;
+
+function selected(data: AppData): Car | undefined {
+  const cars = data.cars ?? [];
+  return cars.find((c) => c.id === ui.car) ?? cars[0];
+}
+
+function plannedCell(r: CarRow): string {
+  if (!r.planned) return '<span class="muted">—</span>';
+  const tag = r.planned.provision ? ' <span class="badge muted" title="Sem mês definido: valor dividido por mês, como reserva">reserva</span>' : r.planned.part ? ` <span class="badge muted">cota ${r.planned.part[0]}/${r.planned.part[1]}</span>` : '';
+  return `${brl(r.planned.value)}${tag}`;
+}
+
+function rowHtml(r: CarRow, car: Car, period: string, hasData: boolean): string {
+  const name = r.id === LOAN_ID && r.n ? `Parcela ${r.n}/${car.loan!.count}` : r.name;
+  const tip = r.txs.length ? r.txs.map((t) => `${dateBR(t.tx.date)} ${t.tx.desc} — ${brl(t.value)}`).join('\n') : '';
+  const placeholder = r.auto !== undefined ? decimalBR(r.auto) : hasData ? '0,00' : 'digite';
+  const diff = r.real !== undefined && r.planned ? r.real - r.planned.value : undefined;
+  const diffCell = diff === undefined ? '<span class="muted">—</span>' : `<span class="${diff > 0 ? 'lvl-text lvl-over' : diff < 0 ? 'lvl-text lvl-ok' : ''}">${diff > 0 ? '+' : ''}${brl(diff)}</span>`;
+  return `<tr><td><b>${esc(name)}</b>${r.txs.length ? `<div class="muted small" data-tip="${esc(tip)}">${plural(r.txs.length, 'lançamento')} no extrato/fatura</div>` : ''}${r.manual !== undefined ? '<div class="muted small">valor digitado</div>' : ''}</td>
+    <td class="num right">${plannedCell(r)}</td>
+    <td class="right"><input class="num money-input" type="text" inputmode="decimal" data-action="car-actual" data-cost="${esc(r.id)}" data-period="${period}" value="${r.manual !== undefined ? money(r.manual) : ''}" placeholder="${placeholder}" aria-label="Valor real de ${esc(name)}"></td>
+    <td class="num right">${diffCell}</td></tr>`;
+}
+
+function field(label: string, html: string, hint = ''): string {
+  return `<label class="field"><span>${label}</span>${html}${hint ? `<small class="muted">${hint}</small>` : ''}</label>`;
+}
+const input = (action: string, value: string, attrs = '') => `<input type="text" data-action="${action}" value="${esc(value)}" ${attrs}>`;
+const moneyIn = (path: string, v?: number, ph = '0,00') => input('car-set', money(v), `data-field="${path}" data-kind="money" inputmode="decimal" placeholder="${ph}"`);
+
+function costEditor(car: Car, c: CarCost): string {
+  const p = `cost.${c.id}`;
+  const amt = costAmount(car, c);
+  return `<div class="card car-cost"><header><h3>${esc(c.name)}</h3><button class="btn small danger" data-action="car-cost-del" data-cost="${esc(c.id)}">Remover</button></header>
+    <div class="filters exp-filters">
+      ${field('Nome', input('car-set', c.name, `data-field="${p}.name"`))}
+      ${field('Valor previsto (R$)', moneyIn(`${p}.amount`, c.amount), c.pct && car.price ? `usando ${c.pct}% do preço: ${brl(amt!)}` : '')}
+      ${field('Faixa: mínimo', moneyIn(`${p}.min`, c.min))}
+      ${field('Faixa: máximo', moneyIn(`${p}.max`, c.max), c.amount === undefined && c.min !== undefined && c.max !== undefined ? 'previsto = meio da faixa' : '')}
+      ${field('% do preço do carro', input('car-set', c.pct ? String(c.pct).replace('.', ',') : '', `data-field="${p}.pct" data-kind="pct" inputmode="decimal" placeholder="ex.: 4"`), 'para IPVA; vence o valor fixo')}
+      ${field('Frequência', `<select data-action="car-set" data-field="${p}.every" data-kind="int">${[...EVERY, ...(EVERY.some(([k]) => k === c.every) ? [] : [[c.every, everyLabel(c.every)] as [number, string]])].map(([k, l]) => `<option value="${k}"${k === c.every ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}
+      ${c.every > 1 ? field('Primeiro vencimento', `<input type="month" data-action="car-set" data-field="${p}.start" value="${esc(c.start ?? '')}">`, c.start ? '' : costStart(car, c) ? `pela retirada: ${monthLabel(costStart(car, c)!)}` : 'sem mês: vira reserva mensal') : ''}
+      ${c.every > 1 ? field('Dividir em cotas', `<select data-action="car-set" data-field="${p}.splits" data-kind="int">${[1, 2, 3, 4, 5, 6, 10].map((n) => `<option value="${n}"${(c.splits ?? 1) === n ? ' selected' : ''}>${n === 1 ? 'Cota única' : `${n} cotas mensais`}</option>`).join('')}</select>`) : ''}
+      ${field('Categorias que contam como real', input('car-set', c.cats.join(', '), `data-field="${p}.cats" list="car-cats" placeholder="ex.: Seguros"`), 'separe por vírgula')}
+      ${field('Texto que identifica o pagamento', input('car-set', c.match ?? '', `data-field="${p}.match" placeholder="ex.: ipva | porto seguro"`), 'use | para alternativas')}
+    </div></div>`;
+}
+
+function editor(car: Car, host: CarHost): string {
+  const cats = host.categories();
+  const l = car.loan;
+  return `<details class="card no-print" id="car-edit"${ui.edit ? ' open' : ''}><summary data-action="car-edit-toggle"><h2 style="display:inline">Cadastro do carro</h2> <span class="muted small">tudo é opcional e pode ser preenchido depois</span></summary>
+    <datalist id="car-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+    <h3>Carro</h3>
+    <div class="filters exp-filters">
+      ${field('Apelido', input('car-set', car.name, 'data-field="name"'))}
+      ${field('Modelo', input('car-set', car.model ?? '', 'data-field="model" placeholder="marca, modelo, versão, ano"'))}
+      ${field('Preço (R$)', moneyIn('price', car.price))}
+      ${field('Retirada', `<input type="date" data-action="car-set" data-field="pickup" value="${esc(car.pickup ?? '')}">`, 'início da garantia e das revisões')}
+      ${field('Garantia (anos)', input('car-set', car.warrantyYears ? String(car.warrantyYears) : '', 'data-field="warrantyYears" data-kind="int" inputmode="numeric"'))}
+      ${field('Reserva pós-garantia: mín.', moneyIn('reserveMin', car.reserveMin))}
+      ${field('Reserva pós-garantia: máx.', moneyIn('reserveMax', car.reserveMax))}
+    </div>
+    <h3>Financiamento</h3>
+    <div class="filters exp-filters">
+      ${field('Parcela (R$)', moneyIn('loan.amount', l?.amount))}
+      ${field('Número de parcelas', input('car-set', l?.count ? String(l.count) : '', 'data-field="loan.count" data-kind="int" inputmode="numeric" placeholder="ex.: 48"'))}
+      ${field('Vencimento da 1ª parcela', `<input type="date" data-action="car-set" data-field="loan.first" value="${esc(l?.first ?? '')}">`)}
+      ${field('Texto que identifica a parcela no extrato', input('car-set', l?.match ?? '', 'data-field="loan.match" placeholder="ex.: volkswagen | banco vw"'), 'nome do banco no boleto ou débito')}
+    </div>
+    <h3>Gastos únicos <span class="muted small">(entrada, acessórios: entram no acumulado, não no mês)</span></h3>
+    ${car.oneOffs.length ? `<table class="data"><tbody>${car.oneOffs.map((o) => `<tr><td>${input('car-set', o.name, `data-field="one.${o.id}.name" aria-label="Nome"`)}</td><td>${moneyIn(`one.${o.id}.amount`, o.amount)}</td><td><input type="date" data-action="car-set" data-field="one.${o.id}.date" value="${esc(o.date ?? '')}" aria-label="Data"></td><td><button class="btn small" data-action="car-one-del" data-value="${esc(o.id)}" aria-label="Remover">×</button></td></tr>`).join('')}</tbody></table>` : ''}
+    <button class="btn small" data-action="car-one-add">+ Gasto único</button>
+    <h3>Custos previstos</h3>
+    <div class="stack">${car.costs.map((c) => costEditor(car, c)).join('')}</div>
+    <div class="row-actions"><button class="btn small" data-action="car-cost-add">+ Custo</button><button class="btn small danger" data-action="car-del">Excluir este carro</button></div>
+  </details>`;
+}
+
+export function renderCar(host: CarHost): string {
+  const data = host.data();
+  const cars = data.cars ?? [];
+  const car = selected(data);
+  const t = todayIso();
+  if (!ui.period) ui.period = host.month() && host.month()! > t.slice(0, 7) ? host.month()! : t.slice(0, 7);
+  const head = (right = '') => `<div class="page-head"><div><h1>Meu carro</h1><div class="meta">Quanto o carro custa por mês, previsto e real, e o que vem pela frente.</div></div>${right}</div>`;
+  if (!car)
+    return `${head()}<div class="stack"><section class="card"><p>Cadastre o carro uma vez; valores, datas e o financiamento podem ser preenchidos depois, quando você souber. O gasto real vem sozinho das faturas e extratos (posto, IPVA, seguro, parcela) e qualquer valor pode ser digitado à mão.</p><button class="btn primary" data-action="car-add">Cadastrar carro</button></section></div>`;
+  ui.car = car.id;
+  const rules = parseRules(data.rulesText).rules;
+  const p = ui.period;
+  const nav = `<div class="row-actions no-print">${cars.length > 1 ? `<select data-action="car-pick" aria-label="Carro">${cars.map((c) => `<option value="${esc(c.id)}"${c.id === car.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
+    <div class="month-picker"><button class="btn icon" data-action="car-month" data-value="${addMonths(p, -1)}" aria-label="Mês anterior">‹</button><span class="month-label">${monthLabel(p)}</span><button class="btn icon" data-action="car-month" data-value="${addMonths(p, 1)}" aria-label="Próximo mês">›</button></div>
+    ${p !== t.slice(0, 7) ? `<button class="btn small" data-action="car-month" data-value="${t.slice(0, 7)}">Hoje</button>` : ''}<button class="btn small" data-action="car-add">+ Carro</button></div>`;
+
+  const m = carMonth(data, car, p, rules);
+  const loan = loanStatus(data, car, t, rules);
+  const acc = carAccum(data, car, t, rules);
+  const w = warranty(car, t);
+  const missing = missingInfo(car);
+
+  const kpis = `<div class="grid kpis">
+    <div class="card kpi"><div class="kpi-label">Custo de ${monthLabel(p)}</div><div class="kpi-value num">${brl(m.planned)}</div><div class="kpi-sub">previsto${m.real || m.hasData ? ` · real até agora ${brl(m.real)}` : ''}</div></div>
+    <div class="card kpi"><div class="kpi-label">Acumulado${acc.from ? ` desde ${monthLabel(acc.from)}` : ''}</div><div class="kpi-value num">${brl((acc.span?.real ?? 0) + acc.oneOffs)}</div><div class="kpi-sub">${acc.span ? `${brl(acc.span.real)} nos meses` : 'sem meses ainda'}${acc.oneOffs ? ` + ${brl(acc.oneOffs)} de gastos únicos` : ''}</div></div>
+    ${loan ? `<div class="card kpi"><div class="kpi-label">Parcelas</div><div class="kpi-value num">${loan.paid} de ${loan.count}</div><div class="kpi-sub">pagas · ${loan.remaining} restantes · falta ${brl(loan.left)}${loan.lastMonth ? ` · última em ${monthLabel(loan.lastMonth)}` : ''}</div></div>` : ''}
+    ${w ? `<div class="card kpi"><div class="kpi-label">Garantia</div><div class="kpi-value num">${w.monthsLeft ? plural(w.monthsLeft, 'mês', 'meses') : 'encerrada'}</div><div class="kpi-sub">até ${dateBR(w.end)}</div></div>` : ''}
+  </div>`;
+
+  const alerts: string[] = [];
+  if (missing.length) alerts.push(`Falta preencher: ${missing.join(', ')}. Enquanto isso, o que não tem valor fica fora do previsto e o que não tem mês vira reserva mensal. <button class="btn small" data-action="car-edit-open">Preencher</button>`);
+  if (w && w.loanAfter) {
+    const reserve = car.reserveMin || car.reserveMax ? ` Reserva sugerida: ${car.reserveMin && car.reserveMax ? `${brl(car.reserveMin)} a ${brl(car.reserveMax)}` : brl((car.reserveMin || car.reserveMax)!)}.` : '';
+    alerts.push(`A garantia acaba em ${dateBR(w.end)}: as últimas ${w.loanAfter} parcelas (${monthLabel(w.afterFrom!)} a ${monthLabel(w.afterTo!)}) ficam sem garantia de fábrica.${reserve} <button class="btn small" data-action="car-go-reserve">Ver Guardado</button>`);
+  } else if (w && w.monthsLeft > 0 && w.monthsLeft <= 6) alerts.push(`A garantia acaba em ${dateBR(w.end)} (faltam ${plural(w.monthsLeft, 'mês', 'meses')}): bom momento para uma revisão completa.`);
+  if (loan?.missing.length) alerts.push(`Parcela sem pagamento encontrado em ${loan.missing.map(monthLabel).join(', ')}. Se foi paga por outro banco, digite o valor real no mês; se aparece no extrato com outro nome, ajuste o texto que identifica a parcela.`);
+  const alertsHtml = alerts.length ? `<section class="card"><header><h2>Avisos</h2></header><ul class="bullets">${alerts.map((a) => `<li>${a}</li>`).join('')}</ul></section>` : '';
+
+  const monthCard = `<section class="card"><header><h2>${monthLabel(p)}: previsto × real</h2></header>
+    <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="right">Previsto</th><th class="right">Real</th><th class="right">Diferença</th></tr></thead>
+    <tbody>${m.rows.map((r) => rowHtml(r, car, p, m.hasData)).join('')}</tbody>
+    <tfoot><tr><td><b>Total</b></td><td class="num right"><b>${brl(m.planned)}</b></td><td class="num right"><b>${m.real || m.hasData ? brl(m.real) : '—'}</b></td><td class="num right">${m.real || m.hasData ? brl(m.real - m.plannedWithReal) : ''}</td></tr></tfoot></table></div>
+    <p class="note">${m.hasData ? 'O real vem das faturas e extratos deste mês (o número cinza no campo). Digite um valor para substituir; apague para voltar ao automático.' : 'Ainda não há fatura nem extrato deste mês: o real aparece quando você importar, ou digite o valor.'} A diferença do total compara só os itens que já têm real.</p></section>`;
+
+  const up = upcoming(car, t, 12);
+  const upCard = `<section class="card"><header><h2>Próximos vencimentos</h2><span class="muted small">12 meses</span></header>${
+    up.length
+      ? `<ul class="bullets">${up.map((u) => `<li><b>${monthLabel(u.period)}</b> — ${esc(u.name)}${u.value ? `: ${brl(u.value)}` : ''}</li>`).join('')}</ul>`
+      : '<p class="muted">Nenhum vencimento com mês definido. Preencha o mês do IPVA, do licenciamento e a data de retirada para ver aqui.</p>'
+  }</section>`;
+
+  const proj = carSpan(data, car, t.slice(0, 7), addMonths(t.slice(0, 7), 11), rules);
+  const projCard = `<section class="card"><header><h2>Próximos 12 meses</h2><span class="muted small">previsto: ${brl(proj.planned)} · média ${brl(Math.round(proj.planned / 12))}/mês</span></header>
+    ${columns(
+      proj.months.map((x) => ({ label: x.period, value: x.planned, count: x.rows.filter((r) => r.planned).length })),
+      { every: 2, labelFn: (b) => monthLabel(b.label).replace(/\/20(\d\d)$/, '/$1'), tipFn: (b) => `${monthLabel(b.label)}\n${brl(b.value)}\n${proj.months.find((x) => x.period === b.label)!.rows.filter((r) => r.planned).map((r) => `${r.name}: ${brl(r.planned!.value)}`).join('\n')}` },
+    )}</section>`;
+
+  // ano para trás
+  const startYear = (acc.from ?? t).slice(0, 4);
+  const years: string[] = [];
+  for (let y = +t.slice(0, 4) + 1; y >= +startYear - 1; y--) years.push(String(y));
+  if (!years.includes(ui.year)) ui.year = t.slice(0, 4);
+  const ys = carSpan(data, car, `${ui.year}-01`, `${ui.year}-12`, rules);
+  const byCost = new Map<string, { label: string; value: number; count: number }>();
+  for (const mm of ys.months) for (const r of mm.rows) if (r.real) byCost.set(r.id, { label: r.id === LOAN_ID ? 'Parcela' : r.id === OTHER_ID ? 'Outros do carro' : r.name, value: (byCost.get(r.id)?.value ?? 0) + r.real, count: (byCost.get(r.id)?.count ?? 0) + 1 });
+  const yearCard = `<section class="card"><header><h2>Ano</h2><select data-action="car-year" aria-label="Ano">${years.map((y) => `<option${y === ui.year ? ' selected' : ''}>${y}</option>`).join('')}</select></header>
+    <div class="table-wrap"><table class="data"><thead><tr><th>Mês</th><th class="right">Previsto</th><th class="right">Real</th><th class="right">Diferença</th></tr></thead><tbody>
+    ${ys.months
+      .map((x) => {
+        const has = x.hasData || Object.keys(car.actual?.[x.period] ?? {}).length > 0;
+        return `<tr><td><button class="btn small" data-action="car-month" data-value="${x.period}">${monthLabel(x.period)}</button></td><td class="num right">${x.planned ? brl(x.planned) : '<span class="muted">—</span>'}</td><td class="num right">${has ? brl(x.real) : '<span class="muted" title="Sem documentos neste mês">·</span>'}</td><td class="num right">${has && x.plannedWithReal ? brl(x.real - x.plannedWithReal) : ''}</td></tr>`;
+      })
+      .join('')}
+    </tbody><tfoot><tr><td><b>${ui.year}</b></td><td class="num right"><b>${brl(ys.planned)}</b></td><td class="num right"><b>${brl(ys.real)}</b></td><td class="num right muted small">${plural(ys.monthsWithReal, 'mês com real', 'meses com real')}</td></tr></tfoot></table></div>
+    ${byCost.size ? `<h3>Onde foi o dinheiro do carro em ${ui.year}</h3>${hbars([...byCost.values()].sort((a, b) => b.value - a.value), { total: sum([...byCost.values()].map((b) => b.value)) })}` : ''}
+    <p class="note">· = mês sem fatura/extrato e sem valor digitado (não conta no real). Clique num mês para abrir o previsto × real dele.</p></section>`;
+
+  return `${head(nav)}<div class="stack">${kpis}${alertsHtml}${monthCard}${upCard}${projCard}${yearCard}${editor(car, host)}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Eventos
+// ---------------------------------------------------------------------------
+
+export function carAction(action: string, el: HTMLElement, host: CarHost): boolean {
+  if (!action.startsWith('car-')) return false;
+  const data = host.data();
+  const car = selected(data);
+  const v = el.dataset.value ?? '';
+  switch (action) {
+    case 'car-add': {
+      const name = prompt('Apelido do carro (ex.: Nivus):')?.trim();
+      if (!name) return true;
+      const c = newCar(`k:${Date.now().toString(36)}`, name.slice(0, 60), todayIso().slice(0, 7));
+      (data.cars ??= []).push(c);
+      ui.car = c.id;
+      ui.edit = true;
+      host.persist();
+      break;
+    }
+    case 'car-month':
+      if (/^\d{4}-\d{2}$/.test(v)) ui.period = v;
+      break;
+    case 'car-edit-open':
+      ui.edit = true;
+      host.rerender();
+      document.getElementById('car-edit')?.scrollIntoView({ behavior: 'smooth' });
+      return true;
+    case 'car-edit-toggle':
+      // o <details> abre/fecha sozinho; só lembra o estado
+      ui.edit = !(el.parentElement as HTMLDetailsElement).open;
+      return true;
+    case 'car-go-reserve':
+      host.go('guardado');
+      return true;
+    default: {
+      if (!car) return true;
+      switch (action) {
+        case 'car-one-add':
+          car.oneOffs.push({ id: `o${Date.now().toString(36)}`, name: 'Gasto', amount: 0 });
+          break;
+        case 'car-one-del':
+          car.oneOffs = car.oneOffs.filter((o) => o.id !== v);
+          break;
+        case 'car-cost-add': {
+          const name = prompt('Nome do custo (ex.: Lavagem, Estacionamento mensal):')?.trim();
+          if (!name) return true;
+          car.costs.push({ id: `c${Date.now().toString(36)}`, name: name.slice(0, 60), every: 1, cats: [] });
+          break;
+        }
+        case 'car-cost-del': {
+          const id = el.dataset.cost!;
+          const c = car.costs.find((x) => x.id === id);
+          if (!c || !confirm(`Remover “${c.name}”? Os valores reais digitados para ele também saem.`)) return true;
+          car.costs = car.costs.filter((x) => x.id !== id);
+          for (const m of Object.values(car.actual ?? {})) delete m[id];
+          break;
+        }
+        case 'car-del':
+          if (!confirm(`Excluir “${car.name}” e tudo o que foi digitado dele? As faturas e extratos não são afetados.`)) return true;
+          data.cars = (data.cars ?? []).filter((x) => x.id !== car.id);
+          if (!data.cars.length) delete data.cars;
+          ui.car = '';
+          break;
+        default:
+          return false;
+      }
+      host.persist();
+    }
+  }
+  host.rerender();
+  return true;
+}
+
+function parseValue(kind: string | undefined, raw: string): number | string | undefined {
+  const s = raw.trim();
+  if (!s) return undefined;
+  if (kind === 'money') {
+    const c = parseMoney(s);
+    return c !== null && c >= 0 ? c : undefined;
+  }
+  if (kind === 'int') {
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  }
+  if (kind === 'pct') {
+    const n = Number(s.replace(',', '.'));
+    return Number.isFinite(n) && n > 0 && n <= 100 ? n : undefined;
+  }
+  return s;
+}
+
+function setPath(car: Car, path: string, value: number | string | undefined): void {
+  const [head, id, key] = path.split('.');
+  const put = (o: Record<string, unknown>, k: string) => {
+    if (value === undefined) delete o[k];
+    else o[k] = value;
+  };
+  if (head === 'loan') {
+    const l = (car.loan ??= { amount: 0, count: 0 }) as unknown as Record<string, unknown>;
+    put(l, id);
+    if (!car.loan.amount && !car.loan.count && !car.loan.first && !car.loan.match) delete car.loan;
+  } else if (head === 'cost') {
+    const c = car.costs.find((x) => x.id === id);
+    if (!c) return;
+    if (key === 'cats') c.cats = String(value ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    else if (key === 'name') c.name = String(value ?? '').slice(0, 60) || c.name;
+    else if (key === 'every') c.every = typeof value === 'number' && value >= 1 ? value : 1;
+    else put(c as unknown as Record<string, unknown>, key);
+  } else if (head === 'one') {
+    const o = car.oneOffs.find((x) => x.id === id);
+    if (!o) return;
+    if (key === 'amount') o.amount = typeof value === 'number' ? value : 0;
+    else if (key === 'name') o.name = String(value ?? '').slice(0, 60) || o.name;
+    else put(o as unknown as Record<string, unknown>, key);
+  } else if (head === 'name') car.name = String(value ?? '').slice(0, 60) || car.name;
+  else put(car as unknown as Record<string, unknown>, head);
+}
+
+export function carChange(action: string, el: HTMLInputElement | HTMLSelectElement, host: CarHost): boolean {
+  if (!action.startsWith('car-')) return false;
+  const data = host.data();
+  const car = selected(data);
+  switch (action) {
+    case 'car-pick':
+      ui.car = el.value;
+      break;
+    case 'car-year':
+      ui.year = el.value;
+      break;
+    case 'car-actual': {
+      if (!car) return true;
+      const p = el.dataset.period!;
+      const id = el.dataset.cost!;
+      const c = el.value.trim() ? parseMoney(el.value) : null;
+      if (el.value.trim() && (c === null || c < 0)) {
+        toast('Valor inválido. Use, por exemplo, 2.150,00.', 'error');
+        return true;
+      }
+      const a = (car.actual ??= {});
+      if (c === null) {
+        delete a[p]?.[id];
+        if (a[p] && !Object.keys(a[p]).length) delete a[p];
+      } else (a[p] ??= {})[id] = c;
+      if (!Object.keys(a).length) delete car.actual;
+      host.persist();
+      break;
+    }
+    case 'car-set': {
+      if (!car) return true;
+      const path = el.dataset.field!;
+      const value = parseValue(el.dataset.kind, el.value);
+      if (el.value.trim() && value === undefined) {
+        toast('Valor inválido.', 'error');
+        return true;
+      }
+      setPath(car, path, value);
+      host.persist();
+      break;
+    }
+    default:
+      return false;
+  }
+  host.rerender();
+  return true;
+}

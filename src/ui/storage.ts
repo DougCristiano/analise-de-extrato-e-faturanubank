@@ -3,6 +3,7 @@ import { emptyData } from '../core/analysis.ts';
 import { fixRules } from '../core/categories.ts';
 import { defaultAreas, OTHER_AREA, OUT_OF_INCOME } from '../core/house.ts';
 import { parseFilter, PRESETS } from '../core/explore.ts';
+import type { Car, CarCost, CarLoan, CarOneOff } from '../core/types.ts';
 
 const KEY = 'raiox:data:v1';
 const PREFS = 'raiox:prefs:v1';
@@ -112,6 +113,8 @@ export function sanitize(raw: unknown): AppData {
     }))
     .slice(0, 50);
   if (saved.length) base.savedFilters = saved;
+  const cars = sanitizeCars(o.cars);
+  if (cars.length) base.cars = cars;
   return base;
 }
 
@@ -240,4 +243,70 @@ export function setTheme(t: 'light' | 'dark'): void {
 
 export function backupJson(d: AppData): string {
   return JSON.stringify({ app: 'raio-x-da-fatura', exportedAt: new Date().toISOString(), ...d }, null, 2);
+}
+
+// ----- Meu carro -----
+const isCents = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e12;
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isMonth = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}$/.test(v);
+const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+
+export function sanitizeCars(raw: unknown): Car[] {
+  if (!Array.isArray(raw)) return [];
+  const ids = new Set<string>();
+  return raw
+    .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && typeof c.id === 'string' && !!c.id)
+    .filter((c) => !ids.has(c.id as string) && !!ids.add(c.id as string))
+    .slice(0, 10)
+    .map((c): Car => {
+      const costIds = new Set<string>();
+      const costs: CarCost[] = (Array.isArray(c.costs) ? c.costs : [])
+        .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof x.id === 'string' && !!x.id && !costIds.has(x.id) && !!costIds.add(x.id))
+        .slice(0, 30)
+        .map((x) => ({
+          id: (x.id as string).slice(0, 40),
+          name: str(x.name, 60) || 'Custo',
+          every: typeof x.every === 'number' && Number.isInteger(x.every) && x.every >= 1 && x.every <= 120 ? x.every : 1,
+          cats: [...new Set((Array.isArray(x.cats) ? x.cats : []).filter((k): k is string => typeof k === 'string' && !!k).map((k) => k.slice(0, 80)))],
+          ...(isCents(x.amount) ? { amount: x.amount } : {}),
+          ...(isCents(x.min) ? { min: x.min } : {}),
+          ...(isCents(x.max) ? { max: x.max } : {}),
+          ...(typeof x.pct === 'number' && x.pct > 0 && x.pct <= 100 ? { pct: Math.round(x.pct * 100) / 100 } : {}),
+          ...(isMonth(x.start) ? { start: x.start } : {}),
+          ...(typeof x.afterPickup === 'number' && Number.isInteger(x.afterPickup) && x.afterPickup >= 0 && x.afterPickup <= 240 ? { afterPickup: x.afterPickup } : {}),
+          ...(typeof x.splits === 'number' && Number.isInteger(x.splits) && x.splits >= 1 && x.splits <= 12 ? { splits: x.splits } : {}),
+          ...(str(x.match, 120) ? { match: str(x.match, 120) } : {}),
+        }));
+      const oneOffs: CarOneOff[] = (Array.isArray(c.oneOffs) ? c.oneOffs : [])
+        .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof x.id === 'string' && isCents(x.amount))
+        .slice(0, 50)
+        .map((x) => ({ id: (x.id as string).slice(0, 40), name: str(x.name, 60) || 'Gasto', amount: x.amount as number, ...(isDay(x.date) ? { date: x.date } : {}) }));
+      const l = c.loan as Record<string, unknown> | undefined;
+      const loan: CarLoan | undefined =
+        l && typeof l === 'object' && isCents(l.amount) && typeof l.count === 'number' && Number.isInteger(l.count) && l.count >= 1 && l.count <= 120
+          ? { amount: l.amount, count: l.count, ...(isDay(l.first) ? { first: l.first } : {}), ...(str(l.match, 120) ? { match: str(l.match, 120) } : {}) }
+          : undefined;
+      const valid = new Set(['parcela', 'outros', ...costs.map((x) => x.id)]);
+      const actual: Record<string, Record<string, number>> = {};
+      for (const [p, m] of Object.entries(c.actual && typeof c.actual === 'object' ? (c.actual as Record<string, unknown>) : {})) {
+        if (!isMonth(p) || !m || typeof m !== 'object') continue;
+        const row = Object.fromEntries(Object.entries(m as Record<string, unknown>).filter(([k, v]) => valid.has(k) && isCents(v))) as Record<string, number>;
+        if (Object.keys(row).length) actual[p] = row;
+      }
+      return {
+        id: (c.id as string).slice(0, 40),
+        name: str(c.name, 60) || 'Carro',
+        costs,
+        oneOffs,
+        ...(str(c.model, 120) ? { model: str(c.model, 120) } : {}),
+        ...(isCents(c.price) ? { price: c.price } : {}),
+        ...(isDay(c.pickup) ? { pickup: c.pickup } : {}),
+        ...(isMonth(c.created) ? { created: c.created } : {}),
+        ...(typeof c.warrantyYears === 'number' && Number.isInteger(c.warrantyYears) && c.warrantyYears >= 0 && c.warrantyYears <= 20 ? { warrantyYears: c.warrantyYears } : {}),
+        ...(loan ? { loan } : {}),
+        ...(Object.keys(actual).length ? { actual } : {}),
+        ...(isCents(c.reserveMin) ? { reserveMin: c.reserveMin } : {}),
+        ...(isCents(c.reserveMax) ? { reserveMax: c.reserveMax } : {}),
+      };
+    });
 }
