@@ -55,7 +55,7 @@ function rowHtml(r: CarRow, car: Car, period: string, hasData: boolean): string 
   const diffCell = diff === undefined ? '<span class="muted">—</span>' : `<span class="${diff > 0 ? 'lvl-text lvl-over' : diff < 0 ? 'lvl-text lvl-ok' : ''}">${diff > 0 ? '+' : ''}${brl(diff)}</span>`;
   return `<tr><td><b>${esc(name)}</b>${r.txs.length ? `<div class="muted small" data-tip="${esc(tip)}">${plural(r.txs.length, 'lançamento')} no extrato/fatura</div>` : ''}${r.manual !== undefined ? '<div class="muted small">valor digitado</div>' : ''}</td>
     <td class="num right">${plannedCell(r)}</td>
-    <td class="right"><input class="num money-input" type="text" inputmode="decimal" data-action="car-actual" data-cost="${esc(r.id)}" data-period="${period}" value="${r.manual !== undefined ? money(r.manual) : ''}" placeholder="${placeholder}" aria-label="Valor real de ${esc(name)}"></td>
+    <td class="right"><input class="num car-money" type="text" inputmode="decimal" data-action="car-actual" data-cost="${esc(r.id)}" data-period="${period}" value="${r.manual !== undefined ? money(r.manual) : ''}" placeholder="${placeholder}" aria-label="Valor real de ${esc(name)}"></td>
     <td class="num right">${diffCell}</td></tr>`;
 }
 
@@ -86,7 +86,7 @@ function costEditor(car: Car, c: CarCost): string {
 function editor(car: Car, host: CarHost): string {
   const cats = host.categories();
   const l = car.loan;
-  return `<details class="card no-print" id="car-edit"${ui.edit ? ' open' : ''}><summary data-action="car-edit-toggle"><h2 style="display:inline">Cadastro do carro</h2> <span class="muted small">tudo é opcional e pode ser preenchido depois</span></summary>
+  return `<details class="card no-print" id="car-edit"${ui.edit ? ' open' : ''}><summary data-action="car-edit-toggle"><h2 style="display:inline">Cadastro do carro</h2> <span class="muted small">tudo é opcional: preencha o que já sabe, o resto depois (clique para abrir ou fechar)</span></summary>
     <datalist id="car-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
     <h3>Carro</h3>
     <div class="filters exp-filters">
@@ -106,7 +106,7 @@ function editor(car: Car, host: CarHost): string {
       ${field('Texto que identifica a parcela no extrato', input('car-set', l?.match ?? '', 'data-field="loan.match" placeholder="ex.: volkswagen | banco vw"'), 'nome do banco no boleto ou débito')}
     </div>
     <h3>Gastos únicos <span class="muted small">(entrada, acessórios: entram no acumulado, não no mês)</span></h3>
-    ${car.oneOffs.length ? `<table class="data"><tbody>${car.oneOffs.map((o) => `<tr><td>${input('car-set', o.name, `data-field="one.${o.id}.name" aria-label="Nome"`)}</td><td>${moneyIn(`one.${o.id}.amount`, o.amount)}</td><td><input type="date" data-action="car-set" data-field="one.${o.id}.date" value="${esc(o.date ?? '')}" aria-label="Data"></td><td><button class="btn small" data-action="car-one-del" data-value="${esc(o.id)}" aria-label="Remover">×</button></td></tr>`).join('')}</tbody></table>` : ''}
+    ${car.oneOffs.length ? `<table class="data"><thead><tr><th>O quê</th><th>Valor (R$)</th><th>Data</th><th></th></tr></thead><tbody>${car.oneOffs.map((o) => `<tr><td>${input('car-set', o.name, `data-field="one.${o.id}.name" aria-label="Nome"`)}</td><td>${moneyIn(`one.${o.id}.amount`, o.amount)}</td><td><input type="date" data-action="car-set" data-field="one.${o.id}.date" value="${esc(o.date ?? '')}" aria-label="Data"></td><td><button class="btn small" data-action="car-one-del" data-value="${esc(o.id)}" aria-label="Remover">×</button></td></tr>`).join('')}</tbody></table>` : ''}
     <button class="btn small" data-action="car-one-add">+ Gasto único</button>
     <h3>Custos previstos</h3>
     <div class="stack">${car.costs.map((c) => costEditor(car, c)).join('')}</div>
@@ -192,7 +192,11 @@ export function renderCar(host: CarHost): string {
     ${byCost.size ? `<h3>Onde foi o dinheiro do carro em ${ui.year}</h3>${hbars([...byCost.values()].sort((a, b) => b.value - a.value), { total: sum([...byCost.values()].map((b) => b.value)) })}` : ''}
     <p class="note">· = mês sem fatura/extrato e sem valor digitado (não conta no real). Clique num mês para abrir o previsto × real dele.</p></section>`;
 
-  return `${head(nav)}<div class="stack">${kpis}${alertsHtml}${monthCard}${upCard}${projCard}${yearCard}${editor(car, host)}</div>`;
+  // recém-cadastrado ou editando: o cadastro vem primeiro; depois, fica no fim
+  const setupFirst = ui.edit || missing.length >= 4;
+  if (setupFirst) ui.edit = true;
+  const ed = editor(car, host);
+  return `${head(nav)}<div class="stack">${setupFirst ? ed : ''}${kpis}${alertsHtml}${monthCard}${upCard}${projCard}${yearCard}${setupFirst ? '' : ed}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -206,9 +210,8 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
   const v = el.dataset.value ?? '';
   switch (action) {
     case 'car-add': {
-      const name = prompt('Apelido do carro (ex.: Nivus):')?.trim();
-      if (!name) return true;
-      const c = newCar(`k:${Date.now().toString(36)}`, name.slice(0, 60), todayIso().slice(0, 7));
+      const n = (data.cars ?? []).length;
+      const c = newCar(`k:${Date.now().toString(36)}`, n ? `Carro ${n + 1}` : 'Meu carro', todayIso().slice(0, 7));
       (data.cars ??= []).push(c);
       ui.car = c.id;
       ui.edit = true;

@@ -83,4 +83,13 @@ test('sem extrato nos meses anteriores não diz que a área "começou"', () => {
   assertEq(Math.round(kids.ofIncome! * 1000), 40, 'só meses com renda');
 });
 
+test('padrões usam só meses completos; média da renda só nos meses com renda', () => {
+  const data = sample();
+  data.statements = data.statements.filter((s) => !(s.kind === 'extrato' && s.period === '2026-06'));
+  const y = yearView(data, '2026', undefined, (p) => p);
+  assert(!y.insights.some((s) => s.startsWith('Alimentação: 2026-06')), 'junho sem extrato não vira pico: ' + y.insights.join(' | '));
+  assertEq(y.totals.incomeMonths, 4);
+  assertEq(y.totals.months, 5);
+});
+
 await done();

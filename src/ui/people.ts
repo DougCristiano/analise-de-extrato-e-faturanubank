@@ -39,7 +39,7 @@ function setupCard(data: AppData): string {
   return `<section class="card"><header><h2>Quem faz parte da família?</h2></header>
     <p class="muted">Cadastre cada pessoa (você, quem divide o cartão, quem tem conta no Nubank Família…). O app separa:</p>
     <ul class="bullets">
-      <li><b>Cartão:</b> pelo nome do portador e pelo final do cartão adicional na fatura.</li>
+      <li><b>Cartão:</b> pelo nome de quem usou o cartão (o titular ou quem tem cartão adicional) e pelo final do cartão, que aparecem na fatura.</li>
       <li><b>Conta:</b> diga de quem é cada extrato — as entradas dele viram a renda dessa pessoa.</li>
       <li><b>Pix entre vocês</b> (com nome e sobrenome cadastrados) não conta como gasto nem como renda da casa: o dinheiro só mudou de conta.</li>
     </ul>
@@ -51,8 +51,8 @@ function setupCard(data: AppData): string {
 function addForm(): string {
   return `<div class="goal-form fam-add">
     <label>Nome<input type="text" id="fam-name" placeholder="Ex.: Douglas, Mariana, Mãe" maxlength="60"></label>
-    <label class="grow">Nome no banco (separe por vírgula)<input type="text" id="fam-aliases" placeholder="DOUGLAS C SILVA" maxlength="200"></label>
-    <label>Finais de cartão<input type="text" id="fam-cards" placeholder="1234" maxlength="40" inputmode="numeric"></label>
+    <label class="grow">Nome como aparece na fatura/Pix (opcional; separe por vírgula)<input type="text" id="fam-aliases" placeholder="ex.: ANA P SOUZA" maxlength="200"></label>
+    <label>Final do cartão (opcional)<input type="text" id="fam-cards" placeholder="ex.: 1234" maxlength="40" inputmode="numeric"></label>
     <div class="row-actions"><button class="btn primary" data-action="fam-add">Adicionar</button></div>
   </div>`;
 }
@@ -82,7 +82,7 @@ function docsTable(data: AppData, host: FamilyHost): string {
   if (!sts.length) return '<p class="muted">Importe faturas e extratos para dizer de quem é cada um.</p>';
   return `<div class="table-wrap"><table class="data fam-docs"><thead><tr><th>Documento</th><th>De quem é</th></tr></thead><tbody>${sts
     .map(
-      (s) => `<tr><td><div class="desc">${esc(host.docTitle(s.id))}</div><div class="muted small">${s.kind === 'fatura' ? 'titular do cartão (lançamentos sem portador reconhecido)' : 'dono da conta (entradas viram renda dessa pessoa)'}</div></td><td>${ownerSelect(data, s.id)}</td></tr>`,
+      (s) => `<tr><td><div class="desc">${esc(host.docTitle(s.id))}</div><div class="muted small">${s.kind === 'fatura' ? 'de quem é este cartão (compras sem nome reconhecido ficam com essa pessoa)' : 'de quem é esta conta (as entradas viram renda dessa pessoa)'}</div></td><td>${ownerSelect(data, s.id)}</td></tr>`,
     )
     .join('')}</tbody></table></div>`;
 }
@@ -119,7 +119,7 @@ export function renderFamily(host: FamilyHost): string {
   const internalRows = rows.filter((r) => r.sentInternal || r.receivedInternal);
   return `${head}
   <div class="stack">
-    ${noOwner ? `<div class="callout warn"><span class="ico">●</span><span>${plural(noOwner, 'documento está', 'documentos estão')} sem dono — os lançamentos deles ficam em “Sem pessoa definida”. Escolha abaixo em “De quem é cada documento”.</span></div>` : ''}
+    ${noOwner ? `<div class="callout warn"><span class="ico">●</span><span>${plural(noOwner, 'fatura ou extrato está', 'faturas e extratos estão')} sem pessoa definida — os gastos ficam em “Sem pessoa definida”. Escolha abaixo em “De quem é cada fatura e extrato”, ou marque tudo de uma vez: <select data-action="fam-owner-all" aria-label="Marcar todos como de"><option value="">Marcar todos como de…</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></span></div>` : ''}
     ${rows.length ? `<div class="grid kpis">${rows.map((r) => personCard(r, total, r.id === ui.focus)).join('')}</div>` : `<p class="muted">Nada em ${month ? monthLabel(month) : 'este mês'}.</p>`}
     <div class="grid two">
       ${
@@ -132,8 +132,8 @@ export function renderFamily(host: FamilyHost): string {
     </div>
     <div class="grid two">
       <section class="card"><header><h2>Quem é quem</h2></header>${peopleTable(people)}<h3 class="sub-h">Adicionar pessoa</h3>${addForm()}
-        <p class="note">“Nome no banco” serve para reconhecer o portador do cartão e os Pix entre vocês (precisa do nome e do sobrenome). Um lançamento específico pode ser trocado de pessoa pelo botão de etiqueta.</p></section>
-      <section class="card"><header><h2>De quem é cada documento</h2></header>${docsTable(data, host)}</section>
+        <p class="note">O nome como aparece na fatura serve para reconhecer quem usou o cartão e os Pix entre vocês (precisa do nome e do sobrenome). Um lançamento específico pode ser trocado de pessoa pelo botão “Anotar”.</p></section>
+      <section class="card"><header><h2>De quem é cada fatura e extrato</h2></header>${docsTable(data, host)}</section>
     </div>
     ${holdersCard(data)}
   </div>`;
@@ -224,6 +224,20 @@ export function familyChange(action: string, el: HTMLInputElement | HTMLSelectEl
       else if (f === 'cards') p.cards = cardsOf(el.value);
       host.persist();
       setTimeout(() => host.rerender(), 0);
+      return true;
+    }
+    case 'fam-owner-all': {
+      if (!el.value) return true;
+      const owners = (data.owners ??= {});
+      let n = 0;
+      for (const st of data.statements)
+        if (!owners[st.id]) {
+          owners[st.id] = el.value;
+          n++;
+        }
+      host.persist();
+      host.rerender();
+      toast(`${plural(n, 'fatura/extrato marcado', 'faturas/extratos marcados')} como de ${data.people?.find((p) => p.id === el.value)?.name ?? ''}.`);
       return true;
     }
     case 'fam-owner': {

@@ -192,7 +192,7 @@ function noteBadges(n: TxNote | undefined, amount: number): string[] {
 }
 
 export function noteButton(id: string, has: boolean): string {
-  return `<button type="button" class="btn small note-btn${has ? ' on' : ''}" data-action="tx-note" data-value="${esc(id)}" title="Etiquetas, nota e divisão" aria-label="Etiquetas, nota e divisão">${ICON_NOTE}</button>`;
+  return `<button type="button" class="btn small note-btn${has ? ' on' : ''}" data-action="tx-note" data-value="${esc(id)}" title="Etiquetas, nota e dividir com alguém" aria-label="Anotar: etiquetas, nota e dividir">${ICON_NOTE}<span class="note-lbl">${has ? 'Anotado' : 'Anotar'}</span></button>`;
 }
 
 export { noteBadges };
@@ -275,11 +275,11 @@ export function renderEntries(host: PlanHost): string {
         <tfoot><tr><td colspan="4">${plural(list.length, 'lançamento')}${list.length !== counted.length ? ` · ${list.length - counted.length} já no documento importado` : ''}</td><td class="num">${brl(spent - inc)}</td></tr></tfoot>
       </table></div>`
     : `<p class="muted">${all.length ? `Nada anotado em ${month ? monthLabel(month) : 'este mês'}.` : 'Nenhum lançamento manual ainda.'}</p>`;
-  return `<div class="page-head"><div><h1>Lançamentos</h1><div class="meta">Anote gastos em dinheiro, de outros bancos ou que ainda não chegaram na fatura. Quando o extrato ou a fatura trouxer o mesmo valor (até 6 dias depois), o app junta os dois — não conta duas vezes.</div></div>${host.monthPicker()}</div>
+  return `<div class="page-head"><div><h1>Anotar gastos</h1><div class="meta">Anote gastos em dinheiro, de outros bancos ou que ainda não chegaram na fatura. Quando o extrato ou a fatura trouxer o mesmo valor (até 6 dias depois), o app junta os dois — não conta duas vezes.</div></div>${host.monthPicker()}</div>
   <div class="stack">
     <section class="card"><header><h2>Anotar</h2><span class="sub">Enter para salvar · atalho: tecla N em qualquer tela</span></header>${quickForm(host, true)}</section>
     <section class="card"><header><h2>${month ? monthLabel(month) : 'Lançamentos'}</h2><span class="sub">${spent ? `gastos ${brl(spent)}` : ''}${inc ? ` · entradas ${brl(inc)}` : ''}</span></header>${table}</section>
-    ${receivablesCard(data, false) || `<section class="card"><header><h2>A receber</h2></header><p class="muted">Dividiu uma conta? Abra as anotações do lançamento (ícone de etiqueta) e marque “Dividir”. O que a outra pessoa deve aparece aqui, e só a sua parte entra no gasto do mês.</p></section>`}
+    ${receivablesCard(data, false) || `<section class="card"><header><h2>A receber</h2></header><p class="muted">Dividiu uma conta? Clique em “Anotar”, ao lado do lançamento, e marque “Dividir este gasto”. O que a outra pessoa deve aparece aqui, e só a sua parte entra no gasto do mês.</p></section>`}
   </div>`;
 }
 
@@ -349,7 +349,7 @@ export function renderGoals(host: PlanHost): string {
       </div>`
     : '';
   const form = ui.newGoal || !goals.length ? `<section class="card"><header><h2>Nova meta</h2></header>${goalForm()}</section>` : '';
-  return `<div class="page-head"><div><h1>Metas</h1><div class="meta">Quanto você quer juntar e até quando. O app calcula quanto guardar por mês e compara com a sobra prevista em Próximos meses.</div></div>
+  return `<div class="page-head"><div><h1>Objetivos</h1><div class="meta">Objetivos com nome e prazo (viagem, troca do carro, reforma): quanto juntar e até quando. O app calcula quanto guardar por mês para cada um. Para a reserva da casa e quanto guardar por mês em % da renda, use Guardado; para limites de gasto, Áreas e metas.</div></div>
     <div class="head-actions">${goals.length && !ui.newGoal ? '<button class="btn primary" data-action="g-new">Nova meta</button>' : ''}</div></div>
   <div class="stack">
     ${kpis}

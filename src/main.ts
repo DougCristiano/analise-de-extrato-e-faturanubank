@@ -38,10 +38,10 @@ const TAB_LABELS: Record<Tab, string> = {
   guardado: 'Guardado',
   areas: 'Áreas e metas',
   area: 'Área',
-  inicio: 'Resumo do mês',
-  lancamentos: 'Lançamentos',
+  inicio: 'Resumo pelos documentos',
+  lancamentos: 'Anotar gastos',
   familia: 'Família',
-  metas: 'Metas',
+  metas: 'Objetivos',
   orcamentos: 'Orçamentos',
   projecao: 'Próximos meses',
   assistente: 'Assistente',
@@ -49,8 +49,8 @@ const TAB_LABELS: Record<Tab, string> = {
   parcelas: 'Parcelas',
   assinaturas: 'Assinaturas',
   transacoes: 'Transações',
-  historico: 'Histórico',
-  regras: 'Regras',
+  historico: 'Arquivos importados',
+  regras: 'Configurações',
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -137,7 +137,8 @@ function selected(): Statement | undefined {
 }
 
 function docTitle(s: Statement): string {
-  if (s.kind === 'fatura') return `Fatura ${monthLabel(s.period)}`;
+  // a fatura leva o mês das compras; o vencimento é no mês seguinte
+  if (s.kind === 'fatura') return `Fatura de ${monthLabel(s.period)}${s.dueDate ? ` (vence ${dateShort(s.dueDate)})` : ''}`;
   return `Extrato ${s.startDate ? dateShort(s.startDate) : ''} – ${s.endDate ? dateBR(s.endDate) : ''}`;
 }
 
@@ -296,10 +297,10 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('ano')}${navItem('explorar')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('carro')}${navItem('guardado')}${navItem('areas')}${navItem('familia')}</div>
-      <div class="nav-group"><div class="nav-title">Documentos</div>${navItem('inicio')}${navItem('lancamentos')}${navItem('orcamentos')}${navItem('metas')}${navItem('projecao')}${navItem('assistente')}</div>
-      ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Documento</div><select class="doc-select" data-action="select-doc" aria-label="Documento aberto">${docOptions}</select>${docNav}</div>` : ''}
-      <div class="nav-group"><div class="nav-title">Geral</div>${navItem('historico')}${navItem('regras')}</div>
+      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('guardado')}${navItem('areas')}${navItem('carro')}${navItem('familia')}${navItem('lancamentos')}</div>
+      <div class="nav-group"><div class="nav-title">Análise</div>${navItem('ano')}${navItem('explorar')}${navItem('projecao')}</div>
+      ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Fatura ou extrato aberto</div><select class="doc-select" data-action="select-doc" aria-label="Fatura ou extrato aberto">${docOptions}</select>${docNav}</div>` : ''}
+      <div class="nav-group"><div class="nav-title">Mais</div>${navItem('historico')}${navItem('regras')}${navItem('inicio')}${navItem('orcamentos')}${navItem('metas')}${navItem('assistente')}</div>
     </nav>
     <div class="side-foot">${ICON_LOCK}<span>${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste computador'}</span>${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}</div>
   </aside>`;
@@ -496,7 +497,7 @@ function renderHome(): string {
     )
     .join('')}</ul></section>`;
 
-  return `<div class="page-head"><div><h1>Início</h1><div class="meta">Fatura do cartão e extrato da conta de ${monthLabel(monthSel)} juntos, sem contar o pagamento da fatura duas vezes.</div></div>${monthPicker()}</div>
+  return `<div class="page-head"><div><h1>Resumo pelos documentos</h1><div class="meta">Fatura do cartão e extrato da conta de ${monthLabel(monthSel)} juntos, sem contar o pagamento da fatura duas vezes, por categoria. A visão principal da casa (renda, áreas e metas) é o Painel da casa.</div></div>${monthPicker()}</div>
   <div class="stack">
     <div class="grid hero-row">${hero}<div class="grid kpis">${kpis.join('')}</div></div>
     <div class="grid home">
@@ -611,7 +612,7 @@ function renderBudgets(): string {
     .join('');
 
   const unb = bs.unbudgeted.reduce((s, b) => s + b.value, 0);
-  return `<div class="page-head"><div><h1>Orçamentos</h1><div class="meta">Limite mensal por categoria. O uso é calculado com a fatura e o extrato do mês${monthSel ? ` (${monthLabel(monthSel)})` : ''}.</div></div>
+  return `<div class="page-head"><div><h1>Orçamentos</h1><div class="meta">Limite em R$ por categoria (ex.: Delivery até R$ 300), para quem quer um controle mais fino. O limite principal da casa é a meta de cada área em % da renda, em Áreas e metas. O uso é calculado com a fatura e o extrato do mês${monthSel ? ` (${monthLabel(monthSel)})` : ''}.</div></div>
     <div class="head-actions">${monthPicker()}<button class="btn" data-action="budget-suggest" title="Preenche as categorias sem limite com a média arredondada">Sugerir pela média</button>${Object.keys(budgets).length ? '<button class="btn danger" data-action="budget-clear">Limpar</button>' : ''}</div></div>
   <div class="stack">
     <div class="grid kpis">
@@ -932,7 +933,7 @@ function txRow(t: TxView, cats: string[]): string {
   const fixedCat = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
   const catCell = fixedCat
     ? `<span class="muted">${esc(t.category)}</span>`
-    : `<select data-action="set-cat" data-key="${esc(t.key)}"${t.note?.category ? ` data-id="${esc(t.id)}"` : ''} aria-label="Categoria de ${esc(t.desc)}">${cats
+    : `<select data-action="set-cat" data-key="${esc(t.key)}" data-name="${esc(t.subName ?? t.desc)}"${t.note?.category ? ` data-id="${esc(t.id)}"` : ''} aria-label="Categoria de ${esc(t.desc)}" title="Vale para todas as compras desta loja, em todos os meses">${cats
         .map((c) => `<option${c === t.category ? ' selected' : ''}>${esc(c)}</option>`)
         .join('')}<option value="__new__">+ Nova categoria…</option></select>`;
   const canSub = t.type === 'compra' || t.type === 'encargo';
@@ -950,7 +951,7 @@ function renderTxTable(a: Analysis): string {
   const cats = categoryOptions();
   const total = rows.reduce((s, t) => s + t.amount, 0);
   return `<div class="table-wrap"><table class="data tx">
-    <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="right">Assinatura</th><th class="num">Valor</th></tr></thead>
+    <thead><tr><th>Data</th><th>Descrição</th><th>Categoria <span class="muted small">(vale para a loja toda)</span></th><th class="right">Assinatura</th><th class="num">Valor</th></tr></thead>
     <tbody>${rows.length ? rows.map((t) => txRow(t, cats)).join('') : '<tr><td colspan="5" class="muted">Nenhum lançamento com esses filtros.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="4">${plural(rows.length, 'lançamento')}</td><td class="num">${brl(total)}</td></tr></tfoot>
   </table></div>`;
@@ -1080,7 +1081,7 @@ function renderHistory(): string {
       </tr>`;
     })
     .join('');
-  return `<div class="page-head"><div><h1>Histórico</h1><div class="meta">${plural(data.statements.length, 'documento importado', 'documentos importados')}</div></div>${toggle}</div>
+  return `<div class="page-head"><div><h1>Arquivos importados</h1><div class="meta">${plural(data.statements.length, 'documento importado', 'documentos importados')}</div></div>${toggle}</div>
   <div class="stack">
     ${card(histKind === 'fatura' ? 'Gasto por fatura' : 'Gasto por extrato', chart)}
     <section class="card"><header><h2>Categorias mês a mês</h2><span class="sub">▲▼ variação em relação ao anterior</span></header>
@@ -1098,38 +1099,41 @@ function renderRules(): string {
   const { rules, errors } = parseRules(text);
   const overrides = Object.entries(data.overrides).sort((a, b) => a[0].localeCompare(b[0]));
   const subs = Object.entries(data.subs).sort((a, b) => a[0].localeCompare(b[0]));
-  return `<div class="page-head"><div><h1>Regras e preferências</h1><div class="meta">Tudo fica salvo apenas neste computador.</div></div></div>
-  <div class="grid main-side">
-    <section class="card"><header><h2>Regras de categoria</h2><span class="sub">${plural(rules.length, 'regra')}</span></header>
-      <p class="note" style="margin-top:0">Uma por linha: <code>trecho =&gt; Categoria</code>. A primeira que casar vence; acentos e maiúsculas são ignorados; <code>~</code> no início usa expressão regular (ex.: <code>~\\btim\\b =&gt; Internet e telefone</code>). Linhas com <code>#</code> são comentários.</p>
+  return `<div class="page-head"><div><h1>Configurações</h1><div class="meta">Seus dados, a senha e como o app escolhe as categorias.</div></div></div>
+  <div class="stack">
+    <section class="card"><header><h2>Guardar meus dados</h2></header>
+      <p style="margin-top:0">Tudo fica só neste navegador, neste computador. Para não perder: <b>arquivo de dados</b> = o app salva sozinho, a cada mudança, num arquivo seu (ex.: numa pasta do Google Drive); <b>backup</b> = uma cópia que você baixa quando quiser e guarda.</p>
+    </section>
+    <div class="grid two">
+      ${dataFileCard()}
+      <section class="card"><header><h2>Backup</h2></header>
+        <p class="note" style="margin-top:0">Baixe uma cópia de tudo (faturas, extratos, escolhas e cadastros) para guardar ou levar para outro computador. “Importar backup” troca os dados deste computador pelos do arquivo.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" data-action="backup-export">Baixar backup${vaultEnabled() ? ' (sem senha)' : ''}</button>
+          ${vaultEnabled() ? '<button class="btn" data-action="backup-export-enc">Baixar backup com senha</button>' : ''}
+          <button class="btn" data-action="backup-import">Importar backup</button>
+          <button class="btn danger" data-action="wipe">Apagar tudo</button>
+        </div>
+      </section>
+      ${securityCard()}
+      ${updaterCard(host)}
+    </div>
+    <section class="card"><header><h2>Categorias que você escolheu</h2><span class="sub">valem para todas as compras da loja e têm prioridade sobre as regras</span></header>
+      <div class="scroll">${overrides.length ? overrides.map(([k, v]) => `<div class="kv"><code title="${esc(k)}">${esc(k)}</code><span>${esc(v)} <button class="btn small" data-action="override-remove" data-key="${esc(k)}" aria-label="Desfazer esta escolha" title="Desfazer: volta a valer a regra automática">Desfazer</button></span></div>`).join('') : '<p class="muted">Nenhuma ainda. Troque a categoria de um gasto em Explorar gastos ou na lista de lançamentos de uma fatura.</p>'}</div>
+    </section>
+    <section class="card"><header><h2>Assinaturas marcadas à mão</h2></header>
+      <div class="scroll">${subs.length ? subs.map(([k, v]) => `<div class="kv"><code title="${esc(k)}">${esc(k)}</code><span>${v ? '<span class="badge info">é assinatura</span>' : '<span class="badge muted">não é assinatura</span>'} <button class="btn small" data-action="sub-remove" data-key="${esc(k)}" aria-label="Desfazer marcação">Desfazer</button></span></div>`).join('') : '<p class="muted">Nenhuma marcação manual.</p>'}</div>
+    </section>
+    ${connectorCard(host, vaultEnabled())}
+    <details class="card"${rulesDraft !== null ? ' open' : ''}><summary><h2 style="display:inline">Avançado: regras automáticas de categoria</h2> <span class="muted small">${plural(rules.length, 'regra')} · não precisa mexer aqui para usar o app</span></summary>
+      <p class="note">Como o app escolhe a categoria sozinho. Uma regra por linha: <code>trecho do nome da loja =&gt; Categoria</code> (ex.: <code>padaria =&gt; Mercado</code>). A primeira que servir vence; acentos e maiúsculas não importam. Linhas com <code>#</code> são comentários; <code>~</code> no início é para quem conhece expressões regulares.</p>
       <textarea class="rules-editor" id="rules-text" spellcheck="false" aria-label="Regras de categoria">${esc(text)}</textarea>
       ${errors.length ? `<div class="callout bad" style="margin-top:8px"><span class="ico">✗</span><span>${errors.map(esc).join('<br>')}</span></div>` : ''}
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
         <button class="btn primary" data-action="rules-save">Salvar regras</button>
         <button class="btn" data-action="rules-reset">Restaurar padrão</button>
       </div>
-    </section>
-    <div class="stack">
-      <section class="card"><header><h2>Escolhas por estabelecimento</h2><span class="sub">têm prioridade sobre as regras</span></header>
-        <div class="scroll">${overrides.length ? overrides.map(([k, v]) => `<div class="kv"><code title="${esc(k)}">${esc(k)}</code><span>${esc(v)} <button class="btn small" data-action="override-remove" data-key="${esc(k)}" aria-label="Remover escolha">✕</button></span></div>`).join('') : '<p class="muted">Nenhuma ainda. Troque a categoria de uma linha na aba Transações.</p>'}</div>
-      </section>
-      <section class="card"><header><h2>Assinaturas marcadas à mão</h2></header>
-        <div class="scroll">${subs.length ? subs.map(([k, v]) => `<div class="kv"><code title="${esc(k)}">${esc(k)}</code><span>${v ? '<span class="badge info">é assinatura</span>' : '<span class="badge muted">não é assinatura</span>'} <button class="btn small" data-action="sub-remove" data-key="${esc(k)}" aria-label="Remover marcação">✕</button></span></div>`).join('') : '<p class="muted">Nenhuma marcação manual.</p>'}</div>
-      </section>
-      ${securityCard()}
-      ${connectorCard(host, vaultEnabled())}
-      ${updaterCard(host)}
-      ${dataFileCard()}
-      <section class="card"><header><h2>Backup</h2></header>
-        <p class="note" style="margin-top:0">Exporte faturas, regras e escolhas em JSON para guardar ou levar para outro computador.</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn" data-action="backup-export">Exportar backup${vaultEnabled() ? ' aberto' : ''}</button>
-          ${vaultEnabled() ? '<button class="btn" data-action="backup-export-enc">Exportar criptografado</button>' : ''}
-          <button class="btn" data-action="backup-import">Importar backup</button>
-          <button class="btn danger" data-action="wipe">Apagar tudo</button>
-        </div>
-      </section>
-    </div>
+    </details>
   </div>`;
 }
 
@@ -1532,7 +1536,7 @@ app.addEventListener('change', (e) => {
       persist();
       current = current ? analyze(current.st, { data }) : null;
       refreshTable();
-      toast(`“${cat}” salvo para todas as compras de “${key}”.`);
+      toast(`“${cat}” salvo para todas as compras de “${el.dataset.name || key}”, em todos os meses. Para desfazer: Configurações → Categorias que você escolheu.`);
       break;
     }
     case 'toggle-sub': {

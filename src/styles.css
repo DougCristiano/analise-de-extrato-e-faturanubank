@@ -121,6 +121,8 @@ main { padding: clamp(16px, 2.2vw, 32px); min-width: 0; container-type: inline-s
   .brand { grid-column: auto; padding: 0; }
   .nav { flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
   .nav::-webkit-scrollbar { display: none; }
+  .nav { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); }
+  .house-area-list input[type="text"] { min-width: 7em; width: 100%; }
   .nav-group { flex-direction: row; gap: 2px; align-items: center; flex: none; }
   .nav-group + .nav-group { border-left: 1px solid var(--border); padding-left: 4px; }
   .nav-title, .side-foot { display: none; }
@@ -327,7 +329,7 @@ td select { min-height: 28px; padding: 3px 6px; max-width: 200px; font-size: 12.
 .drop-overlay div { border: 2px dashed var(--accent); border-radius: 18px; padding: 48px 64px; background: var(--surface); font-size: 18px; font-weight: 650; color: var(--accent-text); }
 
 /* ---------- toasts ---------- */
-.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 110; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
+.toasts { pointer-events: none; position: fixed; right: 16px; bottom: 16px; z-index: 110; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
 .toast { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--good); border-radius: 10px; padding: 10px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.14); animation: toast-in .15s ease-out; font-size: 13.5px; }
 .toast.error { border-left-color: var(--bad); }
 .toast.info { border-left-color: var(--accent); }
@@ -595,9 +597,18 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
 .banner > span:first-child { flex: 1 1 260px; min-width: 0; }
 
 /* ---- Meu carro ---- */
-.money-input { width: 110px; max-width: 100%; text-align: right; }
+.car-money { width: 110px; max-width: 100%; text-align: right; }
 .car-cost { padding: 12px; }
 .car-cost header h3, #car-edit h3 { margin: 12px 0 8px; font-size: 15px; }
 .car-cost header h3 { margin: 0; }
 #car-edit summary { cursor: pointer; }
 .exp-filters .field small { font-size: 11px; }
+
+/* ---- primeiros passos ---- */
+.first-steps .steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.first-steps .steps li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.first-steps .steps li.done { color: var(--text-3, #888); }
+
+/* o atributo hidden sempre esconde, mesmo com display definido por classe */
+[hidden] { display: none !important; }
+.note-btn .note-lbl { font-size: 12px; margin-left: 3px; }

@@ -11,6 +11,7 @@ import {
   NO_ITEM,
   OTHER_AREA,
   OUT_OF_INCOME,
+  EXTRA_INCOME,
   setCategoryArea,
   SUGGESTED_SAVE,
   SUGGESTED_TARGETS,
@@ -22,8 +23,9 @@ import {
 } from '../core/house.ts';
 import { billsView, emptyReserve, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
 import { cleanNote, newId } from '../core/planning.ts';
-import { norm, parseMoney } from '../core/text.ts';
+import { norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
+import { fileConnected } from './datafile.ts';
 
 export interface HouseHost {
   data(): AppData;
@@ -113,7 +115,7 @@ function areaRowHtml(r: AreaRow, v: HouseView, cmp: ReturnType<typeof houseCompa
     )
     .join('');
   const its = r.items.length ? `<p class="small"><b>Por item:</b> ${r.items.map((b) => `${esc(b.label ? (items.get(b.label) ?? b.label) : 'sem item')} ${brl(b.value)}`).join(' · ')}</p>` : '';
-  const target = r.area.target ? `${r.area.target}%${r.level ? ` ${badge(LEVEL_BADGE[r.level][0], LEVEL_BADGE[r.level][1])}` : ''}` : '<span class="muted">—</span>';
+  const target = r.area.target ? `${r.area.target}%${r.value <= 0 ? ` ${badge('', 'sem gasto')}` : r.level ? ` ${badge(LEVEL_BADGE[r.level][0], LEVEL_BADGE[r.level][1])}` : ''}` : '<span class="muted">—</span>';
   return `<tr class="area-row">
     <td><details><summary><b>${esc(r.area.name)}</b>${r.fixed ? ` <span class="muted small">fixo ${brl(r.fixed)}</span>` : ''}</summary>
       ${cats ? `<ul class="list">${cats}</ul>` : '<p class="muted small">Nada neste mês.</p>'}${its}
@@ -142,12 +144,39 @@ function billsMini(b: BillsView): string {
     ${open.length ? `<ul class="list">${open.map((o) => `<li class="rcv-person"><span>${esc(o.name)}${o.due ? ` <span class="muted">· vence ${dateShort(o.due)}</span>` : ''}</span><span>${badge(STATE_BADGE[o.state], o.state)} <span class="num">${brl(o.value)}</span></span></li>`).join('')}</ul>` : ''}`;
 }
 
+const ONBOARD_KEY = 'raiox:passos:fechado';
+function lsGet(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+
+/** "Primeiros passos": o caminho do primeiro uso, com o que já foi feito marcado. Some quando tudo está feito ou o usuário fecha. */
+function firstSteps(data: AppData, unclassified: number | undefined): string {
+  if (lsGet(ONBOARD_KEY)) return '';
+  const house = houseOf(data);
+  const steps: [boolean, string, string][] = [
+    [data.statements.length > 0, 'Importe as faturas e os extratos (pode mandar vários meses de uma vez)', '<button class="btn small primary" data-action="import">Importar</button>'],
+    [house.incomes.length > 0, 'Cadastre a renda de cada pessoa da casa (é a base das porcentagens)', '<button class="btn small" data-action="tab" data-value="renda">Renda</button>'],
+    [(house.bills ?? []).length > 0, 'Cadastre as contas fixas: aluguel, luz, escola…', '<button class="btn small" data-action="tab" data-value="contas">Contas da casa</button>'],
+    [data.statements.length > 0 && unclassified === 0, 'Classifique o que ficou “A classificar”', '<button class="btn small" data-action="go-unclassified">Classificar</button>'],
+    [house.saveTarget !== undefined, 'Diga quanto vocês querem guardar por mês', '<button class="btn small" data-action="tab" data-value="guardado">Guardado</button>'],
+    [!!lsGet('raiox:backup:last') || fileConnected(), 'Proteja seus dados: backup ou arquivo de dados', '<button class="btn small" data-action="tab" data-value="regras">Configurações</button>'],
+  ];
+  const done = steps.filter(([ok]) => ok).length;
+  if (done === steps.length) return '';
+  return `<section class="card first-steps no-print"><header><h2>Primeiros passos</h2><span class="sub">${done} de ${steps.length} feitos</span><button class="btn small" data-action="onboard-hide">Esconder</button></header>
+    <ol class="steps">${steps.map(([ok, text, btn]) => `<li class="${ok ? 'done' : ''}"><span>${ok ? '✓ ' : ''}${text}</span>${ok ? '' : btn}</li>`).join('')}</ol></section>`;
+}
+
 export function renderHouse(host: HouseHost): string {
   const data = host.data();
   const month = host.month();
   const head = `<div class="page-head"><div><h1>Painel da casa</h1><div class="meta">Para onde vai a renda do mês: cada área em R$ e em % da renda. O gasto conta no mês da compra.</div></div>${month ? host.monthPicker() : ''}</div>`;
   if (!month) {
-    return `${head}<div class="stack">${callout('info', `Importe uma fatura ou extrato (ou anote um gasto) para montar o painel do mês. Enquanto isso, cadastre a renda da casa. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`)}</div>`;
+    return `${head}<div class="stack"><section class="card"><h2>Bem-vindo</h2><p>Este app mostra para onde vai a renda da casa: importe as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank) e ele separa os gastos por área (moradia, alimentação, carro…) em R$ e em % da renda. Tudo fica só neste computador.</p></section>${firstSteps(data, undefined)}</div>`;
   }
   const rl = rules(data);
   const v = houseView(data, month, rl);
@@ -158,10 +187,17 @@ export function renderHouse(host: HouseHost): string {
   const reserve = reserveView(data, rl);
   const items = new Map((house.items ?? []).map((i) => [i.id, i.name]));
 
-  const notes: string[] = [];
-  if (!(data.people ?? []).length) notes.push(callout('info', `Cadastre as pessoas da casa em <button class="btn small" data-action="tab" data-value="familia">Família</button> e a renda de cada uma em <button class="btn small" data-action="tab" data-value="renda">Renda</button>.`));
-  else if (!house.incomes.length) notes.push(callout('info', `Nenhuma renda cadastrada: a base do mês são só as entradas dos extratos. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`));
-  if (inc.others.length) notes.push(callout('info', `${plural(inc.others.length, 'entrada do extrato ainda não foi identificada', 'entradas do extrato ainda não foram identificadas')} (contam na renda). <button class="btn small" data-action="tab" data-value="renda">Identificar</button>`));
+  const notes: string[] = [firstSteps(data, v.month.unclassified)];
+  if (!house.incomes.length && notes[0] === '') notes.push(callout('info', `Nenhuma renda cadastrada: a base do mês são só as entradas dos extratos. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`));
+  if (inc.unconfirmed.length)
+    notes.push(
+      callout(
+        'warn',
+        `<b>Entrada no extrato sem dono:</b> ${brl(sum(inc.unconfirmed.map((g) => g.value)))}. É o salário de alguém? Enquanto você não disser, ela não conta, para não somar em dobro com a renda prevista.${groupsList(data, house, inc.unconfirmed, '', 'Ainda não sei (não conta)')}`,
+      ),
+    );
+  const looseOthers = inc.others.filter((g) => house.incomeKeys[g.key] !== EXTRA_INCOME);
+  if (looseOthers.length) notes.push(callout('info', `${plural(looseOthers.length, 'entrada do extrato ainda não foi identificada', 'entradas do extrato ainda não foram identificadas')} (contam na renda). <button class="btn small" data-action="tab" data-value="renda">Identificar</button>`));
   if (v.month.unclassified) notes.push(callout('warn', `${plural(v.month.unclassified, 'lançamento', 'lançamentos')} “A classificar” estão em Outros. <button class="btn small" data-action="go-unclassified">Classificar</button>`));
   for (const r of v.areas.filter((a) => a.level === 'over')) notes.push(callout('bad', `<b>${esc(r.area.name)}</b> passou da meta: ${brl(r.value)} (${rate(r.ofIncome)} da renda); a meta é ${r.area.target}% (${brl(Math.round((inc.total * r.area.target!) / 100))}), passou ${brl(r.value - Math.round((inc.total * r.area.target!) / 100))}.`));
   for (const r of v.areas.filter((a) => a.level === 'warn')) notes.push(callout('warn', `<b>${esc(r.area.name)}</b> já está em ${rate(r.ofIncome)} da renda; a meta é ${r.area.target}%.`));
@@ -177,8 +213,12 @@ export function renderHouse(host: HouseHost): string {
       <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda · ` : ''}fixo ${brl(v.fixed)} · variável ${brl(v.variable)}</div><div class="kpi-sub">${vs(v.spend, cmp.spend.prev, 'vs mês anterior')} ${vs(v.spend, cmp.spend.avg, 'vs média')}</div></div>
     <div class="card kpi"><div class="kpi-label">Guardado</div><div class="kpi-value num">${v.saved > 0 ? brl(v.saved) : v.saved < 0 ? brl(v.saved) : 'Não guardamos'}</div>
       <div class="kpi-sub">${savedRate !== undefined && v.saved ? `${rate(savedRate)} da renda` : ''}${house.saveTarget ? ` · meta ${house.saveTarget}%` : ''}</div><div class="kpi-sub">reserva: ${brl(reserve.balance)}${reserve.goal ? ` de ${brl(reserve.goal)}` : ''}</div></div>
-    <div class="card kpi"><div class="kpi-label">${v.free >= 0 ? 'Sobra livre' : 'Faltou'}</div><div class="kpi-value num">${brl(Math.abs(v.free))}</div>
-      <div class="kpi-sub ${v.free >= 0 ? '' : 'lvl-text lvl-over'}">${v.free >= 0 ? 'renda − gasto − guardado' : 'gasto + guardado passaram da renda'}${inc.total > 0 ? ` · ${pct(Math.abs(v.free), inc.total, 1)} da renda` : ''}</div></div>
+    ${
+      inc.total > 0
+        ? `<div class="card kpi"><div class="kpi-label">${v.free >= 0 ? 'Sobra livre' : 'Faltou'}</div><div class="kpi-value num">${brl(Math.abs(v.free))}</div>
+      <div class="kpi-sub ${v.free >= 0 ? '' : 'lvl-text lvl-over'}">${v.free >= 0 ? 'renda − gasto − guardado' : 'gasto + guardado passaram da renda'} · ${pct(Math.abs(v.free), inc.total, 1)} da renda</div></div>`
+        : `<div class="card kpi"><div class="kpi-label">Sobra livre</div><div class="kpi-value num">—</div><div class="kpi-sub">sem renda neste mês: cadastre a renda para ver quanto sobra</div><div class="kpi-sub"><button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button></div></div>`
+    }
   </div>`;
 
   const areas = `<section class="card"><header><h2>Áreas</h2><button class="btn small" data-action="tab" data-value="areas">Organizar áreas e metas</button></header>
@@ -236,8 +276,12 @@ function sourcesTable(data: AppData, house: Household): string {
 }
 
 function addSourceForm(data: AppData): string {
+  const people = data.people ?? [];
+  const who = people.length
+    ? `<label>Pessoa<select id="inc-person">${personOptions(data, '')}<option value="__new__">+ Outra pessoa…</option></select></label><label>Nome (se outra pessoa)<input type="text" id="inc-newperson" placeholder="ex.: Ana" maxlength="60"></label>`
+    : `<label>Quem recebe<input type="text" id="inc-newperson" placeholder="seu nome" maxlength="60"></label>`;
   return `<div class="goal-form inc-add">
-    <label>Pessoa<select id="inc-person">${personOptions(data, '')}</select></label>
+    ${who}
     <label class="grow">Renda<input type="text" id="inc-name" placeholder="Salário, pensão, aluguel recebido…" maxlength="60"></label>
     <label>Valor por mês<input type="text" id="inc-amount" inputmode="decimal" placeholder="0,00"></label>
     <label>Dia<input type="number" id="inc-day" min="1" max="31" placeholder="5" style="width:5em"></label>
@@ -259,14 +303,17 @@ function monthRows(rows: IncomeRow[]): string {
     .join('')}</tbody></table></div>`;
 }
 
-function groupsList(data: AppData, house: Household, groups: IncomeGroup[], current: string): string {
+function groupsList(data: AppData, house: Household, groups: IncomeGroup[], current: string, unknownLabel = 'Outra entrada (conta na renda)'): string {
   const names = new Map((data.people ?? []).map((p) => [p.id, p.name]));
-  const select = (g: IncomeGroup) =>
-    `<select data-action="inc-key" data-key="${esc(g.key)}" aria-label="O que é ${esc(g.desc)}">${[
-      `<option value=""${current === '' ? ' selected' : ''}>Outra entrada (conta na renda)</option>`,
+  const select = (g: IncomeGroup) => {
+    const cur = house.incomeKeys[g.key] ?? current;
+    return `<select data-action="inc-key" data-key="${esc(g.key)}" aria-label="O que é ${esc(g.desc)}">${[
+      `<option value=""${cur === '' ? ' selected' : ''}>${unknownLabel}</option>`,
       ...house.incomes.map((s) => `<option value="${esc(s.id)}">É: ${esc(s.name)} · ${esc(names.get(s.person) ?? '')}</option>`),
-      `<option value="${OUT_OF_INCOME}"${current === OUT_OF_INCOME ? ' selected' : ''}>Não é renda (não conta)</option>`,
+      `<option value="${EXTRA_INCOME}"${cur === EXTRA_INCOME ? ' selected' : ''}>Outra renda (conta na renda)</option>`,
+      `<option value="${OUT_OF_INCOME}"${cur === OUT_OF_INCOME ? ' selected' : ''}>Não é renda (não conta)</option>`,
     ].join('')}</select>`;
+  };
   return `<ul class="list">${groups
     .map(
       (g) => `<li class="rcv-person"><span><span class="desc">${esc(g.desc)}</span> <span class="muted">· ${g.txs.map((t) => dateShort(t.date)).join(', ')}</span></span>
@@ -280,18 +327,16 @@ export function renderIncome(host: HouseHost): string {
   const month = host.month();
   const house = houseOf(data);
   const head = `<div class="page-head"><div><h1>Renda</h1><div class="meta">A base de todas as porcentagens: a renda de todas as pessoas da casa.</div></div>${month ? host.monthPicker() : ''}</div>`;
-  const setup = (data.people ?? []).length
-    ? `<section class="card"><header><h2>Rendas cadastradas</h2><span class="sub">o que cada pessoa costuma receber</span></header>
-        ${sourcesTable(data, house)}
+  const setup = `<section class="card"><header><h2>Rendas cadastradas</h2><span class="sub">o que cada pessoa da casa costuma receber</span></header>
+        ${house.incomes.length ? sourcesTable(data, house) : '<p>Cadastre quanto cada pessoa recebe por mês (salário, pensão, aluguel recebido…). É a base de todas as porcentagens. A pessoa é criada aqui mesmo; cartões e nomes no banco você completa depois em Família.</p>'}
         <h3 class="sub-h">Adicionar renda</h3>${addSourceForm(data)}
-        <p class="note">Falta alguém? Adicione em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p></section>`
-    : `<section class="card"><header><h2>Quem mora na casa?</h2></header><p>Primeiro cadastre as pessoas (você, sua esposa, sua mãe…) em Família. Depois volte aqui para dizer a renda de cada uma.</p>
-        <button class="btn primary" data-action="tab" data-value="familia">Ir para Família</button></section>`;
+        <p class="note">Para separar os gastos por pessoa (cartão adicional, Pix), complete os dados em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p></section>`;
   if (!month) return `${head}<div class="stack">${setup}</div>`;
   const inc = houseView(data, month, rules(data)).income;
   const monthCard = `<section class="card"><header><h2>${monthLabel(month)}</h2><span class="sub">base do mês: <b class="num">${brl(inc.total)}</b>${inc.pending ? ` · ${brl(inc.pending)} ainda previsto` : ''}</span></header>
     ${monthRows(inc.rows)}
     <p class="note">Sem nada digitado, vale o que foi achado no extrato; sem extrato, vale o previsto. Digite o recebido quando o salário não passa por um extrato importado.</p>
+    ${inc.unconfirmed.length ? `<h3 class="sub-h">Entradas do extrato esperando você dizer o que são</h3><p class="muted small">Ainda não contam na renda: como ${plural(inc.rows.filter((r) => r.status === 'previsto').length, 'renda cadastrada ainda não foi encontrada', 'rendas cadastradas ainda não foram encontradas')} no extrato, uma destas pode ser ela, e contar as duas seria contar em dobro. Escolha o que cada uma é; nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.unconfirmed, '', 'Ainda não sei (não conta)')}` : ''}
     ${inc.others.length ? `<h3 class="sub-h">Outras entradas do extrato</h3><p class="muted small">Contam na renda. Se alguma for uma renda cadastrada (ex.: o salário), escolha qual: nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.others, '')}` : ''}
     ${inc.outside.length ? `<h3 class="sub-h">Não contam como renda</h3>${groupsList(data, house, inc.outside, OUT_OF_INCOME)}` : ''}
     <p class="note">Transferências entre pessoas da casa não aparecem aqui: o dinheiro só mudou de conta.</p>
@@ -335,7 +380,7 @@ export function renderBills(host: HouseHost): string {
       (r) => `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
       <td>${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right">${brl(r.bill.amount)}</td><td class="num right">${r.paid ? brl(r.paid) : '—'}</td>
       <td>${badge(STATE_BADGE[r.state], r.state)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</td>
-      <td class="right">${r.manual ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="auto">Automático</button>` : r.state === 'paga' ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>` : `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`}</td></tr>`,
+      <td class="right">${r.manual ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="auto" title="Desfaz a marcação à mão: volta a valer o que o extrato mostra">Desfazer marcação</button>` : r.state === 'paga' ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>` : `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`}</td></tr>`,
     ),
     ...b.cards.map(
       (c) => `<tr><td><div class="desc">Fatura do cartão</div><div class="muted small">compras de ${monthLabel(c.st.period)}${c.estimated ? ' · valor estimado' : ''}</div></td>
@@ -375,11 +420,11 @@ export function renderPlan(host: HouseHost): string {
     <div class="table-wrap"><table class="data house-plan"><tbody>
       ${step('Renda do mês', p.income.total, p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'recebida', '')}
       ${step('Contas da casa', p.bills.total, `${brl(p.bills.paid)} já pagos · inclui a fatura que vence no mês`)}
-      ${step('Guardar', p.saveGoal, house.saveTarget ? `meta de ${house.saveTarget}% da renda · guardado de fato: ${brl(p.saved)}` : 'sem meta de guardar (defina abaixo)')}
+      ${step('Guardar', p.saveGoal, house.saveTarget ? `meta de ${house.saveTarget}% da renda · guardado de fato: ${brl(p.saved)}` : 'sem meta de guardar: defina em Guardado')}
       ${step('Dinheiro de cada um', p.allowanceTotal, p.allowances.length ? p.allowances.map((a) => `${esc(a.personName)} ${brl(a.allowance.amount)}`).join(' · ') : 'nenhum combinado')}
       <tr><td><b>${p.free >= 0 ? 'Livre' : 'Faltou'}</b><div class="muted small">o que ainda não tem destino</div></td><td class="num right"><b>${brl(p.free)}</b></td><td class="num right">${badge(p.free >= 0 ? 'good' : 'bad', ofIncome(Math.abs(p.free), p.income.total))}</td></tr>
     </tbody></table></div>
-    <div class="goal-form"><label>Guardar por mês (% da renda)<input type="number" min="0" max="100" data-action="save-target" value="${house.saveTarget ?? ''}" placeholder="${SUGGESTED_SAVE}" style="width:6em"></label></div>
+    <p class="note">Quanto guardar por mês e a meta da reserva ficam em <button class="btn small" data-action="tab" data-value="guardado">Guardado</button>.</p>
   </section>`;
   const allowTable = p.allowances.length
     ? `<div class="table-wrap"><table class="data house-allow"><thead><tr><th>Pessoa</th><th class="right">Pode gastar</th><th>Com o quê</th><th class="right">Gastou</th><th class="right">Sobra</th><th></th></tr></thead><tbody>${p.allowances
@@ -420,7 +465,7 @@ export function renderSavings(host: HouseHost): string {
     : callout('info', 'Defina uma meta para a reserva (ex.: 6 meses de gastos) para saber quando vocês chegam lá.');
   const kpis = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Saldo da reserva</div><div class="kpi-value num">${brl(r.balance)}</div><div class="kpi-sub">${r.goal ? `${pct(r.balance, r.goal)} da meta` : ''}</div></div>
-    <div class="card kpi"><div class="kpi-label">Meta</div><div class="kpi-value num">${r.goal ? brl(r.goal) : '—'}</div><div class="kpi-sub">${house.saveTarget ? `guardar ${house.saveTarget}% da renda por mês` : ''}</div></div>
+    <div class="card kpi"><div class="kpi-label">Meta da reserva</div><div class="kpi-value num">${r.goal ? brl(r.goal) : 'sem meta'}</div><div class="kpi-sub">${r.goal ? '' : 'defina abaixo, em Reserva · '}${house.saveTarget ? `guardar ${house.saveTarget}% da renda por mês` : 'quanto guardar por mês: defina abaixo'}</div></div>
   </div>`;
   const months = r.months
     .slice()
@@ -482,13 +527,13 @@ export function renderAreas(host: HouseHost): string {
       <td><input type="text" data-action="area-name" data-key="${esc(a.id)}" value="${esc(a.name)}" maxlength="60" aria-label="Nome da área"></td>
       <td><input type="number" min="0" max="100" data-action="area-target" data-key="${esc(a.id)}" value="${a.target ?? ''}" placeholder="—" style="width:5em" aria-label="Meta de ${esc(a.name)} em % da renda"> %</td>
       <td class="small">${a.categories.length ? esc(a.categories.join(', ')) : '<span class="muted">nenhuma</span>'}${a.id === OTHER_AREA ? ' <span class="muted">+ tudo que não tem área</span>' : ''}</td>
-      <td class="right"><button class="btn small" data-action="area-open" data-value="${esc(a.id)}">Detalhar</button> ${a.id === OTHER_AREA ? '' : `<button class="btn small danger" data-action="area-del" data-value="${esc(a.id)}">Remover</button>`}</td>
+      <td class="right"><span class="row-actions"><button class="btn small" data-action="area-open" data-value="${esc(a.id)}">Detalhar</button>${a.id === OTHER_AREA ? '' : `<button class="btn small danger" data-action="area-del" data-value="${esc(a.id)}">Remover</button>`}</span></td>
     </tr>`,
     )
     .join('')}
-    <tr><td><b>Guardar</b></td><td><input type="number" min="0" max="100" data-action="save-target" value="${house.saveTarget ?? ''}" placeholder="—" style="width:5em" aria-label="Meta de guardar em % da renda"> %</td><td class="small muted">vai para a reserva</td><td></td></tr>
+    <tr><td><b>Guardar</b></td><td>${house.saveTarget ? `${house.saveTarget}%` : '—'}</td><td class="small muted">vai para a reserva · <button class="btn small" data-action="tab" data-value="guardado">definir em Guardado</button></td><td></td></tr>
     </tbody></table></div>
-    <p class="note">Metas em % da renda do mês. Soma das metas: <b>${sumTargets}%</b>${sumTargets > 100 ? ' — passa de 100%!' : sumTargets ? ` (sobram ${100 - sumTargets}% sem destino)` : ''}. <button class="btn small" data-action="targets-suggest">Sugerir metas</button></p>`;
+    <p class="note">Metas em % da renda do mês. Áreas ${sumTargets - (house.saveTarget ?? 0)}% + guardar ${house.saveTarget ?? 0}% = <b>${sumTargets}%</b> da renda${sumTargets > 100 ? ' — passa de 100%: alguma meta precisa baixar.' : sumTargets === 100 ? ' — toda a renda tem destino, sem folga; se quiser uma margem para imprevistos, baixe alguma meta.' : sumTargets ? ` — sobram ${100 - sumTargets}% de folga.` : '.'} <button class="btn small" data-action="targets-suggest">Sugerir metas</button></p>`;
   const catTable = `<div class="table-wrap"><table class="data house-cats"><thead><tr><th>Categoria</th><th>Área</th><th>Fixo</th></tr></thead><tbody>${cats
     .map(
       (c) =>
@@ -559,6 +604,8 @@ function val(id: string): string {
 
 function done(host: HouseHost, later = false): true {
   host.persist();
+  // campos que salvam ao sair (sem botão): um aviso curto de que foi salvo
+  if (later) toast('Salvo.', 'ok', 1500);
   if (later) setTimeout(() => host.rerender(), 0);
   else host.rerender();
   return true;
@@ -567,10 +614,37 @@ function done(host: HouseHost, later = false): true {
 export function houseAction(action: string, el: HTMLElement, host: HouseHost): boolean {
   const data = host.data();
   switch (action) {
+    case 'onboard-hide':
+      try {
+        localStorage.setItem(ONBOARD_KEY, '1');
+      } catch {
+        /* sem armazenamento */
+      }
+      toast('Primeiros passos escondidos. Tudo continua no menu.', 'info');
+      host.rerender();
+      return true;
     case 'inc-add': {
-      const person = val('inc-person');
+      let person = document.getElementById('inc-person') ? val('inc-person') : '__new__';
       const name = val('inc-name').trim() || 'Salário';
       const amount = parseMoney(val('inc-amount'));
+      const newName = (document.getElementById('inc-newperson') as HTMLInputElement | null)?.value.trim() ?? '';
+      if (person === '__new__' || (!person && newName)) {
+        if (!newName) {
+          document.getElementById('inc-newperson')?.focus();
+          return fail('Digite o nome de quem recebe.');
+        }
+        if (amount === null || amount < 0) {
+          document.getElementById('inc-amount')?.focus();
+          return fail('Digite o valor por mês (ex.: 3.500,00).');
+        }
+        const existing = (data.people ?? []).find((p) => norm(p.name) === norm(newName));
+        if (existing) person = existing.id;
+        else {
+          const p = { id: newId('p'), name: newName.slice(0, 60), aliases: [], cards: [] };
+          (data.people ??= []).push(p);
+          person = p.id;
+        }
+      }
       if (!person) return fail('Escolha a pessoa.');
       if (amount === null || amount < 0) {
         document.getElementById('inc-amount')?.focus();
@@ -622,7 +696,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
         else delete a.target;
       }
       house.saveTarget = SUGGESTED_SAVE;
-      toast('Metas sugeridas: ajuste como fizer sentido para vocês.');
+      toast('Metas sugeridas: 90% da renda nas áreas e 10% para guardar. Ajuste como fizer sentido para vocês.');
       return done(host);
     }
     case 'bill-add': {
@@ -632,13 +706,13 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       if (amount === null || amount < 0) return fail('Digite o valor previsto (ex.: 1.800,00).');
       const day = Math.round(Number(val('bill-day')));
       const match = val('bill-match').trim().slice(0, 80);
-      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], ...(day >= 1 && day <= 31 ? { day } : {}), ...(match ? { match } : {}) });
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...(day >= 1 && day <= 31 ? { day } : {}), ...(match ? { match } : {}) });
       return done(host);
     }
     case 'bill-from': {
       const d = el.dataset;
       const day = Number(d.day);
-      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: (d.name ?? 'Conta').slice(0, 60), amount: Number(d.amount) || 0, keys: [d.key!], ...(day >= 1 && day <= 31 ? { day } : {}) });
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: (d.name ?? 'Conta').slice(0, 60), amount: Number(d.amount) || 0, keys: [d.key!], created: today().slice(0, 7), ...(day >= 1 && day <= 31 ? { day } : {}) });
       toast(`“${d.name}” virou conta da casa.`);
       return done(host);
     }

@@ -2,7 +2,7 @@
 import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
 import { monthView } from '../src/core/month.ts';
-import { areaOf, defaultAreas, emptyHousehold, houseView, OTHER_AREA, OUT_OF_INCOME, setCategoryArea, unmappedCategories } from '../src/core/house.ts';
+import { areaOf, defaultAreas, emptyHousehold, houseView, OTHER_AREA, OUT_OF_INCOME, EXTRA_INCOME, setCategoryArea, unmappedCategories } from '../src/core/house.ts';
 import { DEFAULT_RULES, parseRules } from '../src/core/categories.ts';
 import { sanitize } from '../src/ui/storage.ts';
 import { billsView, houseCompare, planView, reserveView, suggestBills } from '../src/core/houseplan.ts';
@@ -88,9 +88,11 @@ test('renda cadastrada: previsto, achado no extrato, digitado e "não é renda"'
     { id: 'r2', person: 'p2', name: 'Salário', amount: 350000 },
   ];
   let v = houseView(data, '2026-11');
-  // nada associado: os dois salários são previstos e as entradas contam como outras
+  // nada associado: os dois salários são previstos; as entradas sem dono esperam (podem ser os salários: não soma em dobro)
   assertEq(v.income.rows.map((r) => r.status), ['previsto', 'previsto']);
-  assertEq(v.income.total, 830000 + 538000);
+  assertEq(v.income.total, 830000);
+  assertEq(v.income.others.length, 0);
+  assertEq(v.income.unconfirmed.reduce((s, g) => s + g.value, 0), 538000);
   assertEq(v.income.pending, 830000);
 
   // a entrada da empresa é o salário do Douglas; o reembolso e a venda não são renda
@@ -111,6 +113,10 @@ test('renda cadastrada: previsto, achado no extrato, digitado e "não é renda"'
   v = houseView(data, '2026-11');
   assertEq([v.income.rows[1].status, v.income.rows[1].value], ['digitado', 362000]);
   assertEq(v.income.total, 862000);
+  // com as duas rendas achadas, entrada sem dono volta a contar; "outra renda" conta sempre
+  data.house.incomeKeys[key('BICICLETA')] = EXTRA_INCOME;
+  v = houseView(data, '2026-11');
+  assertEq(v.income.total, 892000, 'venda da bicicleta (300) agora conta');
   assertEq(v.income.pending, 0);
   // digitado vale só para o mês
   assertEq(houseView(data, '2026-12').income.rows.map((r) => r.status), ['previsto', 'previsto']);

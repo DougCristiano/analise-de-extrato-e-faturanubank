@@ -97,7 +97,8 @@ export function billsView(data: AppData, period: string, today: string, rules: R
     const mark = marks[bill.id];
     let state: BillState;
     if (mark === true || (mark !== false && found.length)) state = 'paga';
-    else state = dueDate && today > dueDate ? 'atrasada' : 'a pagar';
+    // no mês do cadastro não acusa atraso: a conta pode ter sido paga antes de existir no app
+    else state = dueDate && today > dueDate && bill.created !== period ? 'atrasada' : 'a pagar';
     const value = state === 'paga' && paid > 0 ? paid : bill.amount;
     return { bill, state, paid, txs: found, manual: mark !== undefined, dueDate, value };
   });

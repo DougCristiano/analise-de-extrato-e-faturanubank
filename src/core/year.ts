@@ -56,6 +56,8 @@ export interface YearTotals {
   fixed: number;
   /** meses com dados */
   months: number;
+  /** meses com renda (para a média da renda) */
+  incomeMonths: number;
 }
 
 export interface YearView {
@@ -145,6 +147,7 @@ function totalsOf(views: (HouseView | undefined)[]): YearTotals {
     saved: sum(vs.map((v) => v.saved)),
     fixed: sum(vs.map((v) => v.fixed)),
     months: vs.length,
+    incomeMonths: vs.filter((v) => v.income.total > 0).length,
   };
 }
 
@@ -195,11 +198,23 @@ export function yearView(data: AppData, year: string, rules: Rule[] = parseRules
   const withData = views.filter(Boolean).length;
   const missing = coverage.filter((c, i) => views[i] && (!c.faturas || !c.extratos)).map((c) => `${monthName(c.period)} (${!c.faturas && !c.extratos ? 'só lançamentos' : !c.faturas ? 'sem fatura' : 'sem extrato'})`);
   if (missing.length) insights.push(`Meses incompletos: ${missing.join(', ')}. O gasto desses meses pode estar menor do que foi.`);
+  // tendências e picos só com meses completos (fatura e extrato), quando há pelo menos 3 deles:
+  // um mês sem extrato parece "gasto menor" e gera um padrão falso
+  const complete = coverage.map((c, i) => !!views[i] && c.faturas > 0 && c.extratos > 0);
+  const nComplete = complete.filter(Boolean).length;
+  const insightRows = missing.length && nComplete >= 3 ? house.areas.map((a) => buildRow(a.id, a.name, periods, views.map((v, i) => (complete[i] ? v : undefined)), (v) => v.areas.find((x) => x.area.id === a.id)?.value ?? 0)) : missing.length ? [] : areas;
+  if (missing.length && nComplete < 3 && withData >= 3) insights.push('Ainda não dá para ver tendências: são precisos pelo menos 3 meses com fatura e extrato.');
   for (const r of areas) {
     if (!r.since || !r.months) continue;
     // "começou" só se algum mês antes estava completo (fatura e extrato): senão pode ser só falta de documento
     const before = coverage.filter((c, i) => views[i] && c.period < r.since! && c.faturas && c.extratos);
     if (first && r.since > first && before.length) insights.push(`${r.name} começou em ${monthName(r.since)}: a média (${brl(r.avg)}/mês) conta só a partir daí.`);
+  }
+  for (const r0 of insightRows) {
+    const r = { ...r0, prevAvg: areas.find((a) => a.id === r0.id)?.prevAvg };
+    if (!r.since || !r.months) continue;
+    if (!r.since || !r.months) continue;
+    // "começou" só se algum mês antes estava completo (fatura e extrato): senão pode ser só falta de documento
     if (r.peak && r.months >= 3 && r.peak.value > r.avg * HIGH && r.peak.value - r.avg >= MIN_DIFF) insights.push(`${r.name}: ${monthName(r.peak.period)} foi o mês mais alto, ${pctTxt(r.peak.value / r.avg - 1)} acima da média.`);
     if (r.trend !== undefined && Math.abs(r.trend) >= 0.2 && r.avg >= MIN_DIFF) insights.push(`${r.name} ${r.trend > 0 ? 'subiu' : 'caiu'} ${pctTxt(r.trend)} nos últimos 3 meses em relação aos meses anteriores.`);
     if (r.prevAvg !== undefined && r.prevAvg > 0 && Math.abs(r.avg / r.prevAvg - 1) >= 0.2 && Math.abs(r.avg - r.prevAvg) >= MIN_DIFF) insights.push(`${r.name}: média de ${pctTxt(r.avg / r.prevAvg - 1)} ${r.avg > r.prevAvg ? 'a mais' : 'a menos'} por mês que em ${prevYear}.`);

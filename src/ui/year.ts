@@ -75,14 +75,14 @@ export function renderYear(host: YearHost): string {
   const t = y.totals;
 
   const coverage = `<div class="table-wrap"><table class="data year-coverage"><thead><tr><th></th>${y.periods.map((p) => `<th class="center"><button class="btn small" data-action="year-month" data-value="${p}" ${y.coverage.find((c) => c.period === p)!.faturas + y.coverage.find((c) => c.period === p)!.extratos + y.coverage.find((c) => c.period === p)!.manual ? '' : 'disabled'} title="Abrir o painel de ${monthLabel(p)}">${short(p)}</button></th>`).join('')}</tr></thead><tbody>
-    <tr><td>Fatura</td>${y.coverage.map((c) => `<td class="center">${c.faturas ? '✓' : '<span class="muted">—</span>'}</td>`).join('')}</tr>
+    <tr><td>Fatura <span class="muted small" title="A fatura entra no mês das compras; ela vence no mês seguinte">(mês das compras)</span></td>${y.coverage.map((c) => `<td class="center">${c.faturas ? '✓' : '<span class="muted">—</span>'}</td>`).join('')}</tr>
     <tr><td>Extrato</td>${y.coverage.map((c) => `<td class="center">${c.extratos ? (c.extratos > 1 ? `✓×${c.extratos}` : '✓') : '<span class="muted">—</span>'}</td>`).join('')}</tr>
     <tr><td>Anotados</td>${y.coverage.map((c) => `<td class="center">${c.manual ? c.manual : '<span class="muted">—</span>'}</td>`).join('')}</tr>
     </tbody></table></div>`;
 
   const kpis = `<div class="grid kpis">
-    <div class="card kpi"><div class="kpi-label">Renda em ${y.year}</div><div class="kpi-value num">${brl(t.income)}</div><div class="kpi-sub">${plural(t.months, 'mês com dados', 'meses com dados')}${t.months ? ` · média ${brl(Math.round(t.income / t.months))}` : ''}</div></div>
-    <div class="card kpi"><div class="kpi-label">Gasto em ${y.year}</div><div class="kpi-value num">${brl(t.spend)}</div><div class="kpi-sub">${t.income ? `${pct(t.spendWithIncome, t.income, 1)} da renda · ` : ''}média ${t.months ? brl(Math.round(t.spend / t.months)) : '—'}/mês</div>
+    <div class="card kpi"><div class="kpi-label">Renda em ${y.year}</div><div class="kpi-value num">${brl(t.income)}</div><div class="kpi-sub">${t.incomeMonths ? `${plural(t.incomeMonths, 'mês com renda', 'meses com renda')} · média ${brl(Math.round(t.income / t.incomeMonths))}` : 'nenhum mês com renda: cadastre em Renda'}</div></div>
+    <div class="card kpi"><div class="kpi-label">Gasto em ${y.year}</div><div class="kpi-value num">${brl(t.spend)}</div><div class="kpi-sub">${t.income ? `${pct(t.spendWithIncome, t.income, 1)} da renda${t.incomeMonths < t.months ? ` (nos ${plural(t.incomeMonths, 'mês', 'meses')} com renda)` : ''} · ` : ''}média ${t.months ? brl(Math.round(t.spend / t.months)) : '—'}/mês</div>
       ${y.prev?.totals.months ? `<div class="kpi-sub">em ${y.prev.year}: média ${brl(Math.round(y.prev.totals.spend / y.prev.totals.months))}/mês</div>` : ''}</div>
     <div class="card kpi"><div class="kpi-label">Guardado em ${y.year}</div><div class="kpi-value num">${brl(t.saved)}</div><div class="kpi-sub">${t.income ? `${pct(t.savedWithIncome, t.income, 1)} da renda` : ''}</div></div>
     <div class="card kpi"><div class="kpi-label">Fixo × variável</div><div class="kpi-value num">${t.spend ? pct(t.fixed, t.spend) : '—'}</div><div class="kpi-sub">do gasto é fixo (${brl(t.fixed)})</div></div>

@@ -85,7 +85,7 @@ function rowHtml(r: ExploreRow, cats: string[], data: AppData, areaName: Map<str
   if (r.item) badges.push(`<span class="badge muted">${esc((houseOf(data).items ?? []).find((i) => i.id === r.item)?.name ?? '')}</span>`);
   for (const tag of t.note?.tags ?? []) badges.push(`<span class="badge muted">#${esc(tag)}</span>`);
   if (r.value !== t.amount) badges.push(`<span class="badge muted" title="Total ${brl(t.amount)}; aqui conta só a sua parte">dividido</span>`);
-  const catSel = `<select data-action="exp-cat" data-key="${esc(t.key)}"${t.note?.category ? ` data-id="${esc(t.id)}"` : ''} aria-label="Categoria de ${esc(t.desc)}">${[...new Set([...cats, t.category])]
+  const catSel = `<select data-action="exp-cat" data-key="${esc(t.key)}" data-name="${esc(t.subName ?? t.desc)}" title="Vale para todas as compras desta loja, em todos os meses"${t.note?.category ? ` data-id="${esc(t.id)}"` : ''} aria-label="Categoria de ${esc(t.desc)}">${[...new Set([...cats, t.category])]
     .sort((a, b) => a.localeCompare(b, 'pt-BR'))
     .map((c) => `<option${c === t.category ? ' selected' : ''}>${esc(c)}</option>`)
     .join('')}</select>`;
@@ -177,7 +177,7 @@ export function renderExplore(host: ExploreHost): string {
   const shown = res.rows.slice(0, ui.limit);
   const catOpts = host.categories();
   const table = `<section class="card"><header><h2>Lançamentos</h2><span class="muted small">${plural(res.count, 'lançamento')} · ${brl(res.total)}</span></header>
-    <div class="table-wrap"><table class="data tx"><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th></tr></thead>
+    <div class="table-wrap"><table class="data tx"><thead><tr><th>Data</th><th>Descrição</th><th>Categoria <span class="muted small no-print">(vale para a loja toda)</span></th><th class="num">Valor</th></tr></thead>
     <tbody>${shown.length ? shown.map((r) => rowHtml(r, catOpts, data, areaName)).join('') : '<tr><td colspan="4" class="muted">Nenhum gasto com esses filtros.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="3">${res.count > shown.length ? `mostrando ${shown.length} de ${res.count}` : plural(res.count, 'lançamento')}</td><td class="num">${brl(res.total)}</td></tr></tfoot></table></div>
     ${res.count > shown.length ? `<div class="row-actions no-print"><button class="btn" data-action="exp-more">Mostrar mais ${Math.min(100, res.count - shown.length)}</button><button class="btn" data-action="exp-all">Mostrar todos</button></div>` : ''}
@@ -285,7 +285,8 @@ export function exploreAction(action: string, el: HTMLElement, host: ExploreHost
     case 'exp-save': {
       const name = prompt('Nome do filtro (ex.: “Mercado do ano”):')?.trim();
       if (!name) return true;
-      const fixedDates = ui.preset === '' || !confirm(`Guardar o período como “${PRESETS.find(([k]) => k === ui.preset)?.[1]}” (atualiza sozinho)?\nCancelar guarda as datas exatas.`);
+      // período de atalho ("Últimos 3 meses") é guardado como atalho e se atualiza; datas escolhidas à mão ficam fixas
+      const fixedDates = ui.preset === '';
       const filter = cleanFilter(fixedDates ? ui.f : { ...ui.f, from: undefined, to: undefined });
       (data.savedFilters ??= []).push({
         id: `f${Date.now().toString(36)}`,
@@ -294,7 +295,7 @@ export function exploreAction(action: string, el: HTMLElement, host: ExploreHost
         ...(fixedDates ? {} : { preset: ui.preset }),
       });
       host.persist();
-      toast(`Filtro “${name}” salvo.`);
+      toast(fixedDates ? `Filtro “${name}” salvo, com as datas escolhidas.` : `Filtro “${name}” salvo. O período (“${PRESETS.find(([k]) => k === ui.preset)?.[1]}”) se atualiza sozinho.`);
       break;
     }
     case 'exp-load': {
@@ -366,7 +367,7 @@ export function exploreChange(action: string, el: HTMLInputElement | HTMLSelectE
         toast(`“${v}” salvo só para este lançamento.`);
       } else {
         data.overrides[el.dataset.key!] = v;
-        toast(`“${v}” salvo para todas as compras de “${el.dataset.key}”.`);
+        toast(`“${v}” salvo para todas as compras de “${el.dataset.name || el.dataset.key}”, em todos os meses. Para desfazer: Configurações → Categorias que você escolheu.`);
       }
       host.persist();
       break;

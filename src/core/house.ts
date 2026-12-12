@@ -10,6 +10,8 @@ import { sum } from './text.ts';
 
 /** Marca de uma entrada do extrato que não conta como renda (reembolso, venda de algo…). */
 export const OUT_OF_INCOME = 'fora';
+/** entrada confirmada como renda extra (não é nenhuma renda cadastrada, mas conta) */
+export const EXTRA_INCOME = 'extra';
 /** Área que recebe as categorias sem área. */
 export const OTHER_AREA = 'outros';
 
@@ -91,6 +93,8 @@ export interface HouseIncome {
   others: IncomeGroup[];
   /** entradas marcadas como "não é renda" */
   outside: IncomeGroup[];
+  /** entradas sem dono enquanto alguma renda cadastrada ainda não apareceu: podem ser ela, então não contam até o usuário dizer */
+  unconfirmed: IncomeGroup[];
   /** base do mês: rendas (real ou previsto) + outras entradas */
   total: number;
   planned: number;
@@ -127,6 +131,8 @@ export function houseIncome(data: AppData, period: string, m: MonthView): HouseI
     else if (tag && ids.has(tag)) bySource.set(tag, [...(bySource.get(tag) ?? []), t]);
     else others.push(t);
   }
+  const confirmed = others.filter((t) => house.incomeKeys[t.key] === EXTRA_INCOME);
+  const loose = others.filter((t) => house.incomeKeys[t.key] !== EXTRA_INCOME);
   const typed = house.received[period] ?? {};
   const rows: IncomeRow[] = house.incomes.map((source) => {
     const txs = bySource.get(source.id) ?? [];
@@ -135,11 +141,15 @@ export function houseIncome(data: AppData, period: string, m: MonthView): HouseI
     const status: IncomeStatus = source.id in typed ? 'digitado' : txs.length ? 'extrato' : 'previsto';
     return { source, personName: personName(data, source.person), planned: source.amount, real, value: real ?? source.amount, status, txs };
   });
-  const otherGroups = groupByKey(others);
+  // uma entrada sem dono pode ser justamente a renda prevista que "não apareceu": não soma as duas
+  const awaiting = rows.some((r) => r.status === 'previsto');
+  const otherGroups = groupByKey(awaiting ? confirmed : others);
+  const unconfirmed = awaiting ? groupByKey(loose) : [];
   const total = sum(rows.map((r) => r.value)) + sum(otherGroups.map((g) => g.value));
   return {
     rows,
     others: otherGroups,
+    unconfirmed,
     outside: groupByKey(outside),
     total,
     planned: sum(house.incomes.map((s) => s.amount)),

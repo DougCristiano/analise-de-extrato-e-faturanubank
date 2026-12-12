@@ -243,6 +243,8 @@ export interface Bill {
   keys: string[];
   /** trecho da descrição que identifica o pagamento (opcional) */
   match?: string;
+  /** mês AAAA-MM em que a conta foi cadastrada: nesse mês não acusa "atrasada" (pode ter sido paga antes) */
+  created?: string;
 }
 
 export interface Allowance {
