@@ -40,10 +40,10 @@ function rowHtml(r: YearRow, hasPrev: boolean): string {
   const since = r.since && r.cells.some((c) => c.mark === 'antes') ? `<div class="muted small">desde ${monthLabel(r.since)}</div>` : '';
   const prev = hasPrev ? `<td class="num right muted">${r.prevAvg === undefined ? (r.total ? 'novo' : '—') : brl(r.prevAvg)}</td>` : '';
   return `<tr><td><b>${esc(r.name)}</b>${trend}${since}</td>${r.cells.map(cellHtml).join('')}
-    <td class="num right"><b>${brl(r.total)}</b></td><td class="num right">${r.months ? brl(r.avg) : '—'}</td><td class="num right">${rate(r.ofIncome)}</td>${prev}</tr>`;
+    <td class="num right"><b>${brl(r.total)}</b></td><td class="num right">${r.months ? brl(r.avg) : '—'}</td><td class="num right">${rate(r.ofIncome)}${r.ofIncome !== undefined && r.incomeMonths < r.months ? `<div class="muted small">só ${plural(r.incomeMonths, 'mês', 'meses')} com renda</div>` : ''}</td>${prev}</tr>`;
 }
 
-function lineRow(label: string, vals: (number | undefined)[], income: (number | undefined)[], total: number, totalIncome: number, months: number, hasPrev: boolean, bold = false): string {
+function lineRow(label: string, vals: (number | undefined)[], income: (number | undefined)[], total: number, totalIncome: number, months: number, incomeMonths: number, hasPrev: boolean, bold = false): string {
   const cells = vals
     .map((v, i) => {
       if (v === undefined) return '<td class="right muted small">·</td>';
@@ -53,7 +53,7 @@ function lineRow(label: string, vals: (number | undefined)[], income: (number | 
     .join('');
   const b = (s: string) => (bold ? `<b>${s}</b>` : s);
   const withIncome = sum(vals.map((v, i) => (v !== undefined && income[i] ? v : 0)));
-  return `<tr><td>${b(label)}</td>${cells}<td class="num right">${b(brl(total))}</td><td class="num right">${months ? brl(Math.round(total / months)) : '—'}</td><td class="num right">${label === 'Renda' ? '' : totalIncome ? pct(withIncome, totalIncome, 1) : '—'}</td>${hasPrev ? '<td></td>' : ''}</tr>`;
+  return `<tr><td>${b(label)}</td>${cells}<td class="num right">${b(brl(total))}</td><td class="num right">${label === 'Renda' ? (incomeMonths ? brl(Math.round(total / incomeMonths)) : '—') : months ? brl(Math.round(total / months)) : '—'}</td><td class="num right">${label === 'Renda' ? '' : totalIncome ? `${pct(withIncome, totalIncome, 1)}${incomeMonths < months ? `<div class="muted small">só ${plural(incomeMonths, 'mês', 'meses')} com renda</div>` : ''}` : '—'}</td>${hasPrev ? '<td></td>' : ''}</tr>`;
 }
 
 export function renderYear(host: YearHost): string {
@@ -98,9 +98,9 @@ export function renderYear(host: YearHost): string {
     <div class="table-wrap"><table class="data year-table"><thead><tr><th>${ui.group === 'areas' ? 'Área' : 'Categoria'}</th>${y.periods.map((p) => `<th class="right">${short(p)}</th>`).join('')}<th class="right">Total</th><th class="right">Média/mês</th><th class="right">% da renda</th>${hasPrev ? `<th class="right">Média ${y.prev!.year}</th>` : ''}</tr></thead>
     <tbody>${rows.filter((r) => ui.group === 'areas' || r.total).map((r) => rowHtml(r, hasPrev)).join('')}</tbody>
     <tfoot>
-      ${lineRow('Gasto', y.spend, y.income, t.spend, t.income, t.months, hasPrev, true)}
-      ${lineRow('Renda', y.income, y.income, t.income, t.income, t.months, hasPrev)}
-      ${lineRow('Guardado', y.saved, y.income, t.saved, t.income, t.months, hasPrev)}
+      ${lineRow('Gasto', y.spend, y.income, t.spend, t.income, t.months, t.incomeMonths, hasPrev, true)}
+      ${lineRow('Renda', y.income, y.income, t.income, t.income, t.months, t.incomeMonths, hasPrev)}
+      ${lineRow('Guardado', y.saved, y.income, t.saved, t.income, t.months, t.incomeMonths, hasPrev)}
     </tfoot></table></div>
     <p class="note">A % da renda usa só os meses que têm renda (extrato importado ou renda cadastrada). · = mês sem documentos (não conta na média). — = o gasto ainda não existia: a média de uma área que começou no meio do ano (ex.: Crianças) conta só a partir do primeiro mês dela. ▲▼ = mês bem acima ou abaixo da média da linha; ↗↘ = tendência dos últimos 3 meses.</p></section>`;
 

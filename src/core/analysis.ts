@@ -147,6 +147,9 @@ function resolvePrevious(
   depth = 0,
 ): { value?: number; source: Analysis['previousSource']; from?: string; estimated?: boolean } {
   if (st.summary.previousBalance !== undefined) return { value: st.summary.previousBalance, source: 'fatura' };
+  // sem o saldo no documento e sem nenhum pagamento nesta fatura (ex.: CSV só com as compras), não dá para saber
+  // se a anterior foi paga: supor que não foi somaria todas as faturas anteriores
+  if (!paymentsOf(st).length) return { source: 'desconhecido' };
   const prev = previousStatement(st, all);
   if (prev) {
     const v = statementDue(prev, all, depth + 1);

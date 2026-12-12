@@ -11,8 +11,8 @@ import { statementDue } from './analysis.ts';
 import { parseRules } from './categories.ts';
 import { hasPeriod, monthPeriods, monthView } from './month.ts';
 import { personName } from './people.ts';
-import { addMonths, norm, pad2, sum } from './text.ts';
-import { houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
+import { addMonths, pad2, sum } from './text.ts';
+import { billMatches, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
 
 // ---------------------------------------------------------------------------
 // Contas da casa
@@ -76,13 +76,7 @@ export function txsDatedIn(data: AppData, period: string, rules: Rule[]): TxView
   return out;
 }
 
-/** O lançamento paga esta conta? Pela chave do estabelecimento ou pelo trecho da descrição. */
-export function billMatches(bill: Bill, t: TxView): boolean {
-  if (t.internal || !(t.type === 'compra' || t.type === 'encargo')) return false;
-  if (bill.keys.includes(t.key)) return true;
-  const m = norm(bill.match ?? '');
-  return m.length >= 3 && norm(`${t.raw} ${t.desc}`).includes(m);
-}
+export { billMatches };
 
 export function billsView(data: AppData, period: string, today: string, rules: Rule[] = parseRules(data.rulesText).rules): BillsView {
   const house = houseOf(data);
@@ -300,8 +294,12 @@ export interface HistoryCell {
 }
 
 /** Últimos `n` meses com dados (do mais antigo ao mais novo): cada área em R$ e % da renda. */
-export function houseHistory(data: AppData, upTo: string, n = 6, rules: Rule[] = parseRules(data.rulesText).rules): { periods: string[]; rows: { id: string; name: string; cells: HistoryCell[] }[]; totals: { income: number; spend: number; saved: number }[] } {
-  const periods = monthPeriods(data).filter((p) => p <= upTo).slice(0, n).reverse();
+export function houseHistory(data: AppData, upTo: string, n = 6, rules: Rule[] = parseRules(data.rulesText).rules): { periods: string[]; empty: boolean[]; rows: { id: string; name: string; cells: HistoryCell[] }[]; totals: { income: number; spend: number; saved: number }[] } {
+  const known = monthPeriods(data).filter((p) => p <= upTo);
+  const oldest = known[known.length - 1];
+  const periods: string[] = [];
+  for (let p = upTo; oldest && p >= oldest && periods.length < n; p = addMonths(p, -1)) periods.unshift(p);
+  const empty = periods.map((p) => !hasPeriod(data, p));
   const views = periods.map((p) => houseView(data, p, rules));
   const rows = houseOf(data).areas.map((a) => ({
     id: a.id,
@@ -311,5 +309,5 @@ export function houseHistory(data: AppData, upTo: string, n = 6, rules: Rule[] =
       return { value: r?.value ?? 0, ...(r?.ofIncome !== undefined ? { ofIncome: r.ofIncome } : {}) };
     }),
   }));
-  return { periods, rows, totals: views.map((v) => ({ income: v.income.total, spend: v.spend, saved: v.saved })) };
+  return { periods, empty, rows, totals: views.map((v) => ({ income: v.income.total, spend: v.spend, saved: v.saved })) };
 }

@@ -1,12 +1,12 @@
 // Gestão da casa: a renda do mês é a base, e cada gasto cai em uma área (Moradia, Alimentação…)
 // mostrada em R$ e em % da renda.
-import type { AppData, Area, Household, IncomeSource, Rule } from './types.ts';
+import type { AppData, Area, Bill, Household, IncomeSource, Rule } from './types.ts';
 import type { Bar, TxView } from './analysis.ts';
 import { INCOME_CAT, INVEST_CAT, PAYMENT_CAT, PEOPLE, REFUND_CAT, UNCLASSIFIED, parseRules } from './categories.ts';
 import { INTERNAL_CAT, personName } from './people.ts';
 import { monthView, type MonthView } from './month.ts';
 import { othersShare } from './planning.ts';
-import { sum } from './text.ts';
+import { norm, sum } from './text.ts';
 
 /** Marca de uma entrada do extrato que não conta como renda (reembolso, venda de algo…). */
 export const OUT_OF_INCOME = 'fora';
@@ -166,10 +166,19 @@ export function fixedCats(house: Household): string[] {
 }
 
 /** Gasto fixo: marcado no estabelecimento, assinatura detectada ou categoria fixa. */
+/** O lançamento paga esta conta? Pela chave do estabelecimento ou pelo trecho da descrição. */
+export function billMatches(bill: Bill, t: TxView): boolean {
+  if (t.internal || !(t.type === 'compra' || t.type === 'encargo')) return false;
+  if (bill.keys.includes(t.key)) return true;
+  const m = norm(bill.match ?? '');
+  return m.length >= 3 && norm(`${t.raw} ${t.desc}`).includes(m);
+}
+
 export function isFixed(house: Household, t: TxView): boolean {
   const k = house.fixedKeys?.[t.key];
   if (k !== undefined) return k;
   if (t.sub) return true;
+  if ((house.bills ?? []).some((b) => billMatches(b, t))) return true;
   return fixedCats(house).includes(t.category);
 }
 
@@ -230,6 +239,16 @@ export interface HouseView {
   left: number;
   /** renda − gasto − guardado */
   free: number;
+  /** lançamentos que continuam “A classificar” (a parcela do carro reconhecida vai para Automóvel) */
+  unclassified: number;
+}
+
+/** Categoria usada na casa: um gasto “A classificar” que paga a parcela do carro conta como Automóvel. */
+function houseCategory(data: AppData, t: TxView): string {
+  if (t.category !== UNCLASSIFIED || !data.cars?.length) return t.category;
+  const text = norm(`${t.desc} ${t.raw} ${t.note?.note ?? ''}`);
+  const hit = data.cars.some((c) => (c.loan?.match ?? '').split('|').map((x) => norm(x).trim()).filter((x) => x.length >= 3).some((w) => text.includes(w)));
+  return hit ? 'Automóvel' : t.category;
 }
 
 /** A partir de quanto da meta a área fica em alerta. */
@@ -266,8 +285,12 @@ export function houseView(data: AppData, period: string, rules: Rule[] = parseRu
   const income = houseIncome(data, period, m);
   const rows = new Map<string, AreaRow>(house.areas.map((a) => [a.id, { area: a, value: 0, count: 0, fixed: 0, ofSpend: 0, cats: [], items: [] }]));
   const txs: HouseTx[] = [];
-  for (const t of m.docs.flatMap((a) => a.spendTxs)) {
-    if (NOT_SPEND.has(t.category)) continue;
+  let unclassified = 0;
+  for (const t0 of m.docs.flatMap((a) => a.spendTxs)) {
+    if (NOT_SPEND.has(t0.category)) continue;
+    const category = houseCategory(data, t0);
+    const t = category === t0.category ? t0 : { ...t0, category };
+    if (t.category === UNCLASSIFIED) unclassified++;
     const value = t.amount - othersShare(t.amount, t.note);
     if (!value) continue;
     const area = areaOf(house.areas, t.category).id;
@@ -291,7 +314,7 @@ export function houseView(data: AppData, period: string, rules: Rule[] = parseRu
   });
   const saved = savedIn(data, period, m).total;
   const left = income.total - spend;
-  return { period, month: m, income, spend, fixed, variable: spend - fixed, areas, txs, saved, left, free: left - saved };
+  return { period, month: m, income, spend, fixed, variable: spend - fixed, areas, txs, saved, left, free: left - saved, unclassified };
 }
 
 /** Categorias usadas (nos dados ou nas regras) que não estão em nenhuma área e caem em "Outros". */

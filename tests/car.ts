@@ -3,6 +3,7 @@ import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
 import { carAccum, carMonth, carSpan, costPlanned, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
 import { sanitize } from '../src/ui/storage.ts';
+import { ensureHouse, houseView, isFixed } from '../src/core/house.ts';
 import type { AppData, Car } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
 
@@ -149,6 +150,25 @@ test('dados do carro são validados ao salvar', () => {
   assertEq(d.cars![0].loan, { amount: 215000, count: 48 });
   assertEq(d.cars![0].actual, { '2027-01': { parcela: 215000 } });
   assertEq(d.cars![0].costs.length, 5);
+});
+
+
+test('painel: boleto da parcela “A classificar” vai para Automóvel; conta cadastrada vira fixo', () => {
+  const d = data();
+  const before = houseView(d, '2027-01');
+  const boleto = before.txs.find((h) => /VOLKSWAGEN/.test(h.tx.raw + h.tx.desc))!;
+  assert(boleto !== undefined, 'boleto no mês');
+  d.cars = [car()];
+  const v = houseView(d, '2027-01');
+  const h = v.txs.find((x) => x.tx.id === boleto.tx.id)!;
+  if (boleto.tx.category === 'A classificar') {
+    assertEq(h.tx.category, 'Automóvel');
+    assertEq(v.unclassified, before.unclassified - 1);
+  }
+  const house = ensureHouse(d);
+  assert(!isFixed(house, h.tx), 'sem conta, não é fixo');
+  house.bills = [{ id: 'c:1', name: 'Financiamento', amount: 215000, keys: [], match: 'volkswagen' }];
+  assert(isFixed(house, h.tx), 'pagamento da conta cadastrada é fixo');
 });
 
 done();

@@ -37,6 +37,8 @@ export interface YearRow {
   trend?: number;
   /** média mensal no ano anterior (undefined = não existia no ano anterior) */
   prevAvg?: number;
+  /** meses (ativos) que têm renda: a % da renda vale só para eles */
+  incomeMonths: number;
 }
 
 export interface Coverage {
@@ -132,6 +134,7 @@ function buildRow(id: string, name: string, periods: string[], views: (HouseView
     months: used.length,
     avg,
     ...(incomeUsed > 0 ? { ofIncome: spentWithIncome / incomeUsed } : {}),
+    incomeMonths: withIncome.length,
     ...(peak && used.length >= 2 ? { peak } : {}),
     ...(trend !== undefined ? { trend } : {}),
   };
@@ -197,7 +200,7 @@ export function yearView(data: AppData, year: string, rules: Rule[] = parseRules
   const first = periods.find((_, i) => views[i]);
   const withData = views.filter(Boolean).length;
   const missing = coverage.filter((c, i) => views[i] && (!c.faturas || !c.extratos)).map((c) => `${monthName(c.period)} (${!c.faturas && !c.extratos ? 'só lançamentos' : !c.faturas ? 'sem fatura' : 'sem extrato'})`);
-  if (missing.length) insights.push(`Meses incompletos: ${missing.join(', ')}. O gasto desses meses pode estar menor do que foi.`);
+  if (missing.length) insights.push(`Meses incompletos: ${missing.join(', ')}. Sem a fatura faltam as compras no cartão; sem o extrato faltam a renda que caiu na conta e o que foi pago por Pix, boleto ou débito. Importe o que falta para o mês ficar completo.`);
   // tendências e picos só com meses completos (fatura e extrato), quando há pelo menos 3 deles:
   // um mês sem extrato parece "gasto menor" e gera um padrão falso
   const complete = coverage.map((c, i) => !!views[i] && c.faturas > 0 && c.extratos > 0);

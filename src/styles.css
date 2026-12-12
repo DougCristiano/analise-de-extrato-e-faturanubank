@@ -130,6 +130,7 @@ main { padding: clamp(16px, 2.2vw, 32px); min-width: 0; container-type: inline-s
   .doc-select { width: auto; max-width: 180px; margin: 0 4px 0 0; }
 }
 @media (max-width: 520px) {
+  .car-money { width: 84px; }
   .side-import .nav-label, .brand span { display: none; }
   .nav-item svg { display: none; }
 }
@@ -290,6 +291,8 @@ button.hbar:hover, .hbar.active { background: var(--surface-2); }
 
 /* ---------- tabelas ---------- */
 .table-wrap { overflow-x: auto; }
+.table-wrap.has-more::before { content: 'Arraste a tabela para o lado para ver todas as colunas →'; display: block; position: sticky; left: 0; font-size: 12px; color: var(--text-2); padding: 2px 0 6px; }
+@media print { .table-wrap.has-more::before { display: none; } }
 table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.data th { text-align: left; color: var(--text-2); font-weight: 600; font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; position: sticky; top: 0; background: var(--surface); }
 table.data td { padding: 7px 10px; border-bottom: 1px solid var(--grid); vertical-align: middle; }

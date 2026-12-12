@@ -306,8 +306,15 @@ function render(): void {
   </aside>`;
 
   app.innerHTML = `<div class="shell">${side}<main>${storageBanner(data, tab === 'casa')}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
+  markWideTables();
   persist();
 }
+
+/** Tabela maior que a tela (celular): mostra que dá para arrastar para o lado. */
+function markWideTables(): void {
+  for (const w of app.querySelectorAll<HTMLElement>('.table-wrap')) w.classList.toggle('has-more', w.scrollWidth > w.clientWidth + 4);
+}
+window.addEventListener('resize', () => markWideTables());
 
 function emptyState(): string {
   return `<div class="empty">
@@ -365,7 +372,13 @@ function renderTab(st: Statement | undefined): string {
 
 /** Meses do seletor: os que têm dados; nas telas do pagamento também o mês seguinte e o mês atual. */
 function pickerPeriods(): string[] {
-  const periods = monthPeriods(data);
+  let periods = monthPeriods(data);
+  if (periods.length) {
+    // meses sem documento entre o primeiro e o último também aparecem (sem buracos)
+    const all: string[] = [];
+    for (let p = periods[0]; p >= periods[periods.length - 1]; p = addMonths(p, -1)) all.push(p);
+    periods = all;
+  }
   if (!CASH_TABS.includes(tab)) return periods;
   const extra = [today().slice(0, 7), ...(periods[0] ? [addMonths(periods[0], 1)] : [])];
   return [...new Set([...periods, ...extra])].sort().reverse();
@@ -379,7 +392,7 @@ function monthPicker(): string {
   const newer = periods[i - 1];
   return `<div class="month-picker">
     <button class="btn icon" data-action="month" data-value="${esc(older ?? '')}" ${older ? '' : 'disabled'} aria-label="Mês anterior">‹</button>
-    <select data-action="month-select" aria-label="Mês">${periods.map((p) => `<option value="${p}"${p === monthSel ? ' selected' : ''}>${monthLabel(p)}</option>`).join('')}</select>
+    <select data-action="month-select" aria-label="Mês">${periods.map((p) => `<option value="${p}"${p === monthSel ? ' selected' : ''}>${monthLabel(p)}${hasPeriod(data, p) ? '' : ' (sem documentos)'}</option>`).join('')}</select>
     <button class="btn icon" data-action="month" data-value="${esc(newer ?? '')}" ${newer ? '' : 'disabled'} aria-label="Próximo mês">›</button>
   </div>`;
 }

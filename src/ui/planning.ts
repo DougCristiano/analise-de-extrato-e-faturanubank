@@ -241,7 +241,7 @@ function receivablesCard(data: AppData, compact: boolean): string {
   const items = r.open
     .map(
       (x) => `<tr><td class="date">${dateBR(x.date)}</td><td><div class="desc">${esc(x.desc)}</div><div class="tags"><span class="badge muted">${esc(x.with)}</span><span class="badge muted">total ${brl(x.total)} · sua parte ${brl(x.mine)}</span></div></td>
-      <td class="right"><button class="btn small" data-action="rcv-one" data-value="${esc(x.id)}">Recebido</button></td><td class="num">${brl(x.owed)}</td></tr>`,
+      <td class="right"><button class="btn small" data-action="rcv-one" data-value="${esc(x.id)}" title="Marca esta parte como já recebida">Marcar recebido</button></td><td class="num">${brl(x.owed)}</td></tr>`,
     )
     .join('');
   const settled = r.settled.length
@@ -438,7 +438,7 @@ export function openNoteDialog(host: PlanHost, id: string): void {
   const cats = planCategories(data);
   const catSel = t.manual
     ? ''
-    : `<label>Categoria deste lançamento<select id="n-cat">${catOptions(cats, base.category ?? '', `<option value="">Igual às outras compras do estabelecimento (${esc(t.merchantCat ?? '')})</option>`)}</select></label>`;
+    : `<label>Categoria deste lançamento<select id="n-cat">${catOptions(cats, base.category ?? '', `<option value="">Como a loja: ${esc(t.merchantCat ?? '')}</option>`)}</select></label>`;
   dlg.innerHTML = `<form method="dialog" class="note-form">
     <header><div><h2>${esc(t.desc)}</h2><div class="muted">${dateBR(t.date)} · <span class="num">${brl(t.amount)}</span></div></div></header>
     <label><span>Etiquetas <span class="muted">(separe por vírgula)</span></span><input type="text" id="n-tags" list="n-tag-list" value="${esc((base.tags ?? []).join(', '))}" placeholder="viagem, casa, trabalho…" autocomplete="off"></label>

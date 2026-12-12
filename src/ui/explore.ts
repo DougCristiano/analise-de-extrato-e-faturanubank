@@ -190,7 +190,7 @@ function savedHtml(data: AppData): string {
   const saved = data.savedFilters ?? [];
   return `<div class="saved-filters"><span class="muted small">Filtros salvos:</span>
     ${saved.map((s) => `<span class="chip-group"><button class="btn small" data-action="exp-load" data-value="${esc(s.id)}" title="Abrir">${esc(s.name)}</button><button class="btn small icon" data-action="exp-del" data-value="${esc(s.id)}" aria-label="Apagar filtro ${esc(s.name)}" title="Apagar">×</button></span>`).join('')}
-    <button class="btn small" data-action="exp-save">Salvar este filtro</button></div>`;
+    <span class="chip-group"><input type="text" id="exp-save-name" maxlength="60" placeholder="Nome (ex.: Mercado do ano)" aria-label="Nome do filtro"><button class="btn small" data-action="exp-save">Salvar este filtro</button></span></div>`;
 }
 
 async function exportCsv(host: ExploreHost): Promise<void> {
@@ -283,8 +283,12 @@ export function exploreAction(action: string, el: HTMLElement, host: ExploreHost
       return true;
     }
     case 'exp-save': {
-      const name = prompt('Nome do filtro (ex.: “Mercado do ano”):')?.trim();
-      if (!name) return true;
+      const name = (document.getElementById('exp-save-name') as HTMLInputElement | null)?.value.trim();
+      if (!name) {
+        toast('Digite um nome para o filtro no campo ao lado do botão.', 'error');
+        (document.getElementById('exp-save-name') as HTMLInputElement | null)?.focus();
+        return true;
+      }
       // período de atalho ("Últimos 3 meses") é guardado como atalho e se atualiza; datas escolhidas à mão ficam fixas
       const fixedDates = ui.preset === '';
       const filter = cleanFilter(fixedDates ? ui.f : { ...ui.f, from: undefined, to: undefined });
