@@ -18,7 +18,8 @@ import { billMatches, houseOf, houseView, type HouseIncome, type HouseView } fro
 // Contas da casa
 // ---------------------------------------------------------------------------
 
-export type BillState = 'paga' | 'a pagar' | 'atrasada';
+/** 'sem extrato': venceu, mas não há extrato do mês para saber se foi paga (não acusa atraso sem prova) */
+export type BillState = 'paga' | 'a pagar' | 'atrasada' | 'sem extrato';
 
 export interface BillRow {
   bill: Bill;
@@ -49,6 +50,8 @@ export interface BillsView {
   total: number;
   paid: number;
   open: number;
+  /** há faturas de meses anteriores, mas a que vence neste mês ainda não foi importada */
+  missingCard: boolean;
 }
 
 function lastDay(period: string): number {
@@ -81,6 +84,7 @@ export { billMatches };
 export function billsView(data: AppData, period: string, today: string, rules: Rule[] = parseRules(data.rulesText).rules): BillsView {
   const house = houseOf(data);
   const txs = txsDatedIn(data, period, rules);
+  const hasExtrato = data.statements.some((s) => s.kind === 'extrato' && s.period === period);
   const marks = house.billPaid?.[period] ?? {};
   const used = new Set<string>();
   const rows: BillRow[] = (house.bills ?? []).map((bill) => {
@@ -92,7 +96,7 @@ export function billsView(data: AppData, period: string, today: string, rules: R
     let state: BillState;
     if (mark === true || (mark !== false && found.length)) state = 'paga';
     // no mês do cadastro não acusa atraso: a conta pode ter sido paga antes de existir no app
-    else state = dueDate && today > dueDate && bill.created !== period ? 'atrasada' : 'a pagar';
+    else state = dueDate && today > dueDate && bill.created !== period ? (hasExtrato ? 'atrasada' : 'sem extrato') : 'a pagar';
     const value = state === 'paga' && paid > 0 ? paid : bill.amount;
     return { bill, state, paid, txs: found, manual: mark !== undefined, dueDate, value };
   });
@@ -108,12 +112,14 @@ export function billsView(data: AppData, period: string, today: string, rules: R
       const due = Math.max(0, d?.value ?? 0);
       const paid = Math.min(pool, due);
       pool -= paid;
-      const state: BillState = due === 0 || paid >= due - 100 ? 'paga' : today > st.dueDate! ? 'atrasada' : 'a pagar';
+      const state: BillState = due === 0 || paid >= due - 100 ? 'paga' : today > st.dueDate! ? (hasExtrato || cardPayInFatura > 0 ? 'atrasada' : 'sem extrato') : 'a pagar';
       return { st, due, estimated: !!d?.estimated, paid, state, dueDate: st.dueDate! };
     });
   const total = sum(rows.map((r) => r.value)) + sum(cards.map((c) => c.due));
   const paid = sum(rows.filter((r) => r.state === 'paga').map((r) => r.value)) + sum(cards.map((c) => Math.min(c.paid, c.due)));
-  return { period, rows, cards, total, paid, open: total - paid };
+  const faturas = data.statements.filter((s) => s.kind === 'fatura' && s.dueDate);
+  const missingCard = !cards.length && faturas.some((s) => s.dueDate!.slice(0, 7) < period) && period <= addMonths(today.slice(0, 7), 1);
+  return { period, rows, cards, total, paid, open: total - paid, missingCard };
 }
 
 export interface BillSuggestion {

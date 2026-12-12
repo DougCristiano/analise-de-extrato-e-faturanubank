@@ -92,4 +92,17 @@ test('padrões usam só meses completos; média da renda só nos meses com renda
   assertEq(y.totals.months, 5);
 });
 
+
+test('mês só com extrato (sem fatura) fica fora da média e das setas; % da renda = média ÷ renda média', () => {
+  const data = sample();
+  data.statements.push(parseCsvBytes(enc(['Data,Valor,Identificador,Descrição', '05/07/2026,5000.00,e7,Transferência recebida - EMPRESA EXEMPLO LTDA'].join('\n')), 'NU_1_01JUL2026_31JUL2026.csv'));
+  const y = yearView(data, '2026');
+  assertEq(y.partial[6], true, 'julho sem fatura');
+  const stream = y.categories.find((c) => /Streaming/.test(c.id));
+  assert(stream !== undefined, 'tem streaming');
+  assertEq(stream!.avg, 5590, 'netflix não cai pela falta da fatura de julho');
+  assertEq(stream!.cells[6].mark, 'parcial');
+  assertEq(Math.round(stream!.ofIncome! * 10000), Math.round((5590 / 500000) * 10000));
+});
+
 await done();

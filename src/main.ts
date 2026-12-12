@@ -455,6 +455,7 @@ function renderHome(): string {
     ${m.shared ? `<div class="muted small">sua parte — ${brl(m.shared)} de gastos divididos ficam com outras pessoas</div>` : ''}
     <div class="hero-deltas">${delta(m.spend, prev?.spend, `vs ${monthLabel(prevPeriod)}`)}${base.periods.length > 1 || (base.periods.length === 1 && !prev) ? delta(m.spend, base.spend, `vs média de ${plural(base.periods.length, 'mês', 'meses')}`) : ''}${!prev && !base.periods.length ? '<span class="muted">Importe meses anteriores para comparar.</span>' : ''}</div>
     ${status}
+    ${hasPeriod(data, monthSel) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === monthSel) ? `<div class="callout warn"><span class="ico">●</span><span>Falta a fatura do cartão com as compras de ${monthLabel(monthSel)}: o gasto no cartão (e as assinaturas) deste mês ainda não aparecem.</span></div>` : ''}
     ${m.unclassified ? `<div class="callout warn"><span class="ico">●</span><span>${plural(m.unclassified, 'lançamento', 'lançamentos')} “A classificar”. <button class="btn small" data-action="go-unclassified">Classificar agora</button></span></div>` : ''}
   </section>`;
 
@@ -760,7 +761,10 @@ function closingCard(a: Analysis): string {
     notes.push(`Saldo anterior obtido da fatura de ${monthLabel(a.previousFrom)} já importada${a.previousEstimated ? ' (estimado)' : ''}.`);
   }
   let warn = '';
-  if (p.previousBalance === undefined) {
+  const prevImported = data.statements.some((s) => s.kind === 'fatura' && s.period === addMonths(a.st.period, -1));
+  if (p.previousBalance === undefined && !p.allocations.length && prevImported) {
+    warn = `<div class="callout info" style="margin-top:10px"><span class="ico">●</span><span>Este arquivo traz só as compras, sem o saldo da fatura anterior e sem os pagamentos, então o total a pagar não aparece aqui. O gasto do período acima está certo. Para o total exato, importe o PDF desta fatura.</span></div>`;
+  } else if (p.previousBalance === undefined) {
     warn = `<div class="callout warn" style="margin-top:10px"><span class="ico">⚠</span><span>Não sei o saldo da fatura anterior, então não dá para separar o que foi pagamento dela e o que foi adiantamento${
       p.allocations.length ? ` (${plural(p.allocations.length, 'pagamento')} de ${brl(p.allocations.reduce((s, x) => s + x.amount, 0))})` : ''
     }. <button class="btn small" data-action="import">Importar a fatura de ${monthLabel(addMonths(a.st.period, -1))}</button></span></div>`;
@@ -1437,7 +1441,7 @@ app.addEventListener('click', async (e) => {
       });
       break;
     case 'wipe':
-      if (confirm('Apagar todas as faturas, regras e escolhas deste computador? Isso não pode ser desfeito.')) {
+      if (confirm('Apagar TUDO deste computador: faturas e extratos, renda, contas, áreas e metas, carro, família, gastos anotados, objetivos, regras e a senha? Isso não pode ser desfeito. Se quiser guardar, baixe um backup antes.')) {
         vaultForget();
         connectorWipe();
         void fileForget();

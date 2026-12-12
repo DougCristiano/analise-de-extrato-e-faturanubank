@@ -119,7 +119,7 @@ export function renderFamily(host: FamilyHost): string {
   const internalRows = rows.filter((r) => r.sentInternal || r.receivedInternal);
   return `${head}
   <div class="stack">
-    ${noOwner ? `<div class="callout warn"><span class="ico">●</span><span>${plural(noOwner, 'fatura ou extrato está', 'faturas e extratos estão')} sem pessoa definida — os gastos ficam em “Sem pessoa definida”. Escolha abaixo em “De quem é cada fatura e extrato”, ou marque tudo de uma vez: <select data-action="fam-owner-all" aria-label="Marcar todos como de"><option value="">Marcar todos como de…</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></span></div>` : ''}
+    ${noOwner ? `<div class="callout warn"><span class="ico">●</span><span>${plural(noOwner, 'fatura ou extrato está', 'faturas e extratos estão')} sem pessoa definida — os gastos ficam em “Sem pessoa definida”. Escolha abaixo em “De quem é cada fatura e extrato”, ou marque todos os sem dono de uma vez: <select data-action="fam-owner-all" aria-label="Marcar os sem dono como de"><option value="">Marcar os sem dono como de…</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></span></div>` : ''}
     ${rows.length ? `<div class="grid kpis">${rows.map((r) => personCard(r, total, r.id === ui.focus)).join('')}</div>` : `<p class="muted">Nada em ${month ? monthLabel(month) : 'este mês'}.</p>`}
     <div class="grid two">
       ${

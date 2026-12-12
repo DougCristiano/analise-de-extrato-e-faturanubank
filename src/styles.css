@@ -489,7 +489,8 @@ tr.dim td:nth-child(4) { opacity: 1; }
 .entry-fields .money-input input { width: 110px; }
 
 .list.rcv { gap: 4px; margin-bottom: 8px; }
-.rcv-person { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+.rcv-person { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+.rcv-person select { max-width: 100%; }
 .rcv-person > span:first-child { flex: 1; min-width: 0; }
 .rcv-table td { vertical-align: middle; }
 details.settled { margin-top: 10px; }

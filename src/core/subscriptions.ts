@@ -89,7 +89,11 @@ export function detectSubscription(
     );
     if (hit) others.add(o.period);
   }
-  if (others.size >= 1) {
+  // assinatura tem valor estável: loja de valor que muda bastante mês a mês (mercado, posto) não é assinatura,
+  // mesmo que dois meses vizinhos fiquem parecidos
+  const amounts = all.filter((o) => o.kind === st.kind).flatMap((o) => o.txs.filter((t) => t.key === tx.key && !t.inst && t.type === tx.type).map((t) => Math.abs(t.amount)));
+  const stable = amounts.length > 0 && Math.max(...amounts) - Math.min(...amounts) <= Math.max(...amounts) * 0.1;
+  if (others.size >= 1 && stable) {
     return { sub: true, reason: `Recorrente: aparece em ${others.size + 1} ${st.kind === 'fatura' ? 'faturas' : 'extratos'} com valor parecido` };
   }
   return { sub: false };

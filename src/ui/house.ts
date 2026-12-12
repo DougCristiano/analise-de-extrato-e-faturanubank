@@ -24,7 +24,7 @@ import {
 } from '../core/house.ts';
 import { billsView, emptyReserve, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
 import { cleanNote, newId } from '../core/planning.ts';
-import { norm, parseMoney, sum } from '../core/text.ts';
+import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
 import { fileConnected } from './datafile.ts';
 
@@ -54,7 +54,8 @@ export const CASH_TABS = ['contas', 'plano'];
 const ui = { area: '' };
 
 const STATUS_TEXT: Record<string, string> = { digitado: 'recebido (digitado)', extrato: 'recebido (extrato)', previsto: 'previsto' };
-const STATE_BADGE: Record<BillState, string> = { paga: 'good', 'a pagar': 'muted', atrasada: 'bad' };
+const STATE_BADGE: Record<BillState, string> = { paga: 'good', 'a pagar': 'muted', atrasada: 'bad', 'sem extrato': 'muted' };
+const STATE_TEXT_BILL: Record<BillState, string> = { paga: 'paga', 'a pagar': 'a pagar', atrasada: 'atrasada', 'sem extrato': 'sem extrato do mês' };
 const LEVEL_BADGE: Record<string, [string, string]> = { ok: ['good', 'dentro da meta'], warn: ['warn', 'perto da meta'], over: ['bad', 'passou da meta'] };
 
 export function today(): string {
@@ -136,13 +137,18 @@ function incomeSummary(inc: HouseIncome): string {
 }
 
 function billsMini(b: BillsView): string {
+  const miss = b.missingCard ? `<p class="small lvl-text lvl-warn">Falta importar a fatura do cartão que vence neste mês: ela ainda não está nas contas.</p>` : '';
+  return miss + billsMiniList(b);
+}
+
+function billsMiniList(b: BillsView): string {
   if (!b.rows.length && !b.cards.length) return '<p class="muted">Nenhuma conta cadastrada. Cadastre aluguel, luz, escola… em Contas da casa.</p>';
   const open = [
     ...b.rows.filter((r) => r.state !== 'paga').map((r) => ({ name: r.bill.name, value: r.value, state: r.state, due: r.dueDate })),
     ...b.cards.filter((c) => c.state !== 'paga').map((c) => ({ name: 'Fatura do cartão', value: c.due - c.paid, state: c.state, due: c.dueDate as string | undefined })),
   ];
   return `<p><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta <b class="num">${brl(b.open)}</b>` : ' · tudo pago'}</p>
-    ${open.length ? `<ul class="list">${open.map((o) => `<li class="rcv-person"><span>${esc(o.name)}${o.due ? ` <span class="muted">· vence ${dateShort(o.due)}</span>` : ''}</span><span>${badge(STATE_BADGE[o.state], o.state)} <span class="num">${brl(o.value)}</span></span></li>`).join('')}</ul>` : ''}`;
+    ${open.length ? `<ul class="list">${open.map((o) => `<li class="rcv-person"><span>${esc(o.name)}${o.due ? ` <span class="muted">· vence ${dateShort(o.due)}</span>` : ''}</span><span>${badge(STATE_BADGE[o.state], STATE_TEXT_BILL[o.state])} <span class="num">${brl(o.value)}</span></span></li>`).join('')}</ul>` : ''}`;
 }
 
 const ONBOARD_KEY = 'raiox:passos:fechado';
@@ -189,6 +195,8 @@ export function renderHouse(host: HouseHost): string {
   const items = new Map((house.items ?? []).map((i) => [i.id, i.name]));
 
   const notes: string[] = [firstSteps(data, v.month.unclassified)];
+  const noFatura = hasPeriod(data, month) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === month);
+  if (noFatura) notes.push(callout('warn', `Falta a fatura do cartão com as compras de ${monthLabel(month)}${month >= today().slice(0, 7) ? ' (ela ainda vai fechar)' : ''}: o gasto no cartão deste mês ainda não aparece, então o gasto está menor e a sobra maior do que vão ser.`));
   if (!hasPeriod(data, month)) notes.push(callout('info', `Ainda não há fatura nem extrato de ${monthLabel(month)}: os gastos deste mês aparecem quando você importar os documentos dele.`));
   if (!house.incomes.length && notes[0] === '') notes.push(callout('info', `Nenhuma renda cadastrada: a base do mês são só as entradas dos extratos. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`));
   if (inc.unconfirmed.length)
@@ -201,7 +209,7 @@ export function renderHouse(host: HouseHost): string {
   const looseOthers = inc.others.filter((g) => house.incomeKeys[g.key] !== EXTRA_INCOME);
   if (looseOthers.length) notes.push(callout('info', `${plural(looseOthers.length, 'entrada do extrato ainda não foi identificada', 'entradas do extrato ainda não foram identificadas')} (contam na renda). <button class="btn small" data-action="tab" data-value="renda">Identificar</button>`));
   if (v.unclassified) notes.push(callout('warn', `${v.unclassified === 1 ? '1 lançamento ainda está' : `${v.unclassified} lançamentos ainda estão`} “A classificar” e por isso aparecem em Outros. <button class="btn small" data-action="go-unclassified">Classificar</button>`));
-  for (const r of v.areas.filter((a) => a.level === 'over')) notes.push(callout('bad', `<b>${esc(r.area.name)}</b> passou da meta: ${brl(r.value)} (${rate(r.ofIncome)} da renda); a meta é ${r.area.target}% (${brl(Math.round((inc.total * r.area.target!) / 100))}), passou ${brl(r.value - Math.round((inc.total * r.area.target!) / 100))}.`));
+  for (const r of v.areas.filter((a) => a.level === 'over')) notes.push(callout('bad', `<b>${esc(r.area.name)}</b> passou da meta: ${brl(r.value)} (${rate(r.ofIncome)} da renda); a meta é ${r.area.target}% (${brl(Math.round((inc.total * r.area.target!) / 100))}), passou ${brl(r.value - Math.round((inc.total * r.area.target!) / 100))}.${r.area.id === OTHER_AREA && v.unclassified ? ' Parte disso é “A classificar”: classifique para ver em que área cada gasto entra.' : ''}`));
   for (const r of v.areas.filter((a) => a.level === 'warn')) notes.push(callout('warn', `<b>${esc(r.area.name)}</b> já está em ${rate(r.ofIncome)} da renda; a meta é ${r.area.target}%.`));
   if (house.saveTarget && inc.total > 0 && v.saved < (inc.total * house.saveTarget) / 100) notes.push(callout('warn', `Guardado no mês: ${brl(v.saved)} (${ofIncome(v.saved, inc.total)}); a meta é guardar ${house.saveTarget}% da renda (${brl(Math.round((inc.total * house.saveTarget) / 100))}).`));
   const late = bills.rows.filter((r) => r.state === 'atrasada').length + bills.cards.filter((c) => c.state === 'atrasada').length;
@@ -386,16 +394,17 @@ export function renderBills(host: HouseHost): string {
     ...b.rows.map(
       (r) => `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
       <td>${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right">${brl(r.bill.amount)}</td><td class="num right">${r.paid ? brl(r.paid) : '—'}</td>
-      <td>${badge(STATE_BADGE[r.state], r.state)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</td>
+      <td>${badge(STATE_BADGE[r.state], STATE_TEXT_BILL[r.state])}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</td>
       <td class="right">${r.manual ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="auto" title="Desfaz a marcação à mão: volta a valer o que o extrato mostra">Desfazer marcação</button>` : r.state === 'paga' ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>` : `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`}</td></tr>`,
     ),
     ...b.cards.map(
       (c) => `<tr><td><div class="desc">Fatura do cartão</div><div class="muted small">compras de ${monthLabel(c.st.period)}${c.estimated ? ' · valor estimado' : ''}</div></td>
-      <td>${dateBR(c.dueDate)}</td><td class="num right">${brl(c.due)}</td><td class="num right">${c.paid ? brl(c.paid) : '—'}</td><td>${badge(STATE_BADGE[c.state], c.state)}</td><td></td></tr>`,
+      <td>${dateBR(c.dueDate)}</td><td class="num right">${brl(c.due)}</td><td class="num right">${c.paid ? brl(c.paid) : '—'}</td><td>${badge(STATE_BADGE[c.state], STATE_TEXT_BILL[c.state])}</td><td></td></tr>`,
     ),
   ];
   const monthCard = `<section class="card"><header><h2>Vencem em ${monthLabel(month)}</h2><span class="sub"><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta ${brl(b.open)}` : ''}</span></header>
     ${rows.length ? `<div class="table-wrap"><table class="data house-bills"><thead><tr><th>Conta</th><th>Vence</th><th class="right">Previsto</th><th class="right">Pago</th><th>Situação</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="muted">Nada vence neste mês.</p>'}
+    ${b.missingCard ? callout('warn', `A fatura do cartão que vence em ${monthLabel(month)} (compras de ${monthLabel(addMonths(month, -1))}) ainda não foi importada, por isso não está nas contas deste mês. <button class="btn small primary" data-action="import">Importar</button>`) : ''}
     <p class="note">A fatura do cartão entra no mês em que vence: as compras de um mês saem do salário do mês seguinte.</p></section>`;
   const sug = suggestBills(data, houseView(data, month, rl)).slice(0, 12);
   const sugCard = sug.length
@@ -426,7 +435,7 @@ export function renderPlan(host: HouseHost): string {
   const flow = `<section class="card"><header><h2>${monthLabel(month)}</h2></header>
     <div class="table-wrap"><table class="data house-plan"><tbody>
       ${step('Renda do mês', p.income.total, p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'recebida', '')}
-      ${step('Contas da casa', p.bills.total, `${p.bills.paid ? `${brl(p.bills.paid)} já pagos` : 'nada pago ainda'}${p.bills.open > 0 ? ` · ${brl(p.bills.open)} a pagar` : ''} · inclui a fatura que vence no mês`)}
+      ${step('Contas da casa', p.bills.total, `${p.bills.paid ? `${brl(p.bills.paid)} já pagos` : 'nada pago ainda'}${p.bills.open > 0 ? ` · ${brl(p.bills.open)} a pagar` : ''}${p.bills.missingCard ? ' · <b class="lvl-text lvl-warn">falta importar a fatura do cartão que vence neste mês: ela ainda não está aqui</b>' : ' · inclui a fatura que vence no mês'}`)}
       ${step('Guardar', p.saveGoal, house.saveTarget ? `meta de ${house.saveTarget}% da renda · guardado de fato: ${brl(p.saved)}` : 'sem meta de guardar: defina em Guardado')}
       ${step('Dinheiro de cada um', p.allowanceTotal, p.allowances.length ? p.allowances.map((a) => `${esc(a.personName)} ${brl(a.allowance.amount)}`).join(' · ') : 'nenhum combinado')}
       <tr><td><b>${p.free >= 0 ? 'Livre' : 'Faltou'}</b><div class="muted small">o que ainda não tem destino</div></td><td class="num right"><b>${brl(p.free)}</b></td><td class="num right">${badge(p.free >= 0 ? 'good' : 'bad', ofIncome(Math.abs(p.free), p.income.total))}</td></tr>

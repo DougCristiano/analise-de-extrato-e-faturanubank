@@ -741,9 +741,17 @@ export function planKeydown(e: KeyboardEvent, host: PlanHost): boolean {
       planAction('g-dep', el, host);
       return true;
     }
-    if (el.closest?.('.goal-form') && el.tagName === 'INPUT') {
+    const form = el.closest?.('.goal-form') as HTMLElement | null;
+    if (form && el.tagName === 'INPUT' && form.dataset.goal === undefined) {
+      // outros formulários (Guardado, Renda, Contas…): campo que salva sozinho salva no Enter; senão, Enter = botão principal
       e.preventDefault();
-      const id = (el.closest('.goal-form') as HTMLElement).dataset.goal ?? '';
+      if ((el as HTMLInputElement).dataset.action) (el as HTMLInputElement).blur();
+      else form.querySelector<HTMLButtonElement>('.btn.primary')?.click();
+      return true;
+    }
+    if (form && el.tagName === 'INPUT') {
+      e.preventDefault();
+      const id = form.dataset.goal ?? '';
       const btn = document.createElement('button');
       btn.dataset.value = id;
       planAction('g-save', btn, host);

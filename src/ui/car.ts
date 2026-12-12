@@ -59,11 +59,14 @@ function rowHtml(r: CarRow, car: Car, period: string, hasData: boolean): string 
     <td class="num right">${diffCell}</td></tr>`;
 }
 
+/** Diferença só dos itens com previsto e real, e à parte o real que não tinha previsto (ex.: combustível sem valor). */
 function totalDiff(rows: CarRow[]): string {
   const both = rows.filter((r) => r.real !== undefined && r.planned);
-  if (!both.length) return '<span class="muted">—</span>';
+  const extra = sum(rows.filter((r) => r.real && !r.planned).map((r) => r.real!));
+  if (!both.length && !extra) return '<span class="muted">—</span>';
   const d = sum(both.map((r) => r.real! - r.planned!.value));
-  return `<span class="${d > 0 ? 'lvl-text lvl-over' : d < 0 ? 'lvl-text lvl-ok' : ''}">${d > 0 ? '+' : ''}${brl(d)}</span>`;
+  const main = both.length ? `<span class="${d > 0 ? 'lvl-text lvl-over' : d < 0 ? 'lvl-text lvl-ok' : ''}">${d > 0 ? '+' : ''}${brl(d)}</span>` : '<span class="muted">—</span>';
+  return `${main}${extra ? `<div class="muted small">+ ${brl(extra)} sem previsto</div>` : ''}`;
 }
 
 function field(label: string, html: string, hint = ''): string {
@@ -163,7 +166,7 @@ export function renderCar(host: CarHost): string {
     <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="right">Previsto</th><th class="right">Real</th><th class="right">Diferença</th></tr></thead>
     <tbody>${m.rows.map((r) => rowHtml(r, car, p, m.hasData)).join('')}</tbody>
     <tfoot><tr><td><b>Total</b></td><td class="num right"><b>${brl(m.planned)}</b></td><td class="num right"><b>${m.real || m.hasData ? brl(m.real) : '—'}</b></td><td class="num right">${totalDiff(m.rows)}</td></tr></tfoot></table></div>
-    <p class="note">${m.hasData ? 'O real vem das faturas e extratos deste mês (o número cinza no campo). Digite um valor para substituir; apague para voltar ao automático.' : 'Ainda não há fatura nem extrato deste mês: o real aparece quando você importar, ou digite o valor.'} A diferença do total soma só os itens que têm previsto e real; gasto sem previsto (ex.: combustível sem valor cadastrado) não entra nela.</p></section>`;
+    <p class="note">${m.hasData ? 'O real vem das faturas e extratos deste mês (o número cinza no campo). Digite um valor para substituir; apague para voltar ao automático.' : 'Ainda não há fatura nem extrato deste mês: o real aparece quando você importar, ou digite o valor.'} A diferença compara o real com o previsto de cada item; o que foi gasto num item sem previsto (ex.: combustível sem valor cadastrado) aparece à parte, como “sem previsto”.</p></section>`;
 
   const up = upcoming(car, t, 12);
   const upCard = `<section class="card"><header><h2>Próximos vencimentos</h2><span class="muted small">12 meses</span></header>${
@@ -192,7 +195,7 @@ export function renderCar(host: CarHost): string {
     ${ys.months
       .map((x) => {
         const has = x.hasData || Object.keys(car.actual?.[x.period] ?? {}).length > 0;
-        return `<tr><td><button class="btn small" data-action="car-month" data-value="${x.period}">${monthLabel(x.period)}</button></td><td class="num right">${x.planned ? brl(x.planned) : '<span class="muted">—</span>'}</td><td class="num right">${has ? brl(x.real) : '<span class="muted" title="Sem documentos neste mês">·</span>'}</td><td class="num right">${has && x.plannedWithReal ? brl(x.real - x.plannedWithReal) : ''}</td></tr>`;
+        return `<tr><td><button class="btn small" data-action="car-month" data-value="${x.period}">${monthLabel(x.period)}</button></td><td class="num right">${x.planned ? brl(x.planned) : '<span class="muted">—</span>'}</td><td class="num right">${has ? brl(x.real) : '<span class="muted" title="Sem documentos neste mês">·</span>'}</td><td class="num right">${has ? totalDiff(x.rows) : ''}</td></tr>`;
       })
       .join('')}
     </tbody><tfoot><tr><td><b>${ui.year}</b></td><td class="num right"><b>${brl(ys.planned)}</b></td><td class="num right"><b>${brl(ys.real)}</b></td><td class="num right muted small">${plural(ys.monthsWithReal, 'mês com real', 'meses com real')}</td></tr></tfoot></table></div>
@@ -351,6 +354,7 @@ export function carChange(action: string, el: HTMLInputElement | HTMLSelectEleme
       } else (a[p] ??= {})[id] = c;
       if (!Object.keys(a).length) delete car.actual;
       host.persist();
+      toast('Salvo.', 'ok', 1500);
       break;
     }
     case 'car-set': {
@@ -363,6 +367,7 @@ export function carChange(action: string, el: HTMLInputElement | HTMLSelectEleme
       }
       setPath(car, path, value);
       host.persist();
+      toast('Salvo.', 'ok', 1500);
       break;
     }
     default:

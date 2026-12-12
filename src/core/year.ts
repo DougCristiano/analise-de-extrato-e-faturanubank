@@ -14,7 +14,8 @@ export interface YearCell {
   value?: number;
   ofIncome?: number;
   /** 'antes' = mês com dados, mas antes da linha existir */
-  mark?: 'alto' | 'baixo' | 'antes';
+  /** 'parcial' = mês sem fatura (num ano que tem faturas): aparece, mas fica fora da média e das marcas */
+  mark?: 'alto' | 'baixo' | 'antes' | 'parcial';
 }
 
 export interface YearRow {
@@ -60,12 +61,18 @@ export interface YearTotals {
   months: number;
   /** meses com renda (para a média da renda) */
   incomeMonths: number;
+  /** média do gasto por mês (sem os meses parciais) e da renda por mês (só meses com renda) */
+  avgSpend: number;
+  avgIncome: number;
+  avgSaved: number;
 }
 
 export interface YearView {
   year: string;
   periods: string[];
   coverage: Coverage[];
+  /** meses sem fatura num ano que tem faturas (fora das médias) */
+  partial: boolean[];
   /** renda, gasto, guardado por mês (undefined = sem dados) */
   income: (number | undefined)[];
   spend: (number | undefined)[];
@@ -91,24 +98,35 @@ const HIGH = 1.3;
 const LOW = 0.7;
 const MIN_DIFF = 5000;
 
-function buildRow(id: string, name: string, periods: string[], views: (HouseView | undefined)[], valueOf: (v: HouseView) => number, area?: string): YearRow {
+function partialOf(data: AppData, periods: string[], views: (HouseView | undefined)[]): boolean[] {
+  const hasFatura = periods.map((p) => data.statements.some((s) => s.kind === 'fatura' && s.period === p));
+  const any = hasFatura.some(Boolean);
+  return periods.map((_, i) => any && !!views[i] && !hasFatura[i]);
+}
+
+function avgIncomeOf(views: (HouseView | undefined)[]): number {
+  const inc = views.filter((v): v is HouseView => !!v && v.income.total > 0).map((v) => v.income.total);
+  return inc.length ? sum(inc) / inc.length : 0;
+}
+
+function buildRow(id: string, name: string, periods: string[], views: (HouseView | undefined)[], valueOf: (v: HouseView) => number, area?: string, partial: boolean[] = []): YearRow {
   const vals = views.map((v) => (v ? valueOf(v) : undefined));
-  const sinceIdx = vals.findIndex((x) => x !== undefined && x > 0);
+  const sinceIdx = vals.findIndex((x, i) => x !== undefined && x > 0 && !partial[i]);
   const since = sinceIdx >= 0 ? periods[sinceIdx] : undefined;
-  const active = vals.map((x, i) => (sinceIdx >= 0 && i >= sinceIdx && x !== undefined ? x : undefined));
+  const active = vals.map((x, i) => (sinceIdx >= 0 && i >= sinceIdx && x !== undefined && !partial[i] ? x : undefined));
   const used = active.filter((x): x is number => x !== undefined);
   const total = sum(vals.filter((x): x is number => x !== undefined));
   const avg = used.length ? Math.round(sum(used) / used.length) : 0;
   // % da renda: só meses que têm renda (mês sem extrato nem renda cadastrada não entra na conta)
   const withIncome = views.map((v, i) => (active[i] !== undefined && v && v.income.total > 0 ? i : -1)).filter((i) => i >= 0);
-  const incomeUsed = sum(withIncome.map((i) => views[i]!.income.total));
-  const spentWithIncome = sum(withIncome.map((i) => active[i]!));
+  const incomeAvg = avgIncomeOf(views);
   const cells: YearCell[] = periods.map((p, i) => {
     const v = views[i];
     const value = vals[i];
     if (!v || value === undefined) return { period: p };
     const cell: YearCell = { period: p, value, ...(v.income.total > 0 ? { ofIncome: value / v.income.total } : {}) };
-    if (sinceIdx < 0 || i < sinceIdx) cell.mark = 'antes';
+    if (partial[i]) cell.mark = 'parcial';
+    else if (sinceIdx < 0 || i < sinceIdx) cell.mark = 'antes';
     else if (used.length >= 3 && value > avg * HIGH && value - avg >= MIN_DIFF) cell.mark = 'alto';
     else if (used.length >= 3 && value < avg * LOW && avg - value >= MIN_DIFF) cell.mark = 'baixo';
     return cell;
@@ -133,16 +151,21 @@ function buildRow(id: string, name: string, periods: string[], views: (HouseView
     ...(since ? { since } : {}),
     months: used.length,
     avg,
-    ...(incomeUsed > 0 ? { ofIncome: spentWithIncome / incomeUsed } : {}),
+    // % da renda = média do gasto por mês ÷ média da renda por mês (meses com renda): bate com a coluna Média/mês
+    ...(incomeAvg > 0 ? { ofIncome: avg / incomeAvg } : {}),
     incomeMonths: withIncome.length,
     ...(peak && used.length >= 2 ? { peak } : {}),
     ...(trend !== undefined ? { trend } : {}),
   };
 }
 
-function totalsOf(views: (HouseView | undefined)[]): YearTotals {
+function totalsOf(views: (HouseView | undefined)[], partial: boolean[] = []): YearTotals {
   const vs = views.filter((v): v is HouseView => !!v);
+  const full = views.filter((v, i): v is HouseView => !!v && !partial[i]);
   return {
+    avgSpend: full.length ? sum(full.map((v) => v.spend)) / full.length : 0,
+    avgSaved: full.length ? sum(full.map((v) => v.saved)) / full.length : 0,
+    avgIncome: avgIncomeOf(views),
     income: sum(vs.map((v) => v.income.total)),
     spend: sum(vs.map((v) => v.spend)),
     spendWithIncome: sum(vs.filter((v) => v.income.total > 0).map((v) => v.spend)),
@@ -165,11 +188,12 @@ export function yearView(data: AppData, year: string, rules: Rule[] = parseRules
   const views = viewsOf(data, periods, rules);
   const house = houseOf(data);
 
-  const areas = house.areas.map((a) => buildRow(a.id, a.name, periods, views, (v) => v.areas.find((x) => x.area.id === a.id)?.value ?? 0));
+  const partial = partialOf(data, periods, views);
+  const areas = house.areas.map((a) => buildRow(a.id, a.name, periods, views, (v) => v.areas.find((x) => x.area.id === a.id)?.value ?? 0, undefined, partial));
   const catNames = new Map<string, string>();
   for (const v of views) for (const t of v?.txs ?? []) catNames.set(t.tx.category, t.area);
   const categories = [...catNames]
-    .map(([cat, area]) => buildRow(cat, cat, periods, views, (v) => sum(v.txs.filter((t) => t.tx.category === cat).map((t) => t.value)), area))
+    .map(([cat, area]) => buildRow(cat, cat, periods, views, (v) => sum(v.txs.filter((t) => t.tx.category === cat).map((t) => t.value)), area, partial))
     .filter((r) => r.total !== 0)
     .sort((a, b) => b.total - a.total);
 
@@ -239,7 +263,8 @@ export function yearView(data: AppData, year: string, rules: Rule[] = parseRules
     saved: views.map((v) => v?.saved),
     areas,
     categories,
-    totals: totalsOf(views),
+    totals: totalsOf(views, partial),
+    partial,
     ...(prevViews ? { prev: { year: prevYear, totals: totalsOf(prevViews) } } : {}),
     insights,
   };
