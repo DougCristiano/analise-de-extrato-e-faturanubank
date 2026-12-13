@@ -629,6 +629,7 @@ function renderBudgets(): string {
   return `<div class="page-head"><div><h1>Orçamentos</h1><div class="meta">Limite em R$ por categoria (ex.: Delivery até R$ 300), para quem quer um controle mais fino. O limite principal da casa é a meta de cada área em % da renda, em Áreas e metas. O uso é calculado com a fatura e o extrato do mês${monthSel ? ` (${monthLabel(monthSel)})` : ''}.</div></div>
     <div class="head-actions">${monthPicker()}<button class="btn" data-action="budget-suggest" title="Preenche as categorias sem limite com a média arredondada">Sugerir pela média</button>${Object.keys(budgets).length ? '<button class="btn danger" data-action="budget-clear">Limpar</button>' : ''}</div></div>
   <div class="stack">
+    ${monthSel && hasPeriod(data, monthSel) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === monthSel) ? `<div class="callout warn"><span class="ico">●</span><span>Falta a fatura do cartão com as compras de ${monthLabel(monthSel)}: o gasto no cartão ainda não aparece, então o uso de cada limite está menor do que vai ser.</span></div>` : ''}
     <div class="grid kpis">
       ${kpi('Orçado por mês', brl(bs.limit), plural(bs.rows.length, 'categoria'))}
       ${kpi('Gasto nas categorias orçadas', brl(bs.spent), bs.limit ? `${pct(bs.spent, bs.limit)} do orçado` : '')}
@@ -1014,7 +1015,7 @@ function renderTransactions(a: Analysis): string {
       ${Object.values(filters).some(Boolean) ? '<button class="btn small" data-action="clear-filters">Limpar filtros</button>' : ''}
     </div>
     <div id="tx-table">${renderTxTable(a)}</div>
-    <p class="note">Ao trocar a categoria de uma linha, a escolha vale para todas as compras desse estabelecimento, em todas as faturas. Para mudar só um lançamento, dividir com alguém ou pôr etiquetas, use o botão de etiqueta ao lado da descrição.</p>
+    <p class="note">Ao trocar a categoria de uma linha, a escolha vale para todas as compras desse estabelecimento, em todas as faturas. Para mudar só um lançamento, dividir com alguém ou pôr etiquetas, use o botão “Anotar” ao lado da descrição.</p>
   </section>`;
 }
 

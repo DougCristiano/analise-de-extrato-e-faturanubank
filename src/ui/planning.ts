@@ -253,7 +253,7 @@ function receivablesCard(data: AppData, compact: boolean): string {
   return `<section class="card"><header><h2>A receber</h2><span class="sub">gastos divididos</span></header>
     ${r.open.length ? `<ul class="list rcv">${people}</ul><div class="table-wrap"><table class="data rcv-table"><tbody>${items}</tbody></table></div>` : '<p class="muted">Nada em aberto.</p>'}
     ${settled}
-    <p class="note">Para dividir um gasto, use o botão de etiqueta na linha (aqui ou em Transações). No Início, orçamentos e projeção só a sua parte conta.</p>
+    <p class="note">Para dividir um gasto, use o botão “Anotar” na linha do gasto (aqui, na fatura ou em Explorar gastos). Nos resumos, orçamentos e projeção só a sua parte conta.</p>
   </section>`;
 }
 
