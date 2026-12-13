@@ -284,8 +284,14 @@ export function sanitizeCars(raw: unknown): Car[] {
         .map((x) => ({ id: (x.id as string).slice(0, 40), name: str(x.name, 60) || 'Gasto', amount: x.amount as number, ...(isDay(x.date) ? { date: x.date } : {}) }));
       const l = c.loan as Record<string, unknown> | undefined;
       const loan: CarLoan | undefined =
-        l && typeof l === 'object' && isCents(l.amount) && typeof l.count === 'number' && Number.isInteger(l.count) && l.count >= 1 && l.count <= 120
-          ? { amount: l.amount, count: l.count, ...(isDay(l.first) ? { first: l.first } : {}), ...(str(l.match, 120) ? { match: str(l.match, 120) } : {}) }
+        l && typeof l === 'object' && (isCents(l.amount) || isDay(l.first) || str(l.match, 120))
+          ? {
+              amount: isCents(l.amount) ? l.amount : 0,
+              // sem o número de parcelas (ainda não sabido) fica 0
+              count: typeof l.count === 'number' && Number.isInteger(l.count) && l.count >= 1 && l.count <= 120 ? l.count : 0,
+              ...(isDay(l.first) ? { first: l.first } : {}),
+              ...(str(l.match, 120) ? { match: str(l.match, 120) } : {}),
+            }
           : undefined;
       const valid = new Set(['parcela', 'outros', ...costs.map((x) => x.id)]);
       const actual: Record<string, Record<string, number>> = {};

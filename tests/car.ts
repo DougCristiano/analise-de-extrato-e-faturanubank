@@ -172,4 +172,20 @@ test('painel: boleto da parcela “A classificar” vai para Automóvel; conta c
   assert(isFixed(house, h.tx), 'pagamento da conta cadastrada é fixo');
 });
 
+test('parcela sem número de parcelas fica salva e entra todo mês; IPVA com valor fixo vence a %', () => {
+  const d = sanitize({ version: 1, statements: [], rulesText: '', overrides: {}, subs: {}, cars: [{ ...car(), loan: { amount: 215000, match: 'volkswagen' } }] });
+  const c = d.cars![0];
+  assertEq(c.loan, { amount: 215000, count: 0, match: 'volkswagen' }, 'sem count não some ao recarregar');
+  assert(missingInfo(c).includes('número de parcelas'), 'avisa que falta o número');
+  const up = upcoming(c, '2026-12-13');
+  assert(up.some((u) => u.name.startsWith('Parcela (todo mês')), 'próximos vencimentos mostram a parcela');
+  const ipva = c.costs.find((x) => x.id === 'ipva')!;
+  ipva.amount = 150000;
+  ipva.start = '2027-01';
+  ipva.splits = 1;
+  assertEq(costPlanned(c, ipva, '2027-01')?.value, 150000, 'valor fixo, não 4% do preço');
+  c.loan = { amount: 215000, count: 0, first: '2027-01-10' };
+  assert(upcoming(c, '2027-03-01').some((u) => u.name.startsWith('Parcela 4 (todo mês')), 'com 1ª e sem número: Parcela n');
+});
+
 done();

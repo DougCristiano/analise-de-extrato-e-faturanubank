@@ -48,7 +48,7 @@ function plannedCell(r: CarRow): string {
 }
 
 function rowHtml(r: CarRow, car: Car, period: string, hasData: boolean): string {
-  const name = r.id === LOAN_ID && r.n ? `Parcela ${r.n}/${car.loan!.count}` : r.name;
+  const name = r.id === LOAN_ID && r.n ? (car.loan!.count ? `Parcela ${r.n}/${car.loan!.count}` : `Parcela ${r.n}`) : r.name;
   const tip = r.txs.length ? r.txs.map((t) => `${dateBR(t.tx.date)} ${t.tx.desc} — ${brl(t.value)}`).join('\n') : '';
   const placeholder = r.auto !== undefined ? decimalBR(r.auto) : hasData ? '0,00' : 'digite';
   const diff = r.real !== undefined && r.planned ? r.real - r.planned.value : undefined;
@@ -81,7 +81,7 @@ function costEditor(car: Car, c: CarCost): string {
   return `<div class="card car-cost"><header><h3>${esc(c.name)}</h3><button class="btn small danger" data-action="car-cost-del" data-cost="${esc(c.id)}">Remover</button></header>
     <div class="filters exp-filters">
       ${field('Nome', input('car-set', c.name, `data-field="${p}.name"`))}
-      ${field('Valor previsto (R$)', moneyIn(`${p}.amount`, c.amount), c.pct && car.price ? `usando ${c.pct}% do preço: ${brl(amt!)}` : '')}
+      ${field('Valor previsto (R$)', moneyIn(`${p}.amount`, c.amount), c.amount === undefined && c.pct && car.price ? `vazio: usando ${c.pct}% do preço (${brl(amt!)})` : c.amount !== undefined && c.pct ? `vale este valor (a % do preço fica de lado)` : '')}
       ${field('Faixa: mínimo', moneyIn(`${p}.min`, c.min))}
       ${field('Faixa: máximo', moneyIn(`${p}.max`, c.max), c.amount === undefined && c.min !== undefined && c.max !== undefined ? 'previsto = meio da faixa' : '')}
       ${field('% do preço do carro', input('car-set', c.pct ? String(c.pct).replace('.', ',') : '', `data-field="${p}.pct" data-kind="pct" inputmode="decimal" placeholder="ex.: 4"`), 'para IPVA; vence o valor fixo')}

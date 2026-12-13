@@ -45,8 +45,9 @@ export function beginMonth(car: Car): string | undefined {
 
 /** Valor de uma ocorrência do custo (undefined = ainda sem valor). */
 export function costAmount(car: Car, c: CarCost): number | undefined {
-  if (c.pct && car.price) return Math.round((car.price * c.pct) / 100);
+  // o valor fixo digitado vence a % do preço
   if (c.amount !== undefined) return c.amount;
+  if (c.pct && car.price) return Math.round((car.price * c.pct) / 100);
   if (c.min !== undefined && c.max !== undefined) return Math.round((c.min + c.max) / 2);
   return c.min ?? c.max;
 }
@@ -91,11 +92,11 @@ export function loanPlanned(car: Car, p: string): (Planned & { n?: number }) | u
   if (!l?.amount) return undefined;
   if (!l.first) {
     const begin = beginMonth(car);
-    if (begin && (p < begin || monthDiff(begin, p) >= l.count)) return undefined;
+    if (begin && (p < begin || (l.count > 0 && monthDiff(begin, p) >= l.count))) return undefined;
     return { value: l.amount, provision: true };
   }
   const n = monthDiff(l.first.slice(0, 7), p) + 1;
-  return n >= 1 && n <= l.count ? { value: l.amount, n } : undefined;
+  return n >= 1 && (!l.count || n <= l.count) ? { value: l.amount, n } : undefined;
 }
 
 function matches(text: string, pattern: string | undefined): boolean {
@@ -295,9 +296,9 @@ export function upcoming(car: Car, today: string, months = 12): UpcomingItem[] {
     const first = l.first.slice(0, 7);
     const next = first > tm ? first : addMonths(tm, 1);
     const n = monthDiff(first, next) + 1;
-    if (n >= 1 && n <= l.count) out.push({ period: next, name: `Parcela ${n}/${l.count} (e todo mês até a ${l.count}ª)`, value: l.amount, kind: 'custo' });
+    if (n >= 1 && (!l.count || n <= l.count)) out.push({ period: next, name: l.count ? `Parcela ${n}/${l.count} (e todo mês até a ${l.count}ª)` : `Parcela ${n} (todo mês; falta o número de parcelas para saber a última)`, value: l.amount, kind: 'custo' });
   }
-  if (l?.first) {
+  if (l?.first && l.count) {
     const last = addMonths(l.first.slice(0, 7), l.count - 1);
     if (last >= tm) out.push({ period: last, name: `Última parcela (${l.count}ª)`, value: l.amount, kind: 'fim-parcelas' });
   }
@@ -310,6 +311,7 @@ export function upcoming(car: Car, today: string, months = 12): UpcomingItem[] {
 export function missingInfo(car: Car): string[] {
   const out: string[] = [];
   if (car.loan && !car.loan.first) out.push('data da 1ª parcela');
+  if (car.loan && !car.loan.count) out.push('número de parcelas');
   if (!car.pickup) out.push('data de retirada (garantia e revisões)');
   for (const c of car.costs) {
     if (costAmount(car, c) === undefined) out.push(`valor de ${c.name}`);
