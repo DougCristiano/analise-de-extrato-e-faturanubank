@@ -197,7 +197,8 @@ export function renderHouse(host: HouseHost): string {
   const notes: string[] = [firstSteps(data, v.month.unclassified)];
   const noFatura = hasPeriod(data, month) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === month);
   if (noFatura) notes.push(callout('warn', `Falta a fatura do cartão com as compras de ${monthLabel(month)}${month >= today().slice(0, 7) ? ' (ela ainda vai fechar)' : ''}: o gasto no cartão deste mês ainda não aparece, então o gasto está menor e a sobra maior do que vão ser.`));
-  if (!hasPeriod(data, month)) notes.push(callout('info', `Ainda não há fatura nem extrato de ${monthLabel(month)}: os gastos deste mês aparecem quando você importar os documentos dele.`));
+  const noDocs = !hasPeriod(data, month);
+  if (noDocs) notes.push(callout('info', `Ainda não há fatura nem extrato de ${monthLabel(month)}: os gastos deste mês aparecem quando você importar os documentos dele.`));
   if (!house.incomes.length && notes[0] === '') notes.push(callout('info', `Nenhuma renda cadastrada: a base do mês são só as entradas dos extratos. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`));
   if (inc.unconfirmed.length)
     notes.push(
@@ -223,12 +224,15 @@ export function renderHouse(host: HouseHost): string {
   const kpis = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Renda do mês</div><div class="kpi-value num">${brl(inc.total)}</div>
       <div class="kpi-sub">${inc.pending ? `${brl(inc.pending)} ainda previsto` : inc.total ? 'tudo já recebido' : 'sem renda'}</div><div class="kpi-sub">${vs(inc.total, cmp.income.prev, 'vs mês anterior')}</div></div>
-    <div class="card kpi"><div class="kpi-label">Gasto do mês</div><div class="kpi-value num">${brl(v.spend)}</div>
-      <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda · ` : ''}fixo ${brl(v.fixed)} · variável ${brl(v.variable)}</div><div class="kpi-sub">${!hasPeriod(data, month) ? 'sem documentos neste mês: nada para comparar' : noFatura ? 'sem comparação: falta a fatura do cartão deste mês' : `${vs(v.spend, cmp.spend.prev, 'vs mês anterior')} ${vs(v.spend, cmp.spend.avg, 'vs média')}`}</div></div>
+    ${noDocs ? `<div class="card kpi"><div class="kpi-label">Gasto do mês</div><div class="kpi-value num">—</div>
+      <div class="kpi-sub">ainda não conhecido: não há fatura nem extrato deste mês</div></div>` : `<div class="card kpi"><div class="kpi-label">Gasto do mês</div><div class="kpi-value num">${brl(v.spend)}</div>
+      <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda · ` : ''}fixo ${brl(v.fixed)} · variável ${brl(v.variable)}</div><div class="kpi-sub">${!hasPeriod(data, month) ? 'sem documentos neste mês: nada para comparar' : noFatura ? 'sem comparação: falta a fatura do cartão deste mês' : `${vs(v.spend, cmp.spend.prev, 'vs mês anterior')} ${vs(v.spend, cmp.spend.avg, 'vs média')}`}</div></div>`}
     <div class="card kpi"><div class="kpi-label">Guardado</div><div class="kpi-value num">${v.saved > 0 ? brl(v.saved) : v.saved < 0 ? brl(v.saved) : 'Não guardamos'}</div>
       <div class="kpi-sub">${savedRate !== undefined && v.saved ? `${rate(savedRate)} da renda` : ''}${house.saveTarget ? ` · meta ${house.saveTarget}%` : ''}</div><div class="kpi-sub">reserva: ${brl(reserve.balance)}${reserve.goal ? ` de ${brl(reserve.goal)}` : ''}</div></div>
     ${
-      inc.total > 0
+      noDocs
+        ? `<div class="card kpi"><div class="kpi-label">Sobra livre</div><div class="kpi-value num">—</div><div class="kpi-sub">ainda não dá para saber: sem os documentos do mês, o gasto é desconhecido${inc.total > 0 ? ` (renda ${brl(inc.total)})` : ''}</div>${billsNote}</div>`
+        : inc.total > 0
         ? `<div class="card kpi"><div class="kpi-label">${v.free >= 0 ? 'Sobra livre' : 'Faltou'}</div><div class="kpi-value num">${brl(Math.abs(v.free))}</div>
       <div class="kpi-sub ${v.free >= 0 ? '' : 'lvl-text lvl-over'}">${v.free >= 0 ? 'renda − gasto nos documentos − guardado' : 'gasto + guardado passaram da renda'} · ${pct(Math.abs(v.free), inc.total, 1)} da renda</div>${billsNote}</div>`
         : `<div class="card kpi"><div class="kpi-label">Sobra livre</div><div class="kpi-value num">—</div><div class="kpi-sub">sem renda neste mês: cadastre a renda para ver quanto sobra</div><div class="kpi-sub"><button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button></div></div>`

@@ -334,7 +334,20 @@ export function exploreAction(action: string, el: HTMLElement, host: ExploreHost
     default:
       return false;
   }
-  host.rerender();
+  // re-renderiza depois que o foco for para o próximo campo (clique ou Tab), e devolve o foco a ele
+  setTimeout(() => {
+    const next = document.activeElement as HTMLElement | null;
+    const nextAction = next && next !== el ? next.dataset?.action : undefined;
+    const nextKey = next?.dataset?.key;
+    const y = window.scrollY;
+    host.rerender();
+    window.scrollTo(0, y);
+    if (nextAction?.startsWith('exp-')) {
+      const again = [...document.querySelectorAll<HTMLElement>(`[data-action="${nextAction}"]`)].find((i) => i.dataset.key === nextKey);
+      again?.focus();
+      if (again instanceof HTMLInputElement && again.type === 'text') again.select();
+    }
+  }, 0);
   return true;
 }
 
@@ -391,6 +404,19 @@ export function exploreChange(action: string, el: HTMLInputElement | HTMLSelectE
     default:
       return false;
   }
-  host.rerender();
+  // re-renderiza depois que o foco for para o próximo campo (clique ou Tab), e devolve o foco a ele
+  setTimeout(() => {
+    const next = document.activeElement as HTMLElement | null;
+    const nextAction = next && next !== el ? next.dataset?.action : undefined;
+    const nextKey = next?.dataset?.key;
+    const y = window.scrollY;
+    host.rerender();
+    window.scrollTo(0, y);
+    if (nextAction?.startsWith('exp-')) {
+      const again = [...document.querySelectorAll<HTMLElement>(`[data-action="${nextAction}"]`)].find((i) => i.dataset.key === nextKey);
+      again?.focus();
+      if (again instanceof HTMLInputElement && again.type === 'text') again.select();
+    }
+  }, 0);
   return true;
 }

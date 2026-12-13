@@ -452,7 +452,7 @@ function renderHome(): string {
 
   const hero = `<section class="card hero">
     <div class="hero-label">Gasto em ${monthLabel(monthSel)}</div>
-    <div class="hero-value num">${brl(m.spend)}</div>
+    <div class="hero-value num">${hasPeriod(data, monthSel) ? brl(m.spend) : '—'}</div>
     ${m.shared ? `<div class="muted small">sua parte — ${brl(m.shared)} de gastos divididos ficam com outras pessoas</div>` : ''}
     <div class="hero-deltas">${incompleteMonth ? `<span class="muted">Sem comparação: ${hasPeriod(data, monthSel) ? 'falta a fatura do cartão deste mês' : 'não há documentos deste mês'}.</span>` : `${delta(m.spend, prev?.spend, `vs ${monthLabel(prevPeriod)}`)}${base.periods.length > 1 || (base.periods.length === 1 && !prev) ? delta(m.spend, base.spend, `vs média de ${plural(base.periods.length, 'mês', 'meses')}`) : ''}`}${!incompleteMonth && !prev && !base.periods.length ? '<span class="muted">Importe meses anteriores para comparar.</span>' : ''}</div>
     ${status}
@@ -464,7 +464,7 @@ function renderHome(): string {
   const kpis = [
     hasExtrato ? kpi('Entradas', brl(m.income), m.income ? `sobra ${brl(m.income - m.spend)} depois dos gastos` : '') : '',
     hasFatura ? kpi('Parcelas no mês', brl(m.instTotal), `${pct(m.instTotal, m.spend)} do gasto`) : '',
-    kpi('Assinaturas / mês', brl(m.subsMonthly), `${brl(m.subsMonthly * 12)} por ano`),
+    hasPeriod(data, monthSel) ? kpi('Assinaturas / mês', brl(m.subsMonthly), `${brl(m.subsMonthly * 12)} por ano`) : kpi('Assinaturas / mês', '—', 'sem documentos deste mês'),
     hasFatura ? kpi('Parcelas futuras', brl(m.futureInst), 'já comprometidas') : '',
   ].filter(Boolean);
 
@@ -635,9 +635,9 @@ function renderBudgets(): string {
     ${monthSel && hasPeriod(data, monthSel) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === monthSel) ? `<div class="callout warn"><span class="ico">●</span><span>Falta a fatura do cartão com as compras de ${monthLabel(monthSel)}: o gasto no cartão ainda não aparece, então o uso de cada limite está menor do que vai ser.</span></div>` : ''}
     <div class="grid kpis">
       ${kpi('Orçado por mês', brl(bs.limit), plural(bs.rows.length, 'categoria'))}
-      ${kpi('Gasto nas categorias orçadas', brl(bs.spent), bs.limit ? `${pct(bs.spent, bs.limit)} do orçado` : '')}
-      ${kpi(bs.limit - bs.spent >= 0 ? 'Ainda dá para gastar' : 'Acima do orçado', brl(Math.abs(bs.limit - bs.spent)), bs.over.length ? `${plural(bs.over.length, 'categoria estourada', 'categorias estouradas')}` : '')}
-      ${bs.rows.length ? kpi('Fora do orçamento', brl(unb), unb ? `gasto em ${plural(bs.unbudgeted.length, 'categoria')} sem limite` : 'tudo coberto') : kpi('Fora do orçamento', '—', 'nenhum limite criado ainda')}
+      ${monthSel && !hasPeriod(data, monthSel) ? `${kpi('Gasto nas categorias orçadas', '—', 'sem documentos deste mês')}${kpi('Ainda dá para gastar', '—', 'sem o gasto do mês, não dá para saber')}` : `${kpi('Gasto nas categorias orçadas', brl(bs.spent), bs.limit ? `${pct(bs.spent, bs.limit)} do orçado` : '')}
+      ${kpi(bs.limit - bs.spent >= 0 ? 'Ainda dá para gastar' : 'Acima do orçado', brl(Math.abs(bs.limit - bs.spent)), bs.over.length ? `${plural(bs.over.length, 'categoria estourada', 'categorias estouradas')}` : '')}`}
+      ${monthSel && !hasPeriod(data, monthSel) ? '' : bs.rows.length ? kpi('Fora do orçamento', brl(unb), unb ? `gasto em ${plural(bs.unbudgeted.length, 'categoria')} sem limite` : 'tudo coberto') : kpi('Fora do orçamento', '—', 'nenhum limite criado ainda')}
     </div>
     <section class="card"><div class="table-wrap"><table class="data budgets">
       <thead><tr><th>Categoria</th><th class="num">${avgLabel}</th><th class="num">${monthSel ? monthLabel(monthSel) : 'Mês'}</th><th class="num">Limite mensal</th><th>Uso</th></tr></thead>
