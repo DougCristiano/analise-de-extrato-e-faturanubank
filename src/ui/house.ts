@@ -106,7 +106,7 @@ function fail(msg: string): true {
 // Painel
 // ---------------------------------------------------------------------------
 
-function areaRowHtml(r: AreaRow, v: HouseView, cmp: ReturnType<typeof houseCompare>, items: Map<string, string>): string {
+function areaRowHtml(r: AreaRow, v: HouseView, cmp: ReturnType<typeof houseCompare>, items: Map<string, string>, compare = true): string {
   const income = v.income.total;
   const c = cmp.byArea.get(r.area.id);
   const cats = r.cats
@@ -125,7 +125,7 @@ function areaRowHtml(r: AreaRow, v: HouseView, cmp: ReturnType<typeof houseCompa
     <td class="num right">${brl(r.value)}</td>
     <td class="num right"><b>${ofIncome(r.value, income)}</b></td>
     <td class="right">${target}</td>
-    <td class="num right muted">${c?.prev !== undefined ? `${brl(c.prev)}<br>${vs(r.value, c.prev, '')}` : '—'}</td>
+    <td class="num right muted">${c?.prev !== undefined ? `${brl(c.prev)}${compare ? `<br>${vs(r.value, c.prev, '')}` : ''}` : '—'}</td>
     <td class="num right muted">${c?.avg !== undefined ? `${brl(c.avg)}<br><span class="small">${rate(c.avgOfIncome)}</span>` : '—'}</td>
   </tr>`;
 }
@@ -224,7 +224,7 @@ export function renderHouse(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Renda do mês</div><div class="kpi-value num">${brl(inc.total)}</div>
       <div class="kpi-sub">${inc.pending ? `${brl(inc.pending)} ainda previsto` : inc.total ? 'tudo já recebido' : 'sem renda'}</div><div class="kpi-sub">${vs(inc.total, cmp.income.prev, 'vs mês anterior')}</div></div>
     <div class="card kpi"><div class="kpi-label">Gasto do mês</div><div class="kpi-value num">${brl(v.spend)}</div>
-      <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda · ` : ''}fixo ${brl(v.fixed)} · variável ${brl(v.variable)}</div><div class="kpi-sub">${noFatura ? 'sem comparação: falta a fatura do cartão deste mês' : `${vs(v.spend, cmp.spend.prev, 'vs mês anterior')} ${vs(v.spend, cmp.spend.avg, 'vs média')}`}</div></div>
+      <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda · ` : ''}fixo ${brl(v.fixed)} · variável ${brl(v.variable)}</div><div class="kpi-sub">${!hasPeriod(data, month) ? 'sem documentos neste mês: nada para comparar' : noFatura ? 'sem comparação: falta a fatura do cartão deste mês' : `${vs(v.spend, cmp.spend.prev, 'vs mês anterior')} ${vs(v.spend, cmp.spend.avg, 'vs média')}`}</div></div>
     <div class="card kpi"><div class="kpi-label">Guardado</div><div class="kpi-value num">${v.saved > 0 ? brl(v.saved) : v.saved < 0 ? brl(v.saved) : 'Não guardamos'}</div>
       <div class="kpi-sub">${savedRate !== undefined && v.saved ? `${rate(savedRate)} da renda` : ''}${house.saveTarget ? ` · meta ${house.saveTarget}%` : ''}</div><div class="kpi-sub">reserva: ${brl(reserve.balance)}${reserve.goal ? ` de ${brl(reserve.goal)}` : ''}</div></div>
     ${
@@ -237,7 +237,7 @@ export function renderHouse(host: HouseHost): string {
 
   const areas = `<section class="card"><header><h2>Áreas</h2><button class="btn small" data-action="tab" data-value="areas">Organizar áreas e metas</button></header>
     <div class="table-wrap"><table class="data house-areas"><thead><tr><th>Área</th><th class="right">Gasto</th><th class="right">% da renda</th><th class="right">Meta</th><th class="right">${cmp.prevPeriod ? monthLabel(cmp.prevPeriod) : 'Mês anterior'}</th><th class="right">Média${cmp.periods.length ? ` (${plural(cmp.periods.length, 'mês anterior', 'meses anteriores')})` : ''}</th></tr></thead>
-    <tbody>${v.areas.map((r) => areaRowHtml(r, v, cmp, items)).join('')}</tbody>
+    <tbody>${v.areas.map((r) => areaRowHtml(r, v, cmp, items, !noFatura && hasPeriod(data, month))).join('')}</tbody>
     <tfoot><tr><td><b>Total</b></td><td class="num right"><b>${brl(v.spend)}</b></td><td class="num right"><b>${ofIncome(v.spend, inc.total)}</b></td><td></td><td class="num right muted">${cmp.spend.prev !== undefined ? brl(cmp.spend.prev) : '—'}</td><td class="num right muted">${cmp.spend.avg !== undefined ? brl(cmp.spend.avg) : '—'}</td></tr></tfoot></table></div>
     <p class="note">Clique numa área para ver as categorias; clique numa categoria para ver os lançamentos. Gastos divididos contam só a sua parte. O pagamento da fatura, as transferências entre vocês e o dinheiro guardado não entram como gasto.</p>
   </section>`;

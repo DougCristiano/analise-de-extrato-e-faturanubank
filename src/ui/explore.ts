@@ -5,6 +5,8 @@ import { parseRules } from '../core/categories.ts';
 import { brl, dateBR, decimalBR, monthLabel, plural } from '../core/format.ts';
 import { allSpendRows, cleanFilter, explore, parseFilter, PRESETS, presetRange, type ExploreFilter, type ExploreRow } from '../core/explore.ts';
 import { houseOf } from '../core/house.ts';
+import { hasPeriod, monthPeriods } from '../core/month.ts';
+import { addMonths } from '../core/text.ts';
 import { columns, hbars } from './charts.ts';
 import { esc, toast } from './dom.ts';
 import { saveTextFile } from './save.ts';
@@ -136,7 +138,17 @@ export function renderExplore(host: ExploreHost): string {
     ${savedHtml(data)}
   </section>`;
 
-  const summary = `<p class="print-only"><b>Raio-X da Fatura — relatório de gastos</b><br>${esc(describe(f, data))}</p>`;
+  // meses do período sem nenhum documento: avisar, para zero não parecer “não gastei”
+  const noDocs: string[] = [];
+  const known = monthPeriods(data);
+  if (known.length) {
+    const lo = (f.from ?? '').slice(0, 7) || known[known.length - 1];
+    const hi = [(f.to ?? '').slice(0, 7) || known[0], new Date().toISOString().slice(0, 7)].sort()[0];
+    for (let p = lo; p <= hi && noDocs.length < 24; p = addMonths(p, 1)) if (!hasPeriod(data, p)) noDocs.push(p);
+  }
+  const summary = `<p class="print-only"><b>Raio-X da Fatura — relatório de gastos</b><br>${esc(describe(f, data))}</p>${
+    noDocs.length ? `<div class="callout warn"><span class="ico">●</span><span>Sem fatura nem extrato importado de ${noDocs.map(monthLabel).join(', ')}: o gasto ${noDocs.length === 1 ? 'desse mês' : 'desses meses'} não aparece aqui (não quer dizer que foi zero).</span></div>` : ''
+  }`;
   const kpis = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Total no período</div><div class="kpi-value num">${brl(res.total)}</div><div class="kpi-sub">${plural(res.count, 'lançamento')}</div></div>
     <div class="card kpi"><div class="kpi-label">Média por mês</div><div class="kpi-value num">${brl(res.perMonth)}</div><div class="kpi-sub">${res.partial.length && res.months.length > res.partial.length ? `${plural(res.months.length - res.partial.length, 'mês completo', 'meses completos')}; fora da média: ${res.partial.map(monthLabel).join(', ')} (falta a fatura do cartão desse mês)` : res.partial.length ? `<b class="lvl-text lvl-warn">incompleto: falta a fatura do cartão de ${res.partial.map(monthLabel).join(', ')}</b>` : plural(res.months.length, 'mês com dados', 'meses com dados')}</div></div>

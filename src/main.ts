@@ -455,6 +455,7 @@ function renderHome(): string {
     ${m.shared ? `<div class="muted small">sua parte — ${brl(m.shared)} de gastos divididos ficam com outras pessoas</div>` : ''}
     <div class="hero-deltas">${delta(m.spend, prev?.spend, `vs ${monthLabel(prevPeriod)}`)}${base.periods.length > 1 || (base.periods.length === 1 && !prev) ? delta(m.spend, base.spend, `vs média de ${plural(base.periods.length, 'mês', 'meses')}`) : ''}${!prev && !base.periods.length ? '<span class="muted">Importe meses anteriores para comparar.</span>' : ''}</div>
     ${status}
+    ${!hasPeriod(data, monthSel) ? `<div class="callout warn"><span class="ico">●</span><span>Não há fatura nem extrato de ${monthLabel(monthSel)}: os números deste mês aparecem quando você importar os documentos dele.</span></div>` : ''}
     ${hasPeriod(data, monthSel) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === monthSel) ? `<div class="callout warn"><span class="ico">●</span><span>Falta a fatura do cartão com as compras de ${monthLabel(monthSel)}: o gasto no cartão (e as assinaturas) deste mês ainda não aparecem.</span></div>` : ''}
     ${m.unclassified ? `<div class="callout warn"><span class="ico">●</span><span>${plural(m.unclassified, 'lançamento', 'lançamentos')} “A classificar”. <button class="btn small" data-action="go-unclassified">Classificar agora</button></span></div>` : ''}
   </section>`;
@@ -629,6 +630,7 @@ function renderBudgets(): string {
   return `<div class="page-head"><div><h1>Orçamentos</h1><div class="meta">Limite em R$ por categoria (ex.: Delivery até R$ 300), para quem quer um controle mais fino. O limite principal da casa é a meta de cada área em % da renda, em Áreas e metas. O uso é calculado com a fatura e o extrato do mês${monthSel ? ` (${monthLabel(monthSel)})` : ''}.</div></div>
     <div class="head-actions">${monthPicker()}<button class="btn" data-action="budget-suggest" title="Preenche as categorias sem limite com a média arredondada">Sugerir pela média</button>${Object.keys(budgets).length ? '<button class="btn danger" data-action="budget-clear">Limpar</button>' : ''}</div></div>
   <div class="stack">
+    ${monthSel && !hasPeriod(data, monthSel) ? `<div class="callout warn"><span class="ico">●</span><span>Não há fatura nem extrato de ${monthLabel(monthSel)}: o gasto deste mês não aparece, então os limites parecem folgados sem estar.</span></div>` : ''}
     ${monthSel && hasPeriod(data, monthSel) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === monthSel) ? `<div class="callout warn"><span class="ico">●</span><span>Falta a fatura do cartão com as compras de ${monthLabel(monthSel)}: o gasto no cartão ainda não aparece, então o uso de cada limite está menor do que vai ser.</span></div>` : ''}
     <div class="grid kpis">
       ${kpi('Orçado por mês', brl(bs.limit), plural(bs.rows.length, 'categoria'))}
