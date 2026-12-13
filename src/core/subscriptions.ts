@@ -60,6 +60,7 @@ export interface SubInfo {
 }
 
 /** Categorias de gasto variável que não viram assinatura só por recorrência. */
+const SUB_CATS = new Set(['Streaming e apps', 'Internet e telefone', 'Contas e telefonia', 'Academia', 'Educação', 'Seguros', 'Games']);
 const NOT_RECURRING_CATS = new Set(['Mercado', 'Combustível', 'Automóvel', 'Restaurantes e delivery', 'Transporte', 'Pessoas (Pix/maquininha)', 'Saúde e farmácia', 'Compras online', 'Vestuário', 'Encargos e IOF', 'Crianças', 'Beleza', 'Casa', 'Viagem']);
 
 /**
@@ -72,6 +73,8 @@ export function detectSubscription(
   all: Statement[],
   manual: Record<string, boolean>,
   category?: string,
+  /** a categoria foi escolhida por você (para a loja ou o lançamento) */
+  userCategory = false,
 ): SubInfo {
   if (tx.type !== 'compra' && tx.type !== 'encargo') return { sub: false };
   const known = knownSubscription(tx.desc);
@@ -81,6 +84,8 @@ export function detectSubscription(
   if (tx.inst) return { sub: false };
   if (known) return { sub: true, reason: `Serviço conhecido (${known.name})`, name: known.name, streaming: known.streaming };
   if (category && NOT_RECURRING_CATS.has(category)) return { sub: false };
+  // categoria escolhida por você que não é de assinatura: a repetição sozinha não basta (dá para marcar à mão)
+  if (userCategory && category && !SUB_CATS.has(category)) return { sub: false };
   const others = new Set<string>();
   for (const o of all) {
     if (o.id === st.id || o.kind !== st.kind) continue;

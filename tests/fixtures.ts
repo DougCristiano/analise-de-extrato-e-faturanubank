@@ -90,4 +90,15 @@ test('PDFs sintéticos no layout Nubank (se reportlab estiver disponível)', asy
   assert(/escaneado/.test(err), 'PDF sem texto deve pedir CSV/Excel');
 });
 
+
+test('categoria escolhida por você (não de assinatura) desliga a assinatura por repetição', async () => {
+  const data = await loadFiles([join(dir, 'Nubank_2026-11-06.csv'), join(dir, 'Nubank_2026-12-06.csv')]);
+  const nov = data.statements.find((s) => s.period === '2026-11')!;
+  assert(analyze(nov, { data }).subscriptions.some((x) => x.key === 'clube do livro'), 'por repetição');
+  data.overrides['clube do livro'] = 'Lazer';
+  assert(!analyze(nov, { data }).subscriptions.some((x) => x.key === 'clube do livro'), 'Lazer escolhido por você');
+  data.overrides['clube do livro'] = 'Streaming e apps';
+  assert(analyze(nov, { data }).subscriptions.some((x) => x.key === 'clube do livro'), 'categoria de assinatura');
+});
+
 done();

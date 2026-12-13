@@ -179,7 +179,7 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
     const fixed = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
     const internal = !fixed && !note?.category && isInternalTransfer(family, st, t);
     const category = internal ? INTERNAL_CAT : (!fixed && note?.category) || carLoanCategory(data, t, categorize(t, catCtx));
-    const info = detectSubscription(t, st, all, data.subs, category);
+    const info = detectSubscription(t, st, all, data.subs, category, !internal && !fixed && (!!note?.category || data.overrides?.[t.key] !== undefined));
     const v: TxView = { ...t, category, sub: info.sub };
     if (note) v.note = note;
     if (family.length) v.person = personOf(data, st, t, note);

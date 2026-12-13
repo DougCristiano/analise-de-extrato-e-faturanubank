@@ -224,7 +224,7 @@ export function renderHouse(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Renda do mês</div><div class="kpi-value num">${brl(inc.total)}</div>
       <div class="kpi-sub">${inc.pending ? `${brl(inc.pending)} ainda previsto` : inc.total ? 'tudo já recebido' : 'sem renda'}</div><div class="kpi-sub">${vs(inc.total, cmp.income.prev, 'vs mês anterior')}</div></div>
     <div class="card kpi"><div class="kpi-label">Gasto do mês</div><div class="kpi-value num">${brl(v.spend)}</div>
-      <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda · ` : ''}fixo ${brl(v.fixed)} · variável ${brl(v.variable)}</div><div class="kpi-sub">${vs(v.spend, cmp.spend.prev, 'vs mês anterior')} ${vs(v.spend, cmp.spend.avg, 'vs média')}</div></div>
+      <div class="kpi-sub">${inc.total > 0 ? `${pct(v.spend, inc.total, 1)} da renda · ` : ''}fixo ${brl(v.fixed)} · variável ${brl(v.variable)}</div><div class="kpi-sub">${noFatura ? 'sem comparação: falta a fatura do cartão deste mês' : `${vs(v.spend, cmp.spend.prev, 'vs mês anterior')} ${vs(v.spend, cmp.spend.avg, 'vs média')}`}</div></div>
     <div class="card kpi"><div class="kpi-label">Guardado</div><div class="kpi-value num">${v.saved > 0 ? brl(v.saved) : v.saved < 0 ? brl(v.saved) : 'Não guardamos'}</div>
       <div class="kpi-sub">${savedRate !== undefined && v.saved ? `${rate(savedRate)} da renda` : ''}${house.saveTarget ? ` · meta ${house.saveTarget}%` : ''}</div><div class="kpi-sub">reserva: ${brl(reserve.balance)}${reserve.goal ? ` de ${brl(reserve.goal)}` : ''}</div></div>
     ${
@@ -393,7 +393,7 @@ export function renderBills(host: HouseHost): string {
   const rows = [
     ...b.rows.map(
       (r) => `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
-      <td>${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right">${brl(r.bill.amount)}</td><td class="num right">${r.paid ? brl(r.paid) : r.state === 'paga' ? `${brl(r.value)} <span class="muted small">(sem lançamento)</span>` : '—'}</td>
+      <td>${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right">${brl(r.bill.amount)}</td><td class="num right">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
       <td>${badge(STATE_BADGE[r.state], STATE_TEXT_BILL[r.state])}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</td>
       <td class="right">${r.manual ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="auto" title="Desfaz a marcação à mão: volta a valer o que o extrato mostra">Desfazer marcação</button>` : r.state === 'paga' ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>` : `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`}</td></tr>`,
     ),
@@ -477,7 +477,7 @@ export function renderSavings(host: HouseHost): string {
   const status = r.goal
     ? r.reachedAt
       ? callout('good', `<b>Meta batida</b> em ${monthLabel(r.reachedAt)}: a reserva tem ${brl(r.balance)} de ${brl(r.goal)}.`)
-      : callout('info', `Faltam <b>${brl(r.left ?? 0)}</b> para a meta de ${brl(r.goal)} (${pct(r.balance, r.goal)} juntados).`)
+      : callout('info', r.balance > 0 ? `Faltam <b>${brl(r.left ?? 0)}</b> para a meta de ${brl(r.goal)} (${pct(r.balance, r.goal)} juntados).` : `Meta da reserva: <b>${brl(r.goal)}</b>. Ainda não há nada juntado.`)
     : callout('info', 'Defina uma meta para a reserva (ex.: 6 meses de gastos) para saber quando vocês chegam lá.');
   const kpis = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Saldo da reserva</div><div class="kpi-value num">${brl(r.balance)}</div><div class="kpi-sub">${r.goal ? `${pct(r.balance, r.goal)} da meta` : ''}</div></div>
@@ -759,6 +759,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       if (amount === null || amount < 0) return fail('Digite quanto a pessoa pode gastar.');
       const house = ensureHouse(data);
       (house.allowances ??= []).push({ id: newId('d'), person, amount, areas: house.areas.some((x) => x.id === 'pessoal') ? ['pessoal'] : [] });
+      toast(`Combinado criado. Marque abaixo em quais áreas o gasto conta (começa em ${house.areas.find((x) => x.id === 'pessoal')?.name ?? 'nenhuma'}).`, 'info');
       return done(host);
     }
     case 'allow-del': {
