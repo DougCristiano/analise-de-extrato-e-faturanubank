@@ -26,25 +26,38 @@ export interface Projection {
   subscriptions: number;
   variable: number;
   income?: number;
-  /** meses usados para estimar gasto variável e renda */
+  /** meses usados para estimar o gasto variável */
   basis: string[];
+  /** mês de onde vêm parcelas e assinaturas (a última fatura até o mês escolhido) */
+  ref: string;
+  /** meses com extrato usados na renda média */
+  incomeMonths: string[];
 }
 
 export function projection(data: AppData, period: string, months = 6, rules: Rule[] = parseRules(data.rulesText).rules): Projection {
-  const cur = monthView(data, period, rules);
+  // Parcelas e assinaturas vêm da fatura: se o mês escolhido ainda não tem fatura, usa a última que tem.
+  const faturaMonths = new Set(data.statements.filter((s) => s.kind === 'fatura').map((s) => s.period));
+  let ref = period;
+  if (faturaMonths.size && !faturaMonths.has(ref)) ref = [...faturaMonths].filter((p) => p < period).sort().pop() ?? period;
+  const cur = monthView(data, ref, rules);
   const insts = cur.docs.flatMap((a) => a.installments);
   const subscriptions = cur.subsMonthly;
 
-  // Base: o mês de referência e até 2 meses anteriores com dados
-  const have = new Set(monthPeriods(data));
-  const basis = [period];
-  for (let k = 1; k <= 24 && basis.length < 3; k++) {
+  // Base: até 3 meses com dados, de preferência completos (com fatura): mês sem fatura deixaria o variável menor ou distorcido
+  const have = new Set(monthPeriods(data).filter((p) => !faturaMonths.size || faturaMonths.has(p)));
+  const basis: string[] = [];
+  for (let k = 0; k <= 24 && basis.length < 3; k++) {
     const p = addMonths(period, -k);
     if (have.has(p)) basis.push(p);
   }
-  const views = basis.map((p) => (p === period ? cur : monthView(data, p, rules)));
+  if (!basis.length) basis.push(period);
+  const allViews = new Map<string, ReturnType<typeof monthView>>([[ref, cur]]);
+  const viewOf = (p: string) => allViews.get(p) ?? allViews.set(p, monthView(data, p, rules)).get(p)!;
+  const views = basis.map(viewOf);
   const variable = Math.max(0, Math.round(sum(views.map((v) => v.spend - v.instTotal - v.subsMonthly)) / views.length));
-  const withIncome = views.filter((v) => v.docs.some((d) => d.st.kind === 'extrato' && d.st.source !== 'manual') && v.income > 0);
+  // renda: meses com extrato entre os 3 últimos com dados (com ou sem fatura)
+  const incomeMonths = monthPeriods(data).filter((p) => p <= period).slice(0, 3).map(viewOf);
+  const withIncome = incomeMonths.filter((v) => v.docs.some((d) => d.st.kind === 'extrato' && d.st.source !== 'manual') && v.income > 0);
   const income = withIncome.length ? Math.round(sum(withIncome.map((v) => v.income)) / withIncome.length) : undefined;
 
   const rows: ProjectionRow[] = [];
@@ -65,5 +78,5 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
       ending: insts.filter((i) => i.remainingCount === k),
     });
   }
-  return { from: period, rows, subscriptions, variable, income, basis };
+  return { from: period, ref, rows, subscriptions, variable, income, incomeMonths: withIncome.map((v) => v.period), basis };
 }

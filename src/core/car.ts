@@ -291,6 +291,12 @@ export function upcoming(car: Car, today: string, months = 12): UpcomingItem[] {
   }
   const l = car.loan;
   if (l && !l.first && l.amount) out.push({ period: tm, name: `Parcela (todo mês; falta a data da 1ª para saber a última)`, value: l.amount, kind: 'custo' });
+  if (l?.first && l.amount) {
+    const first = l.first.slice(0, 7);
+    const next = first > tm ? first : addMonths(tm, 1);
+    const n = monthDiff(first, next) + 1;
+    if (n >= 1 && n <= l.count) out.push({ period: next, name: `Parcela ${n}/${l.count} (e todo mês até a ${l.count}ª)`, value: l.amount, kind: 'custo' });
+  }
   if (l?.first) {
     const last = addMonths(l.first.slice(0, 7), l.count - 1);
     if (last >= tm) out.push({ period: last, name: `Última parcela (${l.count}ª)`, value: l.amount, kind: 'fim-parcelas' });

@@ -4,7 +4,7 @@ import { INTERNAL_CAT, isInternalTransfer, personOf } from './people.ts';
 import { categorize, DEFAULT_RULES, parseRules, PEOPLE, UNCLASSIFIED } from './categories.ts';
 import { amountDue, splitPayments, type PaymentSplit } from './payments.ts';
 import { detectSubscription } from './subscriptions.ts';
-import { addMonths, sum } from './text.ts';
+import { addMonths, norm, sum } from './text.ts';
 import { brl, monthLabel, pct, plural } from './format.ts';
 
 export interface TxView extends Tx {
@@ -158,6 +158,14 @@ function resolvePrevious(
   return { source: 'desconhecido' };
 }
 
+/** Pagamento “A classificar” que bate com o texto da parcela de um carro cadastrado conta como Automóvel (em todas as telas). */
+function carLoanCategory(data: AppData, t: Tx, category: string): string {
+  if (category !== UNCLASSIFIED || !data.cars?.length) return category;
+  const text = norm(`${t.desc} ${t.raw}`);
+  const hit = data.cars.some((c) => (c.loan?.match ?? '').split('|').map((x) => norm(x).trim()).filter((x) => x.length >= 3).some((w) => text.includes(w)));
+  return hit ? 'Automóvel' : category;
+}
+
 export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
   const { data } = ctx;
   const rules = ctx.rules ?? parseRules(data.rulesText).rules;
@@ -170,7 +178,7 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
     const note = notes.get(t.id);
     const fixed = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
     const internal = !fixed && !note?.category && isInternalTransfer(family, st, t);
-    const category = internal ? INTERNAL_CAT : (!fixed && note?.category) || categorize(t, catCtx);
+    const category = internal ? INTERNAL_CAT : (!fixed && note?.category) || carLoanCategory(data, t, categorize(t, catCtx));
     const info = detectSubscription(t, st, all, data.subs, category);
     const v: TxView = { ...t, category, sub: info.sub };
     if (note) v.note = note;

@@ -66,6 +66,8 @@ export interface ExploreResult {
   /** meses (AAAA-MM) com dados dentro do período */
   months: string[];
   perMonth: number;
+  /** meses do período sem fatura (fora da média por mês) */
+  partial: string[];
   biggest?: ExploreRow;
   byCategory: (Bar & { key: string })[];
   byArea: (Bar & { key: string })[];
@@ -138,6 +140,11 @@ export function explore(data: AppData, f: ExploreFilter, all: ExploreRow[] = all
   const fromM = f.from?.slice(0, 7);
   const toM = f.to?.slice(0, 7);
   const months = [...have].filter((p) => (!fromM || p >= fromM) && (!toM || p <= toM)).sort();
+  // mês sem fatura (quando há faturas) fica fora da média: faltam as compras no cartão
+  const faturaMonths = new Set(data.statements.filter((s) => s.kind === 'fatura').map((s) => s.period));
+  const partial = f.source || !faturaMonths.size ? [] : months.filter((p) => !faturaMonths.has(p));
+  const full = months.filter((p) => !partial.includes(p));
+  const fullTotal = sum(rows.filter((r) => full.includes(r.tx.date.slice(0, 7))).map((r) => r.value));
   const house = houseOf(data);
   const areaName = new Map(house.areas.map((a) => [a.id, a.name]));
   const personName = new Map((data.people ?? []).map((p) => [p.id, p.name]));
@@ -154,7 +161,8 @@ export function explore(data: AppData, f: ExploreFilter, all: ExploreRow[] = all
     total,
     count: rows.length,
     months,
-    perMonth: months.length ? Math.round(total / months.length) : total,
+    perMonth: full.length ? Math.round(fullTotal / full.length) : months.length ? Math.round(total / months.length) : total,
+    partial,
     ...(rows.length ? { biggest: rows.reduce((a, b) => (b.value > a.value ? b : a)) } : {}),
     byCategory: bars(rows, (r) => r.tx.category, (k) => k),
     byArea: bars(rows, (r) => r.area, (k) => areaName.get(k) ?? k),

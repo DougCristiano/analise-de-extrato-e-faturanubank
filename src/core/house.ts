@@ -243,13 +243,6 @@ export interface HouseView {
   unclassified: number;
 }
 
-/** Categoria usada na casa: um gasto “A classificar” que paga a parcela do carro conta como Automóvel. */
-function houseCategory(data: AppData, t: TxView): string {
-  if (t.category !== UNCLASSIFIED || !data.cars?.length) return t.category;
-  const text = norm(`${t.desc} ${t.raw} ${t.note?.note ?? ''}`);
-  const hit = data.cars.some((c) => (c.loan?.match ?? '').split('|').map((x) => norm(x).trim()).filter((x) => x.length >= 3).some((w) => text.includes(w)));
-  return hit ? 'Automóvel' : t.category;
-}
 
 /** A partir de quanto da meta a área fica em alerta. */
 export const AREA_WARN_AT = 0.9;
@@ -288,8 +281,7 @@ export function houseView(data: AppData, period: string, rules: Rule[] = parseRu
   let unclassified = 0;
   for (const t0 of m.docs.flatMap((a) => a.spendTxs)) {
     if (NOT_SPEND.has(t0.category)) continue;
-    const category = houseCategory(data, t0);
-    const t = category === t0.category ? t0 : { ...t0, category };
+    const t = t0;
     if (t.category === UNCLASSIFIED) unclassified++;
     const value = t.amount - othersShare(t.amount, t.note);
     if (!value) continue;

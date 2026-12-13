@@ -203,7 +203,7 @@ export function renderHouse(host: HouseHost): string {
     notes.push(
       callout(
         'warn',
-        `<b>Entrada no extrato sem dono:</b> ${brl(sum(inc.unconfirmed.map((g) => g.value)))}. É o salário de alguém? Enquanto você não disser, ela não conta, para não somar em dobro com a renda prevista.${groupsList(data, house, inc.unconfirmed, '', 'Ainda não sei (não conta)')}`,
+        `<b>Entrada no extrato sem dono:</b> ${brl(sum(inc.unconfirmed.map((g) => g.value)))}. É o salário de alguém? Enquanto você não disser, ela não conta, para não somar em dobro com a renda prevista.${groupsList(data, house, inc.unconfirmed, '', 'Ainda não sei (por enquanto não conta)')}`,
       ),
     );
   const looseOthers = inc.others.filter((g) => house.incomeKeys[g.key] !== EXTRA_INCOME);
@@ -318,7 +318,7 @@ function monthRows(rows: IncomeRow[]): string {
     .join('')}</tbody></table></div>`;
 }
 
-function groupsList(data: AppData, house: Household, groups: IncomeGroup[], current: string, unknownLabel = 'Sem marcar (conta na renda)'): string {
+function groupsList(data: AppData, house: Household, groups: IncomeGroup[], current: string, unknownLabel = 'Ainda não sei (conta na renda)'): string {
   const names = new Map((data.people ?? []).map((p) => [p.id, p.name]));
   const select = (g: IncomeGroup) => {
     const cur = house.incomeKeys[g.key] ?? current;
@@ -351,7 +351,7 @@ export function renderIncome(host: HouseHost): string {
   const monthCard = `<section class="card"><header><h2>${monthLabel(month)}</h2><span class="sub">base do mês: <b class="num">${brl(inc.total)}</b>${inc.pending ? ` · ${brl(inc.pending)} ainda previsto` : ''}</span></header>
     ${monthRows(inc.rows)}
     <p class="note">Sem nada digitado, vale o que foi achado no extrato; sem extrato, vale o previsto. Digite o recebido quando o salário não passa por um extrato importado.</p>
-    ${inc.unconfirmed.length ? `<h3 class="sub-h">Entradas do extrato esperando você dizer o que são</h3><p class="muted small">Ainda não contam na renda: como ${plural(inc.rows.filter((r) => r.status === 'previsto').length, 'renda cadastrada ainda não foi encontrada', 'rendas cadastradas ainda não foram encontradas')} no extrato, uma destas pode ser ela, e contar as duas seria contar em dobro. Escolha o que cada uma é; nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.unconfirmed, '', 'Ainda não sei (não conta)')}` : ''}
+    ${inc.unconfirmed.length ? `<h3 class="sub-h">Entradas do extrato esperando você dizer o que são</h3><p class="muted small">Ainda não contam na renda: como ${plural(inc.rows.filter((r) => r.status === 'previsto').length, 'renda cadastrada ainda não foi encontrada', 'rendas cadastradas ainda não foram encontradas')} no extrato, uma destas pode ser ela, e contar as duas seria contar em dobro. Escolha o que cada uma é; nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.unconfirmed, '', 'Ainda não sei (por enquanto não conta)')}` : ''}
     ${inc.others.length ? `<h3 class="sub-h">Outras entradas do extrato</h3><p class="muted small">Contam na renda. Se alguma for uma renda cadastrada (ex.: o salário), escolha qual: nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.others, '')}` : ''}
     ${inc.outside.length ? `<h3 class="sub-h">Não contam como renda</h3>${groupsList(data, house, inc.outside, OUT_OF_INCOME)}` : ''}
     <p class="note">Transferências entre pessoas da casa não aparecem aqui: o dinheiro só mudou de conta.</p>
@@ -393,7 +393,7 @@ export function renderBills(host: HouseHost): string {
   const rows = [
     ...b.rows.map(
       (r) => `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
-      <td>${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right">${brl(r.bill.amount)}</td><td class="num right">${r.paid ? brl(r.paid) : '—'}</td>
+      <td>${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right">${brl(r.bill.amount)}</td><td class="num right">${r.paid ? brl(r.paid) : r.state === 'paga' ? `${brl(r.value)} <span class="muted small">(sem lançamento)</span>` : '—'}</td>
       <td>${badge(STATE_BADGE[r.state], STATE_TEXT_BILL[r.state])}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</td>
       <td class="right">${r.manual ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="auto" title="Desfaz a marcação à mão: volta a valer o que o extrato mostra">Desfazer marcação</button>` : r.state === 'paga' ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>` : `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`}</td></tr>`,
     ),

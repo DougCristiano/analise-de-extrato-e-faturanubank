@@ -22,6 +22,8 @@ export function toast(msg: string, kind: 'ok' | 'error' | 'info' = 'ok', ms = 42
     toastHost.setAttribute('aria-live', 'polite');
     document.body.appendChild(toastHost);
   }
+  // um aviso novo substitui os antigos (não fica um erro já resolvido ao lado do “pronto”) e os repetidos
+  for (const old of [...toastHost.children]) if (kind !== 'error' || old.textContent === msg) old.remove();
   const el = document.createElement('div');
   el.className = `toast ${kind === 'ok' ? '' : kind}`;
   el.textContent = msg;

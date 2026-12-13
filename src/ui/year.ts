@@ -49,6 +49,7 @@ function lineRow(label: string, vals: (number | undefined)[], income: (number | 
     .map((v, i) => {
       if (v === undefined) return '<td class="right muted small">·</td>';
       const inc = income[i];
+      if (label === 'Renda' && !v) return '<td class="right muted small" title="Sem renda neste mês (sem extrato e sem renda cadastrada)">—</td>';
       const p = partial[i] && label !== 'Renda';
       return `<td class="num right${p ? ' muted' : ''}">${ui.mode === 'pct' && label !== 'Renda' ? (inc ? pct(v, inc, 1) : '—') : brl(v)}${p ? '*' : ''}</td>`;
     })
@@ -104,7 +105,7 @@ export function renderYear(host: YearHost): string {
       ${lineRow('Renda', y.income, y.income, t.income, t.avgIncome, undefined, hasPrev)}
       ${lineRow('Guardado', y.saved, y.income, t.saved, t.avgSaved, t.avgIncome ? t.avgSaved / t.avgIncome : undefined, hasPrev, false, partial)}
     </tfoot></table></div>
-    <p class="note">% da renda = média do gasto por mês ÷ média da renda por mês (dos meses com renda: extrato importado ou renda cadastrada)${t.incomeMonths < t.months ? `; só ${plural(t.incomeMonths, 'mês tem', 'meses têm')} renda, então é uma estimativa` : ''}. * = mês sem fatura: aparece, mas fica fora da média e das setas. · = mês sem documentos (não conta na média). — = o gasto ainda não existia: a média de uma área que começou no meio do ano (ex.: Crianças) conta só a partir do primeiro mês dela. ▲▼ = mês bem acima ou abaixo da média da linha; ↗↘ = tendência dos últimos 3 meses.</p></section>`;
+    <p class="note">% da renda = média do gasto por mês ÷ média da renda por mês (dos meses com renda: extrato importado ou renda cadastrada)${t.incomeMonths < t.months ? `; só ${plural(t.incomeMonths, 'mês tem', 'meses têm')} renda, então é uma estimativa` : ''}. * = mês sem fatura: aparece, mas fica fora da média e das setas. · = mês sem documentos (não conta na média). — = o gasto ainda não existia: a média de uma área que começou no meio do ano (ex.: Crianças) conta só a partir do primeiro mês dela, por isso a soma das médias das áreas pode passar da média do Gasto. ▲▼ = mês bem acima ou abaixo da média da linha; ↗↘ = tendência dos últimos 3 meses.</p></section>`;
 
   const insights = y.insights.length ? `<section class="card"><header><h2>Padrões</h2></header><ul class="bullets">${y.insights.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>` : '';
 

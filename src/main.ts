@@ -576,7 +576,7 @@ function renderProjection(): string {
       <thead><tr><th>Mês</th><th class="num">Parcelas</th><th class="num">Assinaturas</th><th class="num">Variável (estimado)</th><th class="num">Total previsto</th>${hasIncome ? '<th class="num">Sobra prevista</th>' : ''}<th>Parcelas que terminam</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    <p class="note">Parcelas e assinaturas vêm de ${monthLabel(monthSel)}; compras novas parceladas que você fizer depois não aparecem. O gasto variável é a média do que não foi parcela nem assinatura em ${p.basis.map(monthLabel).join(', ')}.${hasIncome ? ' A renda média vem das entradas dos extratos desses meses.' : ''}</p></section>
+    <p class="note">Parcelas e assinaturas vêm da fatura de ${monthLabel(p.ref)}${p.ref !== monthSel ? ` (a última importada; ${monthLabel(monthSel)} ainda não tem fatura)` : ''}; compras novas parceladas que você fizer depois não aparecem. O gasto variável é a média do que não foi parcela nem assinatura em ${p.basis.map(monthLabel).join(', ')}.${hasIncome ? ` A renda média vem ${p.incomeMonths.length === 1 ? `só do extrato de ${monthLabel(p.incomeMonths[0])}: importe mais extratos para uma média melhor` : `dos extratos de ${p.incomeMonths.map(monthLabel).join(', ')}`}.` : ''}</p></section>
   </div>`;
 }
 
@@ -633,7 +633,7 @@ function renderBudgets(): string {
       ${kpi('Orçado por mês', brl(bs.limit), plural(bs.rows.length, 'categoria'))}
       ${kpi('Gasto nas categorias orçadas', brl(bs.spent), bs.limit ? `${pct(bs.spent, bs.limit)} do orçado` : '')}
       ${kpi(bs.limit - bs.spent >= 0 ? 'Ainda dá para gastar' : 'Acima do orçado', brl(Math.abs(bs.limit - bs.spent)), bs.over.length ? `${plural(bs.over.length, 'categoria estourada', 'categorias estouradas')}` : '')}
-      ${kpi('Fora do orçamento', brl(unb), unb ? `${plural(bs.unbudgeted.length, 'categoria')} sem limite` : 'tudo coberto')}
+      ${bs.rows.length ? kpi('Fora do orçamento', brl(unb), unb ? `gasto em ${plural(bs.unbudgeted.length, 'categoria')} sem limite` : 'tudo coberto') : kpi('Fora do orçamento', '—', 'nenhum limite criado ainda')}
     </div>
     <section class="card"><div class="table-wrap"><table class="data budgets">
       <thead><tr><th>Categoria</th><th class="num">${avgLabel}</th><th class="num">${monthSel ? monthLabel(monthSel) : 'Mês'}</th><th class="num">Limite mensal</th><th>Uso</th></tr></thead>
@@ -1553,7 +1553,8 @@ app.addEventListener('change', (e) => {
       persist();
       current = current ? analyze(current.st, { data }) : null;
       refreshTable();
-      toast(`“${cat}” salvo para todas as compras de “${el.dataset.name || key}”, em todos os meses. Para desfazer: Configurações → Categorias que você escolheu.`);
+      const stillSub = current?.txs.some((t) => t.key === key && t.sub);
+      toast(`“${cat}” salvo para todas as compras de “${el.dataset.name || key}”, em todos os meses. Para desfazer: Configurações → Categorias que você escolheu.${stillSub ? ' Ela continua marcada como assinatura; se não for, desmarque na coluna Assinatura.' : ''}`);
       break;
     }
     case 'toggle-sub': {

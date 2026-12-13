@@ -115,7 +115,8 @@ test('garantia: fim e parcelas depois dela; próximos vencimentos', () => {
   assertEq(w.loanAfter, 13, 'dez/2029 a dez/2030');
   assertEq(w.afterFrom, '2029-12');
   const up = upcoming(car(), '2027-01-10');
-  assertEq(up.slice(0, 3).map((u) => u.name), ['IPVA (cota 1/3)', 'IPVA (cota 2/3)', 'IPVA (cota 3/3)']);
+  assertEq(up.filter((u) => u.name.startsWith('IPVA')).map((u) => u.name), ['IPVA (cota 1/3)', 'IPVA (cota 2/3)', 'IPVA (cota 3/3)']);
+  assert(up.some((u) => u.period === '2027-02' && u.name.startsWith('Parcela 2/48')), 'próxima parcela');
   assert(up.some((u) => u.name === 'Revisão' && u.period === '2027-12'), 'revisão');
   assert(upcoming(car(), '2030-06-01').some((u) => u.name === 'Última parcela (48ª)' && u.period === '2030-12'), 'última parcela');
 });

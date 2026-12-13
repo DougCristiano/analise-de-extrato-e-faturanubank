@@ -50,7 +50,7 @@ function setupCard(data: AppData): string {
 
 function addForm(): string {
   return `<div class="goal-form fam-add">
-    <label>Nome<input type="text" id="fam-name" placeholder="Ex.: Douglas, Mariana, Mãe" maxlength="60"></label>
+    <label>Nome da nova pessoa<input type="text" id="fam-name" placeholder="Ex.: Douglas, Mariana, Mãe" maxlength="60"></label>
     <label class="grow">Nome como aparece na fatura/Pix (opcional; separe por vírgula)<input type="text" id="fam-aliases" placeholder="ex.: ANA P SOUZA" maxlength="200"></label>
     <label>Final do cartão (opcional)<input type="text" id="fam-cards" placeholder="ex.: 1234" maxlength="40" inputmode="numeric"></label>
     <div class="row-actions"><button class="btn primary" data-action="fam-add">Adicionar</button></div>
@@ -61,7 +61,7 @@ function peopleTable(people: Person[]): string {
   return `<div class="table-wrap"><table class="data fam-people"><thead><tr><th>Nome</th><th>Nome no banco</th><th>Finais de cartão</th><th></th></tr></thead><tbody>${people
     .map(
       (p) => `<tr>
-        <td><input type="text" data-action="fam-edit" data-field="name" data-key="${esc(p.id)}" value="${esc(p.name)}" aria-label="Nome" maxlength="60"></td>
+        <td><input type="text" data-action="fam-edit" data-field="name" data-key="${esc(p.id)}" value="${esc(p.name)}" aria-label="Nome de ${esc(p.name)}" maxlength="60"></td>
         <td><input type="text" data-action="fam-edit" data-field="aliases" data-key="${esc(p.id)}" value="${esc(p.aliases.join(', '))}" aria-label="Nomes no banco de ${esc(p.name)}" maxlength="200"></td>
         <td><input type="text" data-action="fam-edit" data-field="cards" data-key="${esc(p.id)}" value="${esc(p.cards.join(', '))}" aria-label="Finais de cartão de ${esc(p.name)}" maxlength="40"></td>
         <td class="right"><button class="btn small danger" data-action="fam-del" data-value="${esc(p.id)}">Remover</button></td>
