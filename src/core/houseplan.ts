@@ -9,7 +9,7 @@ import type { Allowance, AppData, Bill, Reserve, Rule, Statement } from './types
 import type { TxView } from './analysis.ts';
 import { statementDue } from './analysis.ts';
 import { parseRules } from './categories.ts';
-import { hasPeriod, monthPeriods, monthView } from './month.ts';
+import { avgSinceFirst, basePeriods, hasPeriod, monthPeriods, monthView } from './month.ts';
 import { personName } from './people.ts';
 import { addMonths, pad2, sum } from './text.ts';
 import { billMatches, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
@@ -263,7 +263,7 @@ export interface HouseCompare {
 
 /** Compara com o mês anterior e a média dos até `n` meses anteriores que têm dados. */
 export function houseCompare(data: AppData, period: string, n = 3, rules: Rule[] = parseRules(data.rulesText).rules): HouseCompare {
-  const have = new Set(monthPeriods(data));
+  const have = basePeriods(data);
   const periods: string[] = [];
   for (let k = 1; k <= 24 && periods.length < n; k++) {
     const p = addMonths(period, -k);
@@ -280,7 +280,7 @@ export function houseCompare(data: AppData, period: string, n = 3, rules: Rule[]
     const p = prev?.areas.find((x) => x.area.id === a.id);
     byArea.set(a.id, {
       ...(prev ? { prev: p?.value ?? 0, prevOfIncome: p?.ofIncome } : {}),
-      ...(views.length ? { avg: avg(vals) } : {}),
+      ...(views.length ? { avg: avgSinceFirst([...vals].reverse()) } : {}),
       ...(rates.length ? { avgOfIncome: sum(rates) / rates.length } : {}),
     });
   }

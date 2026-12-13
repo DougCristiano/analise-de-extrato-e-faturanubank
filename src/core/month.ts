@@ -105,21 +105,31 @@ export interface MonthBaseline {
 }
 
 /** Média dos até `n` meses anteriores a `period` que têm dados. */
+/** Meses que servem de base para médias: com documentos e, havendo faturas, só os que têm a fatura (mês sem fatura sai menor). */
+export function basePeriods(data: AppData): Set<string> {
+  const faturas = new Set(data.statements.filter((s) => s.kind === 'fatura').map((s) => s.period));
+  return new Set(monthPeriods(data).filter((p) => !faturas.size || faturas.has(p)));
+}
+
+/** Média de valores em ordem cronológica, contando só a partir do primeiro mês com gasto (antes a categoria não existia). */
+export function avgSinceFirst(chrono: number[]): number {
+  const i = chrono.findIndex((x) => x > 0);
+  if (i < 0) return 0;
+  const used = chrono.slice(i);
+  return Math.round(used.reduce((s, x) => s + x, 0) / used.length);
+}
+
 export function baseline(data: AppData, period: string, n = 3, rules: Rule[] = parseRules(data.rulesText).rules): MonthBaseline {
-  const have = new Set(monthPeriods(data));
+  const have = basePeriods(data);
   const periods: string[] = [];
   for (let k = 1; k <= 24 && periods.length < n; k++) {
     const p = addMonths(period, -k);
     if (have.has(p)) periods.push(p);
   }
+  const views = [...periods].reverse().map((p) => monthView(data, p, rules)); // mais antigo primeiro
+  const cats = new Set(views.flatMap((v) => v.byCategory.map((b) => b.label)));
   const byCategory = new Map<string, number>();
-  let spend = 0;
-  for (const p of periods) {
-    const v = monthView(data, p, rules);
-    spend += v.spend;
-    for (const b of v.byCategory) byCategory.set(b.label, (byCategory.get(b.label) ?? 0) + b.value);
-  }
+  for (const c of cats) byCategory.set(c, avgSinceFirst(views.map((v) => v.byCategory.find((b) => b.label === c)?.value ?? 0)));
   const k = periods.length || 1;
-  for (const [c, v] of byCategory) byCategory.set(c, Math.round(v / k));
-  return { periods, spend: Math.round(spend / k), byCategory };
+  return { periods, spend: Math.round(views.reduce((s, v) => s + v.spend, 0) / k), byCategory };
 }

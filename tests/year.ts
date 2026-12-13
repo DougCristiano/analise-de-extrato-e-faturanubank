@@ -2,6 +2,7 @@
 import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
 import { yearsWithData, yearView } from '../src/core/year.ts';
+import { baseline } from '../src/core/month.ts';
 import type { AppData } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
 
@@ -103,6 +104,16 @@ test('mês só com extrato (sem fatura) fica fora da média e das setas; % da re
   assertEq(stream!.avg, 5590, 'netflix não cai pela falta da fatura de julho');
   assertEq(stream!.cells[6].mark, 'parcial');
   assertEq(Math.round(stream!.ofIncome! * 10000), Math.round((5590 / 500000) * 10000));
+});
+
+
+test('média de 3 meses (resumo/orçamentos): categoria conta desde o primeiro mês dela', () => {
+  const b = baseline(sample(), '2026-07');
+  assertEq(b.periods, ['2026-06', '2026-05', '2026-04']);
+  assertEq(b.byCategory.get('Crianças'), 20000, 'abril a junho: 200 todo mês');
+  const b2 = baseline(sample(), '2026-06');
+  assertEq(b2.periods, ['2026-05', '2026-04', '2026-02']);
+  assertEq(b2.byCategory.get('Crianças'), 20000, 'fevereiro sem Crianças não puxa a média para baixo');
 });
 
 await done();
