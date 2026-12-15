@@ -1,8 +1,8 @@
 // Telas da gestão da casa: Painel, Renda, Contas da casa, Divisão do salário, Guardado, Áreas e o detalhe de uma área.
 import { hasPeriod } from '../core/month.ts';
-import type { AppData, Household } from '../core/types.ts';
+import type { AppData, Household, Statement } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
-import { personalCats, personalView } from '../core/personal.ts';
+import { isHouseDoc, personalCats, personalTxs, personalView } from '../core/personal.ts';
 import { autoAllowances, splitView } from '../core/split.ts';
 import { personName } from '../core/people.ts';
 import { parseWhen, whenLabel } from '../core/businessday.ts';
@@ -1257,4 +1257,33 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
     }
   }
   return false;
+}
+
+/** No resumo de uma fatura ou extrato: quanto é da casa e quanto é pessoal de cada um; na fatura da casa, o teto do cartão. */
+export function docSplitCard(data: AppData, st: Statement): string {
+  if (!(data.people ?? []).length) return '';
+  const rl = rules(data);
+  const txs = personalTxs(data, st.period, rl).filter((t) => t.st.id === st.id);
+  if (!txs.length) return '';
+  const house = sum(txs.filter((t) => !t.personal).map((t) => t.value));
+  const per = new Map<string, number>();
+  for (const t of txs.filter((x) => x.personal)) per.set(t.person, (per.get(t.person) ?? 0) + t.value);
+  const lines = [
+    `<li class="rcv-person"><span>Da casa (mercado, contas…) <button class="btn small" data-action="doc-scope" data-value="casa">ver</button></span><span class="num">${brl(house)}</span></li>`,
+    ...[...per.entries()].sort((a, b) => b[1] - a[1]).map(([id, v]) => `<li class="rcv-person"><span>Pessoal · ${esc(id ? personName(data, id) : 'sem pessoa definida')} <button class="btn small" data-action="doc-scope" data-value="pessoal:${esc(id || '-')}">ver</button></span><span class="num">${brl(v)}</span></li>`),
+  ].join('');
+  let teto = '';
+  const ha = houseOf(data).houseAccounts ?? [];
+  if (st.kind === 'fatura' && st.dueDate && ha.length && isHouseDoc(data, st)) {
+    const due = st.dueDate.slice(0, 7);
+    const sv = splitView(data, due, rl);
+    const total = sum(txs.map((t) => t.value));
+    if (sv.ceiling)
+      teto = total > sv.ceiling
+        ? callout('bad', `Esta fatura tem ${brl(total)} em compras: <b>${brl(total - sv.ceiling)} acima do teto</b> do cartão da casa (${brl(sv.ceiling)}).`)
+        : callout('good', `Dentro do teto do cartão da casa: ${brl(total)} de ${brl(sv.ceiling)}.`);
+  }
+  return `<section class="card"><header><h2>Da casa × pessoal</h2><span class="sub">pelas áreas “de cada um” e pelo que foi marcado em cada lançamento</span></header>
+    <ul class="list">${lines}</ul>${teto}
+    <p class="note"><button class="btn small" data-action="tab" data-value="plano">Ver na Divisão do salário</button> Para mudar um lançamento, use “Anotar” em Transações e escolha “Da casa” ou “Pessoal”.</p></section>`;
 }

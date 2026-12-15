@@ -11,10 +11,11 @@ import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
-import { AREAS_ICON, BILLS_ICON, CASH_TABS, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
+import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { houseOf } from './core/house.ts';
+import { isPersonal } from './core/personal.ts';
 import { autoLinkLoans } from './core/car.ts';
 import { placeStatement } from './core/build.ts';
 import { renderSetup, setupAction, setupImportedEarly, resumeSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
@@ -89,7 +90,7 @@ if (!vaultDetect() && shouldSetup(data)) {
 let monthSel: string | undefined = prefs.month;
 let histKind: DocKind = 'fatura';
 let rulesDraft: string | null = null;
-const filters = { q: '', cat: '', holder: '', type: '', tag: '', person: '', inst: false, sub: false, unc: false };
+const filters = { q: '', cat: '', holder: '', type: '', tag: '', person: '', scope: '', inst: false, sub: false, unc: false };
 let current: Analysis | null = null;
 
 const app = document.getElementById('app')!;
@@ -240,7 +241,7 @@ function pickFiles(accept: string, multiple: boolean, cb: (files: File[]) => voi
 const ACCEPT = '.pdf,.ofx,.qfx,.csv,.txt,.xls,.xlsx,.ods,application/pdf,text/csv,application/x-ofx';
 
 function resetFilters(): void {
-  Object.assign(filters, { q: '', cat: '', holder: '', type: '', tag: '', person: '', inst: false, sub: false, unc: false });
+  Object.assign(filters, { q: '', cat: '', holder: '', type: '', tag: '', person: '', scope: '', inst: false, sub: false, unc: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -772,6 +773,7 @@ function renderSummary(a: Analysis): string {
   return `${pageHead(a)}
   <div class="stack">
     <div class="grid kpis">${kpis.join('')}</div>
+    ${docSplitCard(data, s)}
     <div class="grid main-side">
       ${card('Gastos por categoria', hbars(a.byCategory, { total: a.spend, action: 'filter-cat', max: 30 }), 'clique para ver as transações')}
       <div class="stack">
@@ -986,6 +988,7 @@ function filteredTxs(a: Analysis): TxView[] {
     if (filters.unc && t.category !== UNCLASSIFIED) return false;
     if (filters.tag && !(t.note?.tags ?? []).includes(filters.tag)) return false;
     if (filters.person && (t.person || '-') !== filters.person) return false;
+    if (filters.scope && (isPersonal(houseOf(data), t) ? 'pessoal' : 'casa') !== filters.scope) return false;
     if (q) {
       const hay = `${t.desc} ${t.raw} ${t.category} ${t.holder ?? ''} ${t.card ?? ''} ${(t.note?.tags ?? []).join(' ')} ${t.note?.note ?? ''} ${t.note?.split?.with ?? ''}`
         .normalize('NFD')
@@ -1087,6 +1090,7 @@ function renderTransactions(a: Analysis): string {
       ${holders.length > 1 ? sel('f-holder', filters.holder, [['', 'Todas as pessoas'], ...holders.map((h) => [h, h])], 'Pessoa') : ''}
       ${sel('f-type', filters.type, typeOpts, 'Tipo')}
       ${data.people?.length ? sel('f-person', filters.person, [['', 'Todas as pessoas da família'], ...data.people.map((p) => [p.id, p.name]), ['-', 'Sem pessoa definida']], 'Pessoa da família') : ''}
+      ${sel('f-scope', filters.scope, [['', 'Casa e pessoal'], ['casa', 'Só da casa'], ['pessoal', 'Só pessoal']], 'Da casa ou pessoal')}
       ${docTags.length ? sel('f-tag', filters.tag, [['', 'Todas as etiquetas'], ...docTags.map((x) => [x, '#' + x])], 'Etiqueta') : ''}
       <label class="check"><input type="checkbox" data-action="f-inst"${filters.inst ? ' checked' : ''}> Só parceladas</label>
       <label class="check"><input type="checkbox" data-action="f-sub"${filters.sub ? ' checked' : ''}> Só assinaturas</label>
@@ -1290,6 +1294,17 @@ app.addEventListener('click', async (e) => {
         render();
       }
       break;
+    case 'doc-scope': {
+      // do card “Da casa × pessoal”: abre as transações do documento filtradas
+      resetFilters();
+      const [scope, person] = value.split(':');
+      filters.scope = scope;
+      if (person) filters.person = person;
+      tab = 'transacoes';
+      render();
+      window.scrollTo(0, 0);
+      break;
+    }
     case 'month-cat': {
       // abre as transações do primeiro documento do mês que tem a categoria
       const rules = parseRules(data.rulesText).rules;
@@ -1685,6 +1700,10 @@ app.addEventListener('change', (e) => {
       break;
     case 'f-person':
       filters.person = el.value;
+      render();
+      break;
+    case 'f-scope':
+      filters.scope = el.value;
       render();
       break;
     case 'f-tag':
