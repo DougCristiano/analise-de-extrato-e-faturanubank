@@ -14,6 +14,8 @@ import { esc, installTooltip, toast } from './ui/dom.ts';
 import { AREAS_ICON, BILLS_ICON, CASH_TABS, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
+import { houseOf } from './core/house.ts';
+import { renderSetup, setupAction, setupImportedEarly, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
@@ -25,7 +27,7 @@ import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/up
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
-type Tab = 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras' | 'aba';
+type Tab = 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras' | 'aba' | 'setup';
 
 const TAB_LABELS: Record<Tab, string> = {
   casa: 'Painel da casa',
@@ -52,6 +54,7 @@ const TAB_LABELS: Record<Tab, string> = {
   historico: 'Arquivos importados',
   regras: 'Configurações',
   aba: 'Aba personalizada',
+  setup: 'Configurar a casa',
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -72,7 +75,12 @@ let data: AppData = vaultDetect() ? emptyData() : loadData();
 const prefs = loadPrefs();
 let selectedId: string | undefined = prefs.selectedId;
 // o painel da casa é a tela inicial (quem parou no antigo Início volta para ele)
-let tab: Tab = (prefs.tab as Tab) in TAB_LABELS && prefs.tab !== 'inicio' ? (prefs.tab as Tab) : 'casa';
+let tab: Tab = (prefs.tab as Tab) in TAB_LABELS && prefs.tab !== 'inicio' && prefs.tab !== 'setup' ? (prefs.tab as Tab) : 'casa';
+// casa nova (sem nada): começa pela configuração guiada
+if (!vaultDetect() && shouldSetup(data)) {
+  tab = 'setup';
+  startSetup();
+}
 let monthSel: string | undefined = prefs.month;
 let histKind: DocKind = 'fatura';
 let rulesDraft: string | null = null;
@@ -192,7 +200,7 @@ async function importFiles(files: File[]): Promise<void> {
     if (lastId) {
       selectedId = lastId;
       monthSel = data.statements.find((s) => s.id === lastId)?.period;
-      if (tab === 'regras' || tab === 'historico') tab = 'casa';
+      if (tab === 'regras' || tab === 'historico' || (tab === 'setup' && setupImportedEarly())) tab = 'casa';
       resetFilters();
       persist();
       render();
@@ -238,6 +246,7 @@ const NAV_ICONS: Record<Tab, string> = {
   explorar: EXPLORE_ICON,
   carro: CAR_ICON,
   aba: TRACK_ICON,
+  setup: HOUSE_ICON,
   renda: INCOME_ICON,
   contas: BILLS_ICON,
   plano: PLAN_ICON,
@@ -260,7 +269,16 @@ const NAV_ICONS: Record<Tab, string> = {
 };
 const DOC_TABS: Tab[] = ['resumo', 'parcelas', 'assinaturas', 'transacoes'];
 
+/** Telas que a pessoa pode tirar do menu (Configurações → Telas do menu). O carro só aparece se existe ou não foi escondido. */
+const OPTIONAL_TABS: Tab[] = ['guardado', 'carro', 'familia', 'lancamentos', 'ano', 'explorar', 'projecao', 'inicio', 'orcamentos', 'metas', 'assistente'];
+function tabHidden(t: Tab): boolean {
+  if (t === tab) return false;
+  if (t === 'carro' && (data.cars ?? []).length) return false;
+  return (data.hiddenTabs ?? []).includes(t);
+}
+
 function navItem(t: Tab, count = ''): string {
+  if (tabHidden(t)) return '';
   return `<button class="nav-item" data-action="tab" data-value="${t}" aria-current="${t === tab ? 'page' : 'false'}">${NAV_ICONS[t]}<span class="nav-label">${TAB_LABELS[t]}</span>${count}</button>`;
 }
 
@@ -339,6 +357,7 @@ function renderTab(st: Statement | undefined): string {
   if (tab === 'explorar') return renderExplore(host);
   if (tab === 'carro') return renderCar(host);
   if (tab === 'aba') return renderTrack(host);
+  if (tab === 'setup') return renderSetup(host);
   if (tab === 'renda') return renderIncome(host);
   if (tab === 'contas') return renderBills(host);
   if (tab === 'plano') return renderPlan(host);
@@ -383,6 +402,8 @@ function pickerPeriods(): string[] {
     for (let p = periods[0]; p >= periods[periods.length - 1]; p = addMonths(p, -1)) all.push(p);
     periods = all;
   }
+  // casa configurada e ainda sem documentos: o mês de hoje (renda e contas previstas)
+  if (!periods.length && (houseOf(data).incomes.length || (houseOf(data).bills ?? []).length)) periods = [today().slice(0, 7)];
   if (!CASH_TABS.includes(tab)) return periods;
   // contas e divisão do salário olham para a frente: até 12 meses depois de hoje (ex.: escola de fev a nov)
   const extra = [...Array.from({ length: 13 }, (_, k) => addMonths(today().slice(0, 7), k)), ...(periods[0] ? [addMonths(periods[0], 1)] : [])];
@@ -1143,6 +1164,12 @@ function renderRules(): string {
   const subs = Object.entries(data.subs).sort((a, b) => a[0].localeCompare(b[0]));
   return `<div class="page-head"><div><h1>Configurações</h1><div class="meta">Seus dados, a senha e como o app escolhe as categorias.</div></div></div>
   <div class="stack">
+    <section class="card"><header><h2>Casa e menu</h2></header>
+      <p style="margin-top:0">Pessoas, renda, guardado, contas fixas, carro, animais e metas por área, um passo de cada vez. <button class="btn small" data-action="setup-restart">Refazer a configuração inicial</button></p>
+      <h3 class="sub-h">Telas do menu</h3>
+      <div class="menu-toggles">${OPTIONAL_TABS.map((t) => `<label class="check"><input type="checkbox" data-action="menu-toggle" data-value="${t}"${(data.hiddenTabs ?? []).includes(t) && !(t === 'carro' && (data.cars ?? []).length) ? '' : ' checked'}${t === 'carro' && (data.cars ?? []).length ? ' disabled title="Há carro cadastrado"' : ''}> ${TAB_LABELS[t]}</label>`).join('')}</div>
+      <p class="note">Desmarque o que vocês não usam. Nada é apagado: a tela só sai do menu.</p>
+    </section>
     <section class="card"><header><h2>Guardar meus dados</h2></header>
       <p style="margin-top:0">Tudo fica só neste navegador, neste computador. Para não perder: <b>arquivo de dados</b> = o app salva sozinho, a cada mudança, num arquivo seu (ex.: numa pasta do Google Drive); <b>backup</b> = uma cópia que você baixa quando quiser e guarda.</p>
     </section>
@@ -1194,6 +1221,7 @@ app.addEventListener('click', async (e) => {
   const action = el.dataset.action!;
   const value = el.dataset.value ?? '';
   const key = el.dataset.key ?? '';
+  if (setupAction(action, el, host)) return;
   if (await fileAction(action, host)) return;
   if (await assistantAction(action, el, host)) return;
   if (planAction(action, el, host)) return;
@@ -1283,6 +1311,12 @@ app.addEventListener('click', async (e) => {
         render();
         toast('Orçamentos removidos.');
       }
+      break;
+    case 'setup-restart':
+      startSetup();
+      tab = 'setup';
+      render();
+      window.scrollTo(0, 0);
       break;
     case 'import':
       pickFiles(ACCEPT, true, (files) => void importFiles(files));
@@ -1617,6 +1651,17 @@ app.addEventListener('change', (e) => {
       render();
       break;
     case 'f-inst':
+    case 'menu-toggle': {
+      const t = (el as HTMLInputElement).dataset.value!;
+      const h = new Set(data.hiddenTabs ?? []);
+      if ((el as HTMLInputElement).checked) h.delete(t);
+      else h.add(t);
+      if (h.size) data.hiddenTabs = [...h];
+      else delete data.hiddenTabs;
+      persist();
+      render();
+      break;
+    }
     case 'f-sub':
     case 'f-unc':
       filters[action.slice(2) as 'inst' | 'sub' | 'unc'] = (el as HTMLInputElement).checked;
@@ -1629,6 +1674,7 @@ app.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement;
   assistantInput(el);
   planInput(el, host);
+  setupInput(el, data);
   if (el.dataset?.action === 'search') {
     filters.q = el.value;
     refreshTable();

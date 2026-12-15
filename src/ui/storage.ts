@@ -117,6 +117,8 @@ export function sanitize(raw: unknown): AppData {
   if (cars.length) base.cars = cars;
   const tracks = sanitizeCars(o.tracks).map((c) => ({ ...c, kind: 'track' as const }));
   if (tracks.length) base.tracks = tracks;
+  const hidden = Array.isArray(o.hiddenTabs) ? [...new Set(o.hiddenTabs.filter((t): t is string => typeof t === 'string' && /^[a-z]{2,20}$/.test(t)))].slice(0, 30) : [];
+  if (hidden.length) base.hiddenTabs = hidden;
   return base;
 }
 

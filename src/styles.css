@@ -629,3 +629,18 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
   .house-bills td.bill-state-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .house-bills td.bill-state-cell .bill-state { margin: 0; }
 }
+/* Configuração inicial */
+.setup-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 12px; }
+.setup-steps li.done .btn { color: var(--good); }
+.setup-steps li.cur .btn { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+.setup h2 { margin-top: 0; }
+.setup .stack-s { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.setup-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.setup-row input[type="text"] { flex: 1 1 140px; min-width: 0; }
+.setup-row .si-amount, .setup-row .sb-amount { flex: 0 1 130px; }
+.setup-range { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.setup-range input { max-width: 100%; }
+.setup-yn { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.setup-nav { margin-top: 16px; justify-content: flex-end; }
+.menu-toggles { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.menu-toggles label { display: inline-flex; gap: 6px; align-items: center; }

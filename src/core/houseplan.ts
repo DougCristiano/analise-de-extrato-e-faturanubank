@@ -360,3 +360,28 @@ export function addLoanBill(data: AppData, carId: string, created: string): stri
   (house.bills ??= []).push({ id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: l.name.slice(0, 60), amount: l.amount, keys: [], created, car: l.carId, ...(l.day && l.day >= 1 && l.day <= 31 ? { day: l.day } : {}), ...(l.match ? { match: l.match.slice(0, 80) } : {}) });
   return l.name;
 }
+
+/** Metas sugeridas pelo gasto real: média da % da renda de cada área nos últimos meses com fatura e renda. */
+export function targetsFromReal(data: AppData, rules: Rule[] = parseRules(data.rulesText).rules, max = 6): { targets: Record<string, number>; months: string[]; saved?: number } {
+  const faturas = new Set(data.statements.filter((s) => s.kind === 'fatura').map((s) => s.period));
+  const months: string[] = [];
+  const shares = new Map<string, number[]>();
+  const saved: number[] = [];
+  for (const p of monthPeriods(data)) {
+    if (months.length >= max) break;
+    if (!faturas.has(p)) continue;
+    const v = houseView(data, p, rules);
+    if (v.income.total <= 0) continue;
+    months.push(p);
+    for (const a of v.areas) shares.set(a.area.id, [...(shares.get(a.area.id) ?? []), Math.max(0, a.value) / v.income.total]);
+    saved.push(Math.max(0, v.saved) / v.income.total);
+  }
+  const targets: Record<string, number> = {};
+  if (!months.length) return { targets, months };
+  for (const [id, xs] of shares) {
+    const avg = (sum(xs) / months.length) * 100;
+    if (avg >= 0.5) targets[id] = Math.max(1, Math.round(avg));
+  }
+  const s = Math.round((sum(saved) / months.length) * 100);
+  return { targets, months, ...(s > 0 ? { saved: s } : {}) };
+}

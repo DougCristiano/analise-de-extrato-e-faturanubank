@@ -22,7 +22,7 @@ import {
   type IncomeGroup,
   type IncomeRow,
 } from '../core/house.ts';
-import { addLoanBill, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
+import { addLoanBill, targetsFromReal, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
 import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
@@ -188,7 +188,7 @@ export function renderHouse(host: HouseHost): string {
   const month = host.month();
   const head = `<div class="page-head"><div><h1>Painel da casa</h1><div class="meta">Para onde vai a renda do mês: cada área em R$ e em % da renda. O gasto conta no mês da compra.</div></div>${month ? host.monthPicker() : ''}</div>`;
   if (!month) {
-    return `${head}<div class="stack"><section class="card"><h2>Bem-vindo</h2><p>Este app mostra para onde vai a renda da casa: importe as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank) e ele separa os gastos por área (moradia, alimentação, carro…) em R$ e em % da renda. Tudo fica só neste computador.</p></section>${firstSteps(data, undefined)}</div>`;
+    return `${head}<div class="stack"><section class="card"><h2>Bem-vindo</h2><p><button class="btn primary" data-action="setup-restart">Configurar a casa</button> <span class="muted">pessoas, renda, contas fixas e metas, um passo de cada vez</span></p><p>Este app mostra para onde vai a renda da casa: importe as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank) e ele separa os gastos por área (moradia, alimentação, carro…) em R$ e em % da renda. Tudo fica só neste computador.</p></section>${firstSteps(data, undefined)}</div>`;
   }
   const rl = rules(data);
   const v = houseView(data, month, rl);
@@ -204,6 +204,12 @@ export function renderHouse(host: HouseHost): string {
   if (noFatura) notes.push(callout('warn', `Falta a fatura do cartão com as compras de ${monthLabel(month)}${month >= today().slice(0, 7) ? ' (ela ainda vai fechar)' : ''}: o gasto no cartão deste mês ainda não aparece, então o gasto está menor e a sobra maior do que vão ser.`));
   const noDocs = !hasPeriod(data, month);
   if (noDocs) notes.push(callout('info', `Ainda não há fatura nem extrato de ${monthLabel(month)}: os gastos deste mês aparecem quando você importar os documentos dele.`));
+  // escolheu “ainda não sei” (sem metas): com 2+ meses de fatura e renda, oferece metas pelo gasto real
+  if (!house.areas.some((a) => a.target) && house.saveTarget === undefined) {
+    const real = targetsFromReal(data, rl);
+    if (real.months.length >= 2)
+      notes.push(callout('info', `Ainda sem metas por área. Pelo que vocês gastaram em ${real.months.length} meses, dá para começar com as metas do gasto real (ex.: ${Object.entries(real.targets).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, n]) => `${esc(house.areas.find((a) => a.id === id)?.name ?? id)} ${n}%`).join(', ')}). <button class="btn small" data-action="targets-real">Usar o gasto real como meta</button> <button class="btn small" data-action="tab" data-value="areas">Escolher eu</button>`));
+  }
   if (!house.incomes.length && notes[0] === '') notes.push(callout('info', `Nenhuma renda cadastrada: a base do mês são só as entradas dos extratos. <button class="btn small" data-action="tab" data-value="renda">Cadastrar renda</button>`));
   if (inc.unconfirmed.length)
     notes.push(
@@ -735,6 +741,18 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       ui.area = el.dataset.value ?? '';
       host.go('area');
       return true;
+    case 'targets-real': {
+      const house = ensureHouse(data);
+      const real = targetsFromReal(data, rules(data));
+      if (!real.months.length) return fail('Faltam meses com fatura e renda para calcular.');
+      for (const a of house.areas) {
+        if (real.targets[a.id]) a.target = real.targets[a.id];
+        else delete a.target;
+      }
+      house.saveTarget = real.saved ?? SUGGESTED_SAVE;
+      toast(`Metas pelo gasto médio de ${plural(real.months.length, 'mês', 'meses')}. A partir de agora, o Painel avisa quando uma área passa disso; ajuste em Áreas e metas.`);
+      return done(host);
+    }
     case 'targets-suggest': {
       const house = ensureHouse(data);
       if ((house.areas.some((a) => a.target) || house.saveTarget) && !confirm('Trocar as metas que você digitou pelas sugeridas (Moradia 30%, Alimentação 15%… guardar 10%)?')) return true;

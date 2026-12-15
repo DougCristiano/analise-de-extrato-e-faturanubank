@@ -1,0 +1,529 @@
+// Configuração inicial guiada: pessoas, renda, guardado hoje, contas fixas, "vocês têm…", metas por área e importar.
+// Cada passo grava ao avançar; todos podem ser pulados e refeitos depois (Configurações → Refazer a configuração inicial).
+import type { AppData, Bill, Car } from '../core/types.ts';
+import { brl, decimalBR } from '../core/format.ts';
+import { ensureHouse, houseOf, OTHER_AREA, SUGGESTED_SAVE, SUGGESTED_TARGETS } from '../core/house.ts';
+import { emptyReserve } from '../core/houseplan.ts';
+import { newCar, newTrack } from '../core/car.ts';
+import { newId } from '../core/planning.ts';
+import { norm, parseMoney } from '../core/text.ts';
+import { esc, toast } from './dom.ts';
+
+export interface SetupHost {
+  data(): AppData;
+  persist(): void;
+  rerender(): void;
+  go(tab: string): void;
+}
+
+export const SETUP_KEY = 'raiox:config:feita';
+const STEPS = ['Pessoas', 'Renda', 'Guardado hoje', 'Contas fixas', 'Vocês têm…', 'Metas por área', 'Documentos'];
+const PETS_AREA = 'pets';
+const PETS_CAT = 'Pets e veterinário';
+
+const ui = { step: 0, extraPeople: 0, extraBills: 2, car: '' as '' | 'sim' | 'nao', pets: '' as '' | 'sim' | 'nao', kids: '' as '' | 'sim' | 'nao' };
+
+const BILL_PRESETS: { name: string; day?: number; ph: string; range?: boolean; kids?: boolean }[] = [
+  { name: 'Aluguel', ph: '1.800,00' },
+  { name: 'Condomínio', ph: '600,00' },
+  { name: 'Luz', ph: '250,00' },
+  { name: 'Água', ph: '120,00' },
+  { name: 'Gás', ph: '90,00' },
+  { name: 'Internet', ph: '110,00' },
+  { name: 'Celular', ph: '60,00' },
+  { name: 'Plano de saúde', ph: '900,00' },
+  { name: 'Escola', ph: '900,00', range: true, kids: true },
+];
+
+function lsGet(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+function lsSet(k: string, v: string | null): void {
+  try {
+    if (v === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, v);
+  } catch {
+    /* sem armazenamento */
+  }
+}
+
+const thisMonth = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+const money = (c?: number) => (c ? decimalBR(c) : '');
+const val = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value.trim() ?? '';
+const all = (sel: string) => [...document.querySelectorAll<HTMLInputElement>(sel)];
+
+/** Casa nova, sem nada: abre a configuração inicial em vez do painel vazio. */
+export function shouldSetup(data: AppData): boolean {
+  if (lsGet(SETUP_KEY)) return false;
+  return !data.statements.length && !(data.people ?? []).length && !houseOf(data).incomes.length && !(data.manual ?? []).length;
+}
+
+export function startSetup(): void {
+  ui.step = 0;
+  ui.extraPeople = 0;
+  ui.extraBills = 2;
+}
+
+function totalIncome(data: AppData): number {
+  return houseOf(data).incomes.reduce((s, x) => s + x.amount, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Passos
+// ---------------------------------------------------------------------------
+
+function stepPeople(data: AppData): string {
+  const people = data.people ?? [];
+  const rows = [
+    ...people.map((p, i) => `<div class="setup-row"><input type="text" class="setup-person" data-id="${esc(p.id)}" value="${esc(p.name)}" maxlength="60" aria-label="Pessoa ${i + 1}"><button class="btn small" data-action="setup-person-del" data-value="${esc(p.id)}" aria-label="Remover ${esc(p.name)}">×</button></div>`),
+    ...Array.from({ length: Math.max(people.length ? 0 : 2, ui.extraPeople) }, (_, i) => `<div class="setup-row"><input type="text" class="setup-person" value="" maxlength="60" placeholder="${people.length + i === 0 ? 'seu nome' : 'nome'}" aria-label="Nova pessoa"></div>`),
+  ];
+  return `<h2>Quem mora na casa?</h2>
+    <p class="muted">Quem ganha ou gasta: você, cônjuge, filhos que têm cartão ou mesada. Os outros dá para pôr depois.</p>
+    <div class="stack-s">${rows.join('')}</div>
+    <button class="btn small" data-action="setup-person-add">+ Pessoa</button>`;
+}
+
+function stepIncome(data: AppData): string {
+  const people = data.people ?? [];
+  if (!people.length) return `<h2>Quanto cada um ganha?</h2><p>Primeiro diga quem mora na casa. <button class="btn small" data-action="setup-go" data-value="0">Voltar a Pessoas</button></p>`;
+  const house = houseOf(data);
+  return `<h2>Quanto cada um ganha por mês?</h2>
+    <p class="muted">Salário, pensão, aluguel recebido, bico fixo… É a base de todas as porcentagens. Quando o extrato chegar, o app confere o que de fato caiu.</p>
+    ${people
+      .map((p) => {
+        const inc = house.incomes.filter((x) => x.person === p.id);
+        const row = (id: string, name: string, amount: number | undefined, day: number | undefined) => `<div class="setup-row setup-inc" data-person="${esc(p.id)}"${id ? ` data-id="${esc(id)}"` : ''}>
+          <input type="text" class="si-name" value="${esc(name)}" placeholder="Salário" maxlength="60" aria-label="Renda de ${esc(p.name)}">
+          <input type="text" class="si-amount num" inputmode="decimal" value="${money(amount)}" placeholder="valor por mês" aria-label="Valor por mês">
+          <input type="number" class="si-day" min="1" max="31" value="${day ?? ''}" placeholder="dia" aria-label="Dia em que cai" style="width:5em">
+        </div>`;
+        return `<h3>${esc(p.name)}</h3>${inc.map((x) => row(x.id, x.name, x.amount, x.day)).join('')}${row('', inc.length ? '' : 'Salário', undefined, undefined)}`;
+      })
+      .join('')}
+    <p class="note">Deixe o valor vazio para quem não tem renda. Para outra renda da mesma pessoa, preencha a linha vazia e avance: ela ganha mais uma linha se você voltar.</p>`;
+}
+
+function stepSaved(data: AppData): string {
+  const r = houseOf(data).reserve;
+  return `<h2>Quanto vocês têm guardado hoje?</h2>
+    <p class="muted">Poupança, reserva, investimentos: o total de hoje é o ponto de partida do Guardado. Daqui para a frente, o que for guardado entra em cima.</p>
+    <div class="filters exp-filters">
+      <label class="field"><span>Guardado hoje (R$)</span><input type="text" id="setup-initial" inputmode="decimal" value="${money(r?.initial)}" placeholder="0,00"></label>
+      <label class="field"><span>Quanto querem juntar na reserva (R$, opcional)</span><input type="text" id="setup-goal" inputmode="decimal" value="${money(r?.goal)}" placeholder="ex.: 6 meses de gastos"></label>
+    </div>
+    <p class="note">Quanto guardar por mês (em % da renda) você escolhe no passo de metas.</p>`;
+}
+
+function stepBills(data: AppData): string {
+  const bills = houseOf(data).bills ?? [];
+  const has = (n: string) => bills.some((b) => norm(b.name) === norm(n));
+  const row = (b: { id?: string; name: string; amount?: number; day?: number; from?: string; until?: string; ph?: string; range?: boolean }) => `<div class="setup-row setup-bill"${b.id ? ` data-id="${esc(b.id)}"` : ''}>
+      <input type="text" class="sb-name" value="${esc(b.name)}" placeholder="outra conta" maxlength="60" aria-label="Conta">
+      <input type="text" class="sb-amount num" inputmode="decimal" value="${money(b.amount)}" placeholder="${esc(b.ph ?? '0,00')}" aria-label="Valor de ${esc(b.name || 'outra conta')}">
+      <input type="number" class="sb-day" min="1" max="31" value="${b.day ?? ''}" placeholder="dia" aria-label="Dia do vencimento" style="width:5em">
+      ${b.range || b.from || b.until ? `<span class="setup-range"><span class="muted small">de</span><input type="month" class="sb-from" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"><span class="muted small">até</span><input type="month" class="sb-until" value="${esc(b.until ?? '')}" aria-label="Vale até"></span>` : ''}
+      ${b.id ? `<button class="btn small" data-action="setup-bill-del" data-value="${esc(b.id)}" aria-label="Remover ${esc(b.name)}">×</button>` : ''}
+    </div>`;
+  const presets = BILL_PRESETS.filter((p) => !has(p.name) && !(p.kids && ui.kids === 'nao'));
+  return `<h2>Quais contas fixas a casa paga?</h2>
+    <p class="muted">Preencha só as que existem: valor e dia do vencimento. As vazias são ignoradas. Escola e contratos podem valer só de um mês até outro.</p>
+    <div class="stack-s">${bills.filter((b) => !b.car).map((b) => row(b)).join('')}${presets.map((p) => row({ name: p.name, ph: p.ph, range: p.range })).join('')}${Array.from({ length: ui.extraBills }, () => row({ name: '' })).join('')}</div>
+    <button class="btn small" data-action="setup-bill-add">+ Outra conta</button>
+    <p class="note">A parcela do carro entra no próximo passo. Depois de importar o extrato, a conta fica “paga” sozinha quando o pagamento aparece (dá para dizer o trecho do extrato em Contas da casa).</p>`;
+}
+
+function yesNo(name: string, cur: string, label: string): string {
+  return `<div class="setup-yn"><span>${label}</span><span class="row-actions"><button class="btn small${cur === 'sim' ? ' primary' : ''}" data-action="setup-yn" data-key="${name}" data-value="sim">Sim</button><button class="btn small${cur === 'nao' ? ' primary' : ''}" data-action="setup-yn" data-key="${name}" data-value="nao">Não</button></span></div>`;
+}
+
+function stepHave(data: AppData): string {
+  const car = (data.cars ?? [])[0];
+  const pets = (data.tracks ?? []).find((t) => t.otherCats?.includes(PETS_CAT));
+  if (!ui.car && car) ui.car = 'sim';
+  if (!ui.pets && pets) ui.pets = 'sim';
+  const carForm = car
+    ? `<p class="muted">Já cadastrado: <b>${esc(car.name)}</b>. Os detalhes ficam em Meu carro.</p>`
+    : `<div class="filters exp-filters">
+        <label class="field"><span>Apelido</span><input type="text" id="setup-car-name" value="Meu carro" maxlength="60"></label>
+        <label class="field"><span>Parcela do financiamento (R$, se houver)</span><input type="text" id="setup-car-loan" inputmode="decimal" placeholder="0,00"></label>
+        <label class="field"><span>Número de parcelas</span><input type="number" id="setup-car-count" min="1" max="120" placeholder="ex.: 48"></label>
+        <label class="field"><span>Vencimento da 1ª parcela</span><input type="date" id="setup-car-first"></label>
+      </div>`;
+  const petsForm = pets
+    ? `<p class="muted">Já existe a aba <b>${esc(pets.name)}</b>${pets.members?.length ? ` (${pets.members.map(esc).join(', ')})` : ''}.</p>`
+    : `<div class="filters exp-filters">
+        <label class="field"><span>Nomes (separe por vírgula)</span><input type="text" id="setup-pets-names" placeholder="ex.: Thor, Mel" maxlength="200"></label>
+        <label class="field"><span>Nome da aba</span><input type="text" id="setup-pets-tab" value="Pets" maxlength="60"></label>
+      </div>`;
+  return `<h2>Vocês têm…</h2>
+    <p class="muted">Cada “sim” cria a tela daquilo, já preenchida; cada “não” deixa fora do menu (dá para mudar em Configurações).</p>
+    <section class="card">${yesNo('car', ui.car, 'Carro (ou moto)?')}<div class="setup-more" data-key="car"${ui.car === 'sim' ? '' : ' hidden'}>${carForm}</div></section>
+    <section class="card">${yesNo('pets', ui.pets, 'Animais de estimação?')}<div class="setup-more" data-key="pets"${ui.pets === 'sim' ? '' : ' hidden'}>${petsForm}</div></section>
+    <section class="card">${yesNo('kids', ui.kids, 'Filhos ou dependentes?')}</section>`;
+}
+
+/** Áreas que fazem sentido para esta casa (sem carro, sem filhos: ficam fora da lista de metas). */
+function areaList(data: AppData) {
+  const house = houseOf(data);
+  return house.areas.filter((a) => !(a.id === 'criancas' && ui.kids === 'nao') && !(a.id === 'automoveis' && ui.car === 'nao' && !(data.cars ?? []).length));
+}
+
+function stepTargets(data: AppData): string {
+  const house = houseOf(data);
+  const inc = totalIncome(data);
+  const billsTotal = (house.bills ?? []).filter((b) => !b.from || b.from <= thisMonth()).reduce((s, b) => s + b.amount, 0);
+  const areas = areaList(data);
+  const row = (id: string, name: string, v: number | undefined, sub = '') => `<tr><td>${esc(name)}${sub ? `<div class="muted small">${sub}</div>` : ''}</td>
+      <td class="right"><input type="text" class="setup-pct num right" data-action="setup-pct" data-key="${esc(id)}" inputmode="decimal" value="${v ?? ''}" placeholder="—" aria-label="% para ${esc(name)}" style="width:5em"> %</td>
+      <td class="num right"><span class="setup-brl" data-key="${esc(id)}">${inc && v ? brl(Math.round((inc * v) / 100)) : '—'}</span></td></tr>`;
+  const sumNow = areas.reduce((s, a) => s + (a.target ?? 0), 0) + (house.saveTarget ?? 0);
+  return `<h2>Quanto gastar em cada área?</h2>
+    <p class="muted">Em % da renda${inc ? ` (${brl(inc)} por mês): ao digitar a %, o valor em reais aparece ao lado` : ''}. O Painel mostra cada área contra a meta e avisa quando passa.</p>
+    ${inc && billsTotal ? `<p class="callout info">As contas fixas que você cadastrou somam <b>${brl(billsTotal)}</b> = <b>${Math.round((billsTotal * 100) / inc)}%</b> da renda. Moradia e as áreas dessas contas precisam de pelo menos isso.</p>` : ''}
+    <div class="row-actions"><button class="btn small" data-action="setup-suggest">Usar a sugestão (90% nas áreas, 10% guardado)</button><button class="btn small" data-action="setup-unknown">Ainda não sei</button></div>
+    <div class="table-wrap"><table class="data"><thead><tr><th>Área</th><th class="right">Meta</th><th class="right">Por mês</th></tr></thead><tbody>
+      ${areas.map((a) => row(a.id, a.name, a.target, a.categories.slice(0, 4).join(', '))).join('')}
+      ${row('__save', 'Guardar', house.saveTarget, 'reserva e objetivos')}
+    </tbody><tfoot><tr><td><b>Total</b></td><td class="right"><b id="setup-sum">${sumNow}%</b></td><td class="num right"><span id="setup-sum-brl">${inc ? brl(Math.round((inc * sumNow) / 100)) : '—'}</span></td></tr></tfoot></table></div>
+    <p class="note" id="setup-sum-note">${sumNote(sumNow)}</p>
+    <p class="note">“Ainda não sei”: o app deixa sem meta e, depois de alguns meses de faturas, oferece no Painel metas pelo que a casa gasta de verdade.</p>`;
+}
+
+function sumNote(total: number): string {
+  if (!total) return 'Sem metas por enquanto.';
+  if (total < 100) return `Você distribuiu ${total}%: sobram ${100 - total}% sem destino.`;
+  if (total > 100) return `Passou ${total - 100}% da renda: alguma área precisa diminuir.`;
+  return 'Fechou 100% da renda.';
+}
+
+function stepImport(data: AppData): string {
+  const n = data.statements.length;
+  return `<h2>Agora, as faturas e os extratos</h2>
+    <p class="muted">Arraste ou escolha as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank; planilhas de outros bancos). Pode mandar vários meses de uma vez. Com a configuração feita, o app já sabe de quem é cada salário e qual pagamento é cada conta.</p>
+    ${n ? `<p class="callout ok">${n === 1 ? '1 documento importado' : `${n} documentos importados`}.</p>` : ''}
+    <div class="row-actions"><button class="btn primary" data-action="import">${n ? 'Importar mais' : 'Importar documentos'}</button><button class="btn" data-action="setup-finish">${n ? 'Ver o painel' : 'Importar depois'}</button></div>
+    <p class="note">Tudo fica só neste aparelho. Dá para refazer esta configuração em Configurações.</p>`;
+}
+
+export function renderSetup(host: SetupHost): string {
+  const data = host.data();
+  const body = [stepPeople, stepIncome, stepSaved, stepBills, stepHave, stepTargets, stepImport][ui.step](data);
+  const last = ui.step === STEPS.length - 1;
+  return `<div class="page-head"><div><h1>Configurar a casa</h1><div class="meta">Passo ${ui.step + 1} de ${STEPS.length}: ${STEPS[ui.step]}. Tudo pode ser pulado e mudado depois.</div></div></div>
+    <ol class="setup-steps" aria-label="Passos">${STEPS.map((s, i) => `<li class="${i < ui.step ? 'done' : i === ui.step ? 'cur' : ''}"><button class="btn small" data-action="setup-go" data-value="${i}"${i === ui.step ? ' aria-current="step"' : ''}>${i + 1}. ${s}</button></li>`).join('')}</ol>
+    <div class="stack"><section class="card setup">${body}
+      ${last ? '' : `<div class="row-actions setup-nav">${ui.step ? '<button class="btn" data-action="setup-back">Voltar</button>' : ''}<button class="btn" data-action="setup-skip">Pular</button><button class="btn primary" data-action="setup-next">Próximo</button></div>`}
+    </section>
+    ${ui.step === 0 && !data.statements.length ? '<p class="muted center">Prefere começar pelos documentos? <button class="btn small" data-action="import">Importar documentos</button> ou <button class="btn small" data-action="setup-finish">Pular a configuração</button> (dá para configurar depois em Configurações).</p>' : ''}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Gravar cada passo (ao avançar)
+// ---------------------------------------------------------------------------
+
+function fail(msg: string, focus?: HTMLElement | null): false {
+  focus?.focus();
+  toast(msg, 'error');
+  return false;
+}
+
+function savePeople(data: AppData): boolean {
+  const people = (data.people ??= []);
+  for (const el of all('.setup-person')) {
+    const name = el.value.trim().slice(0, 60);
+    const id = el.dataset.id;
+    if (id) {
+      const p = people.find((x) => x.id === id);
+      if (p && name) p.name = name;
+    } else if (name) {
+      if (people.some((x) => norm(x.name) === norm(name))) continue;
+      people.push({ id: newId('p'), name, aliases: [], cards: [] });
+    }
+  }
+  if (!people.length) delete data.people;
+  ui.extraPeople = 0;
+  return true;
+}
+
+function saveIncome(data: AppData): boolean {
+  const house = ensureHouse(data);
+  for (const row of all('.setup-inc')) {
+    const name = (row.querySelector('.si-name') as HTMLInputElement).value.trim().slice(0, 60) || 'Salário';
+    const amountEl = row.querySelector('.si-amount') as HTMLInputElement;
+    const raw = amountEl.value.trim();
+    const amount = raw ? parseMoney(raw) : null;
+    if (raw && (amount === null || amount < 0)) return fail('Valor inválido. Use, por exemplo, 3.500,00.', amountEl);
+    const d = Math.round(Number((row.querySelector('.si-day') as HTMLInputElement).value));
+    const day = d >= 1 && d <= 31 ? d : undefined;
+    const id = row.dataset.id;
+    const cur = id ? house.incomes.find((x) => x.id === id) : undefined;
+    if (cur) {
+      if (amount === null) house.incomes = house.incomes.filter((x) => x.id !== id);
+      else {
+        cur.name = name;
+        cur.amount = amount;
+        if (day) cur.day = day;
+        else delete cur.day;
+      }
+    } else if (amount) house.incomes.push({ id: newId('r'), person: row.dataset.person!, name, amount, ...(day ? { day } : {}) });
+  }
+  return true;
+}
+
+function saveSaved(data: AppData): boolean {
+  const ini = val('setup-initial');
+  const goal = val('setup-goal');
+  const i = ini ? parseMoney(ini) : 0;
+  const g = goal ? parseMoney(goal) : undefined;
+  if (i === null || i < 0) return fail('Valor guardado inválido. Use, por exemplo, 12.000,00.', document.getElementById('setup-initial'));
+  if (g === null || (g !== undefined && g < 0)) return fail('Valor da reserva inválido.', document.getElementById('setup-goal'));
+  const house = ensureHouse(data);
+  if (!i && !g && !house.reserve) return true;
+  const r = (house.reserve ??= emptyReserve());
+  r.initial = i;
+  if (g) r.goal = g;
+  else delete r.goal;
+  return true;
+}
+
+function saveBills(data: AppData): boolean {
+  const house = ensureHouse(data);
+  const bills: Bill[] = (house.bills ??= []);
+  for (const row of all('.setup-bill')) {
+    const name = (row.querySelector('.sb-name') as HTMLInputElement).value.trim().slice(0, 60);
+    const amountEl = row.querySelector('.sb-amount') as HTMLInputElement;
+    const raw = amountEl.value.trim();
+    const amount = raw ? parseMoney(raw) : null;
+    if (raw && (amount === null || amount < 0)) return fail('Valor inválido. Use, por exemplo, 1.800,00.', amountEl);
+    const d = Math.round(Number((row.querySelector('.sb-day') as HTMLInputElement).value));
+    const from = (row.querySelector('.sb-from') as HTMLInputElement | null)?.value ?? '';
+    const until = (row.querySelector('.sb-until') as HTMLInputElement | null)?.value ?? '';
+    if (from && until && from > until) return fail(`${name || 'Conta'}: o “até” está antes do “de”.`, row.querySelector('.sb-until') as HTMLElement);
+    const extra = { ...(d >= 1 && d <= 31 ? { day: d } : {}), ...(/^\d{4}-\d{2}$/.test(from) ? { from } : {}), ...(/^\d{4}-\d{2}$/.test(until) ? { until } : {}) };
+    const id = row.dataset.id;
+    const cur = id ? bills.find((b) => b.id === id) : undefined;
+    if (cur) {
+      if (amount === null) continue;
+      cur.name = name || cur.name;
+      cur.amount = amount;
+      delete cur.day;
+      delete cur.from;
+      delete cur.until;
+      Object.assign(cur, extra);
+    } else if (amount && name) bills.push({ id: newId('c'), name, amount, keys: [], created: thisMonth(), ...extra });
+    else if (amount && !name) return fail('Dê um nome à conta.', row.querySelector('.sb-name') as HTMLElement);
+  }
+  if (!bills.length) delete house.bills;
+  ui.extraBills = 2;
+  return true;
+}
+
+function setHidden(data: AppData, tab: string, hide: boolean): void {
+  const h = new Set(data.hiddenTabs ?? []);
+  if (hide) h.add(tab);
+  else h.delete(tab);
+  if (h.size) data.hiddenTabs = [...h];
+  else delete data.hiddenTabs;
+}
+
+function saveHave(data: AppData): boolean {
+  const house = ensureHouse(data);
+  // carro
+  if (ui.car === 'sim' && !(data.cars ?? []).length) {
+    const loanRaw = val('setup-car-loan');
+    const loan = loanRaw ? parseMoney(loanRaw) : null;
+    if (loanRaw && (loan === null || loan <= 0)) return fail('Parcela inválida. Use, por exemplo, 2.150,00.', document.getElementById('setup-car-loan'));
+    const c: Car = newCar(`k:${Date.now().toString(36)}`, val('setup-car-name') || 'Meu carro', thisMonth());
+    const count = Math.round(Number(val('setup-car-count')));
+    const first = val('setup-car-first');
+    if (loan) c.loan = { amount: loan, count: count >= 1 && count <= 120 ? count : 0, ...(/^\d{4}-\d{2}-\d{2}$/.test(first) ? { first } : {}) };
+    (data.cars ??= []).push(c);
+    if (loan) {
+      (house.bills ??= []).push({ id: newId('c'), name: `Parcela do carro (${c.name})`.slice(0, 60), amount: loan, keys: [], created: thisMonth(), car: c.id, ...(/^\d{4}-\d{2}-\d{2}$/.test(first) ? { day: Number(first.slice(8, 10)) } : {}) });
+    }
+  }
+  if (ui.car) setHidden(data, 'carro', ui.car === 'nao' && !(data.cars ?? []).length);
+  // animais
+  if (ui.pets === 'sim' && !(data.tracks ?? []).some((t) => t.otherCats?.includes(PETS_CAT))) {
+    const t = newTrack(`t:${Date.now().toString(36)}`, 'pets', undefined, val('setup-pets-tab') || 'Pets');
+    const names = [...new Set(val('setup-pets-names').split(',').map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
+    if (names.length) t.members = names;
+    t.created = thisMonth();
+    (data.tracks ??= []).push(t);
+  }
+  if (ui.pets === 'sim' && !house.areas.some((a) => a.id === PETS_AREA)) {
+    // área própria para os bichos, com a categoria de pet (sai de Pessoal e lazer)
+    for (const a of house.areas) a.categories = a.categories.filter((c) => c !== PETS_CAT);
+    const i = house.areas.findIndex((a) => a.id === OTHER_AREA);
+    house.areas.splice(i < 0 ? house.areas.length : i, 0, { id: PETS_AREA, name: 'Pets', categories: [PETS_CAT] });
+  }
+  if (ui.kids === 'nao') {
+    const k = house.areas.find((a) => a.id === 'criancas');
+    if (k) delete k.target;
+  }
+  return true;
+}
+
+function saveTargets(data: AppData): boolean {
+  const house = ensureHouse(data);
+  for (const el of all('.setup-pct')) {
+    const raw = el.value.trim().replace(',', '.');
+    const n = raw ? Math.round(Number(raw)) : undefined;
+    if (raw && (!Number.isFinite(n) || n! < 0 || n! > 100)) return fail('Use uma % de 0 a 100.', el);
+    if (el.dataset.key === '__save') {
+      if (n) house.saveTarget = n;
+      else delete house.saveTarget;
+    } else {
+      const a = house.areas.find((x) => x.id === el.dataset.key);
+      if (!a) continue;
+      if (n) a.target = n;
+      else delete a.target;
+    }
+  }
+  return true;
+}
+
+const SAVERS = [savePeople, saveIncome, saveSaved, saveBills, saveHave, saveTargets, () => true];
+
+function finish(host: SetupHost): void {
+  lsSet(SETUP_KEY, '1');
+  ui.step = 0;
+  host.persist();
+  host.go('casa');
+}
+
+export function setupAction(action: string, el: HTMLElement, host: SetupHost): boolean {
+  if (!action.startsWith('setup-')) return false;
+  const data = host.data();
+  const v = el.dataset.value ?? '';
+  switch (action) {
+    case 'setup-next':
+      if (!SAVERS[ui.step](data)) return true;
+      host.persist();
+      ui.step = Math.min(STEPS.length - 1, ui.step + 1);
+      if (ui.step === STEPS.length - 1) lsSet(SETUP_KEY, '1');
+      break;
+    case 'setup-skip':
+      ui.step = Math.min(STEPS.length - 1, ui.step + 1);
+      if (ui.step === STEPS.length - 1) lsSet(SETUP_KEY, '1');
+      break;
+    case 'setup-back':
+      ui.step = Math.max(0, ui.step - 1);
+      break;
+    case 'setup-go': {
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n >= STEPS.length) return true;
+      // ir para outro passo grava o que já foi digitado neste
+      if (n !== ui.step && !SAVERS[ui.step](data)) return true;
+      host.persist();
+      ui.step = n;
+      break;
+    }
+    case 'setup-finish':
+      if (ui.step < STEPS.length - 1 && !SAVERS[ui.step](data)) return true;
+      finish(host);
+      return true;
+    case 'setup-person-add':
+      savePeople(data);
+      host.persist();
+      ui.extraPeople = 1;
+      break;
+    case 'setup-person-del': {
+      const p = (data.people ?? []).find((x) => x.id === v);
+      if (!p) return true;
+      const house = houseOf(data);
+      const n = house.incomes.filter((x) => x.person === v).length;
+      if (!confirm(`Remover ${p.name}${n ? ` e ${n === 1 ? 'a renda dela' : `as ${n} rendas dela`}` : ''}?`)) return true;
+      data.people = (data.people ?? []).filter((x) => x.id !== v);
+      if (!data.people.length) delete data.people;
+      if (n) ensureHouse(data).incomes = house.incomes.filter((x) => x.person !== v);
+      host.persist();
+      break;
+    }
+    case 'setup-bill-add':
+      if (!saveBills(data)) return true;
+      host.persist();
+      ui.extraBills = 3;
+      break;
+    case 'setup-bill-del': {
+      const house = ensureHouse(data);
+      house.bills = (house.bills ?? []).filter((b) => b.id !== v);
+      if (!house.bills.length) delete house.bills;
+      host.persist();
+      break;
+    }
+    case 'setup-yn': {
+      const k = el.dataset.key as 'car' | 'pets' | 'kids';
+      if (k !== 'car' && k !== 'pets' && k !== 'kids') return true;
+      ui[k] = v === 'sim' ? 'sim' : 'nao';
+      // sem redesenhar: o que já foi digitado no formulário do carro/animais fica
+      for (const b of document.querySelectorAll<HTMLElement>(`[data-action="setup-yn"][data-key="${k}"]`)) b.classList.toggle('primary', b.dataset.value === ui[k]);
+      const more = document.querySelector<HTMLElement>(`.setup-more[data-key="${k}"]`);
+      if (more) more.hidden = ui[k] !== 'sim';
+      return true;
+    }
+    case 'setup-suggest': {
+      const house = ensureHouse(data);
+      const keep = new Set(areaList(data).map((a) => a.id));
+      for (const a of house.areas) {
+        if (keep.has(a.id) && a.id in SUGGESTED_TARGETS) a.target = SUGGESTED_TARGETS[a.id];
+        else if (!keep.has(a.id)) delete a.target;
+      }
+      // pets e áreas fora da lista sugerida: sem meta (a pessoa põe se quiser)
+      house.saveTarget = SUGGESTED_SAVE;
+      host.persist();
+      toast('Metas sugeridas preenchidas. Ajuste o que não fizer sentido para vocês e avance.');
+      break;
+    }
+    case 'setup-unknown': {
+      const house = ensureHouse(data);
+      for (const a of house.areas) delete a.target;
+      delete house.saveTarget;
+      host.persist();
+      ui.step = STEPS.length - 1;
+      lsSet(SETUP_KEY, '1');
+      toast('Sem metas por enquanto. Depois de alguns meses de faturas, o Painel oferece metas pelo que vocês gastam.', 'info');
+      break;
+    }
+    default:
+      return false;
+  }
+  host.rerender();
+  window.scrollTo(0, 0);
+  return true;
+}
+
+/** Metas: % digitada vira R$ ao lado, e o total soma ao vivo (sem redesenhar a tela). */
+export function setupInput(el: HTMLInputElement, data: AppData): void {
+  if (el.dataset?.action !== 'setup-pct') return;
+  const inc = totalIncome(data);
+  const pct = (s: string) => {
+    const n = Number(s.trim().replace(',', '.'));
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  };
+  const span = document.querySelector<HTMLElement>(`.setup-brl[data-key="${CSS.escape(el.dataset.key ?? '')}"]`);
+  const n = pct(el.value);
+  if (span) span.textContent = inc && n ? brl(Math.round((inc * n) / 100)) : '—';
+  const total = all('.setup-pct').reduce((s, x) => s + pct(x.value), 0);
+  const sumEl = document.getElementById('setup-sum');
+  if (sumEl) sumEl.textContent = `${total}%`;
+  const sb = document.getElementById('setup-sum-brl');
+  if (sb) sb.textContent = inc ? brl(Math.round((inc * total) / 100)) : '—';
+  const note = document.getElementById('setup-sum-note');
+  if (note) note.textContent = sumNote(total);
+}
+
+/** Importou no 1º passo (antes de configurar): a configuração fica para depois e o app vai para o painel. */
+export function setupImportedEarly(): boolean {
+  if (ui.step !== 0) return false;
+  lsSet(SETUP_KEY, '1');
+  return true;
+}

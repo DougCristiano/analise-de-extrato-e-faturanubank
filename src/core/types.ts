@@ -111,6 +111,8 @@ export interface AppData {
   cars?: Car[];
   /** abas criadas pelo usuário (cachorros, escola…): custos previstos × real, como o carro */
   tracks?: Car[];
+  /** telas escondidas do menu (ex.: "carro" para quem não tem carro) */
+  hiddenTabs?: string[];
 }
 
 /** Custo previsto de um veículo (IPVA, seguro, revisão…). Tudo opcional: o que faltar vira estimativa. */
