@@ -411,12 +411,12 @@ function meter(ratio: number, level: string): string {
 
 const LEVEL_TEXT: Record<string, string> = { ok: 'no ritmo', warn: 'perto do limite', over: 'estourou' };
 
-function budgetRowHtml(r: BudgetRow): string {
+function budgetRowHtml(r: BudgetRow, partial = false): string {
   const tip = `${r.category}\nGasto ${brl(r.spent)} de ${brl(r.limit)} (${pct(r.spent, r.limit)})${r.avg !== undefined ? `\nMédia dos meses anteriores: ${brl(r.avg)}` : ''}`;
   return `<button type="button" class="budget-row" data-action="month-cat" data-value="${esc(r.category)}" data-tip="${esc(tip)}">
     <span class="b-head"><span class="b-cat">${esc(r.category)}</span><span class="b-val num">${brl(r.spent)} <span class="muted">/ ${brl(r.limit)}</span></span></span>
     ${meter(r.ratio, r.level)}
-    <span class="b-foot"><span class="lvl-text lvl-${r.level}">${LEVEL_TEXT[r.level]}</span><span class="muted num">${r.left >= 0 ? `sobram ${brl(r.left)}` : `passou ${brl(-r.left)}`}</span></span>
+    <span class="b-foot">${partial && r.level !== 'over' ? '<span class="muted">até agora (mês incompleto)</span>' : `<span class="lvl-text lvl-${r.level}">${LEVEL_TEXT[r.level]}</span>`}<span class="muted num">${r.left >= 0 ? `${partial ? 'faltam' : 'sobram'} ${brl(r.left)}` : `passou ${brl(-r.left)}`}</span></span>
   </button>`;
 }
 
@@ -437,13 +437,17 @@ function renderHome(): string {
   let status: string;
   if (hasBudget) {
     const lvl = bs.over.length ? 'over' : bs.warn.length ? 'warn' : 'ok';
-    const msg = bs.over.length
+    const msg = !hasPeriod(data, monthSel)
+      ? 'Sem veredito: não há documentos deste mês'
+      : incompleteMonth && !bs.over.length
+        ? 'Sem veredito ainda: falta a fatura do cartão deste mês'
+        : bs.over.length
       ? `${plural(bs.over.length, 'categoria passou', 'categorias passaram')} do orçamento`
       : bs.warn.length
         ? `${plural(bs.warn.length, 'categoria está perto', 'categorias estão perto')} do limite`
         : 'Tudo dentro do orçamento';
     status = `<div class="hero-budget">
-      <div class="hero-budget-head"><span class="lvl-text lvl-${lvl}">${msg}</span><span class="num muted">${brl(bs.spent)} de ${brl(bs.limit)} orçados</span></div>
+      <div class="hero-budget-head"><span class="${incompleteMonth && !bs.over.length ? 'muted' : `lvl-text lvl-${lvl}`}">${msg}</span><span class="num muted">${brl(bs.spent)} de ${brl(bs.limit)} orçados</span></div>
       ${meter(bs.limit ? bs.spent / bs.limit : 0, lvl)}
     </div>`;
   } else {
@@ -470,7 +474,7 @@ function renderHome(): string {
 
   const budgetCard = hasBudget
     ? `<section class="card"><header><h2>Orçamentos</h2><button class="btn small" data-action="tab" data-value="orcamentos">Editar</button></header>
-        <div class="budget-list">${bs.rows.map(budgetRowHtml).join('')}</div>
+        <div class="budget-list">${bs.rows.map((r) => budgetRowHtml(r, incompleteMonth)).join('')}</div>
         ${bs.unbudgeted.length ? `<p class="note">Fora do orçamento: ${brl(bs.unbudgeted.reduce((s, b) => s + b.value, 0))} em ${plural(bs.unbudgeted.length, 'categoria')} (${esc(bs.unbudgeted.slice(0, 3).map((b) => b.label).join(', '))}${bs.unbudgeted.length > 3 ? '…' : ''}).</p>` : ''}
       </section>`
     : '';
@@ -613,6 +617,7 @@ function renderBudgets(): string {
   const cats = budgetCategories(spent, avg);
   const avgLabel = base.periods.length ? `Média ${plural(base.periods.length, 'mês', 'meses')}` : 'Referência';
 
+  const noCardMonth = !!monthSel && hasPeriod(data, monthSel) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === monthSel);
   const rows = cats
     .map((c) => {
       const r = rowsByCat.get(c);
@@ -622,7 +627,7 @@ function renderBudgets(): string {
         <td class="num muted">${avg.get(c) ? brl(avg.get(c)!) : '—'}</td>
         <td class="num">${sp ? brl(sp) : '<span class="muted">—</span>'}</td>
         <td class="num"><span class="money-input"><span>R$</span><input type="text" inputmode="decimal" data-action="budget-set" data-key="${esc(c)}" value="${esc(moneyInput(budgets[c]))}" placeholder="sem limite" aria-label="Limite mensal de ${esc(c)}"></span></td>
-        <td class="b-use">${r ? `${meter(r.ratio, r.level)}<span class="lvl-text lvl-${r.level} num">${pct(r.spent, r.limit)}</span>` : ''}</td>
+        <td class="b-use">${r && monthSel && !hasPeriod(data, monthSel) ? '<span class="muted">—</span>' : r && noCardMonth && r.level !== 'over' ? `${meter(r.ratio, r.level)}<span class="muted num">${pct(r.spent, r.limit)} até agora</span>` : r ? `${meter(r.ratio, r.level)}<span class="lvl-text lvl-${r.level} num">${pct(r.spent, r.limit)}</span>` : ''}</td>
       </tr>`;
     })
     .join('');

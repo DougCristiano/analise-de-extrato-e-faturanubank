@@ -425,6 +425,21 @@ export function renderBills(host: HouseHost): string {
 // Divisão do salário
 // ---------------------------------------------------------------------------
 
+/** Parcelas de carro cadastradas que não estão nas Contas da casa (não saem do Livre na Divisão). */
+function loansWithoutBill(data: AppData, house: Household): { carId: string; name: string; amount: number; match?: string; day?: number }[] {
+  const words = (s?: string) => (s ?? '').split('|').map((x) => norm(x).trim()).filter((x) => x.length >= 3);
+  return (data.cars ?? [])
+    .filter((c) => c.loan?.amount)
+    .filter((c) => {
+      const lw = words(c.loan!.match);
+      return !(house.bills ?? []).some((b) => {
+        const bw = [...words(b.match), norm(b.name)];
+        return lw.some((w) => bw.some((x) => x.includes(w) || w.includes(x))) || (!lw.length && b.amount === c.loan!.amount);
+      });
+    })
+    .map((c) => ({ carId: c.id, name: `Parcela do carro${c.name ? ` (${c.name})` : ''}`, amount: c.loan!.amount, ...(c.loan!.match ? { match: c.loan!.match } : {}), ...(c.loan!.first ? { day: Number(c.loan!.first.slice(8, 10)) } : {}) }));
+}
+
 export function renderPlan(host: HouseHost): string {
   const data = host.data();
   const month = host.month();
@@ -465,7 +480,10 @@ export function renderPlan(host: HouseHost): string {
         : `<p class="note">Ainda não há pessoas cadastradas. Cadastre em <button class="btn small" data-action="tab" data-value="renda">Renda</button> ou em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p>`
     }
     <p class="note">“Gastou” é o gasto da pessoa nas áreas marcadas, no mês da compra (pelo portador do cartão, pelo dono do extrato ou pela pessoa escolhida no lançamento).</p></section>`;
-  return `${head}<div class="stack">${flow}${allowCard}</div>`;
+  const loanNote = loansWithoutBill(data, house)
+    .map((l) => callout('warn', `${esc(l.name)}: ${brl(l.amount)} por mês, mas não está nas Contas da casa, então não sai do Livre aqui. <button class="btn small" data-action="bill-from-loan" data-key="${esc(l.carId)}">Incluir nas contas da casa</button>`))
+    .join('');
+  return `${head}<div class="stack">${loanNote}${flow}${allowCard}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -728,6 +746,14 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       const day = Math.round(Number(val('bill-day')));
       const match = val('bill-match').trim().slice(0, 80);
       (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...(day >= 1 && day <= 31 ? { day } : {}), ...(match ? { match } : {}) });
+      return done(host);
+    }
+    case 'bill-from-loan': {
+      const house = ensureHouse(data);
+      const l = loansWithoutBill(data, house).find((x) => x.carId === el.dataset.key);
+      if (!l) return true;
+      (house.bills ??= []).push({ id: newId('c'), name: l.name.slice(0, 60), amount: l.amount, keys: [], created: today().slice(0, 7), ...(l.day && l.day >= 1 && l.day <= 31 ? { day: l.day } : {}), ...(l.match ? { match: l.match.slice(0, 80) } : {}) });
+      toast(`“${l.name}” entrou nas contas da casa.`);
       return done(host);
     }
     case 'bill-from': {

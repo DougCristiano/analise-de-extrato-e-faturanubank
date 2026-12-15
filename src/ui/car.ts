@@ -2,9 +2,10 @@
 import type { AppData, Car, CarCost } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
 import { brl, dateBR, decimalBR, monthLabel, plural } from '../core/format.ts';
-import { carAccum, carMonth, carSpan, costAmount, costStart, LOAN_ID, loanStatus, missingInfo, newCar, OTHER_ID, upcoming, warranty, type CarRow } from '../core/car.ts';
+import { beginMonth, carAccum, carMonth, carSpan, costAmount, costStart, LOAN_ID, loanStatus, missingInfo, newCar, OTHER_ID, upcoming, warranty, type CarRow } from '../core/car.ts';
 import { addMonths, parseMoney, sum } from '../core/text.ts';
 import { columns, hbars } from './charts.ts';
+import { hasPeriod } from '../core/month.ts';
 import { esc, toast } from './dom.ts';
 
 export interface CarHost {
@@ -61,12 +62,14 @@ function rowHtml(r: CarRow, car: Car, period: string, hasData: boolean): string 
 
 /** Diferença só dos itens com previsto e real, e à parte o real que não tinha previsto (ex.: combustível sem valor). */
 function totalDiff(rows: CarRow[]): string {
-  const both = rows.filter((r) => r.real !== undefined && r.planned);
+  const real = sum(rows.map((r) => r.real ?? 0));
+  const planned = sum(rows.map((r) => r.planned?.value ?? 0));
+  if (!real && !planned) return '<span class="muted">—</span>';
+  const d = real - planned;
   const extra = sum(rows.filter((r) => r.real && !r.planned).map((r) => r.real!));
-  if (!both.length && !extra) return '<span class="muted">—</span>';
-  const d = sum(both.map((r) => r.real! - r.planned!.value));
-  const main = both.length ? `<span class="${d > 0 ? 'lvl-text lvl-over' : d < 0 ? 'lvl-text lvl-ok' : ''}">${d > 0 ? '+' : ''}${brl(d)}</span>` : '<span class="muted">—</span>';
-  return `${main}${extra ? `<div class="muted small">+ ${brl(extra)} sem previsto</div>` : ''}`;
+  const pending = sum(rows.filter((r) => r.planned && r.real === undefined).map((r) => r.planned!.value));
+  const parts = [extra ? `${brl(extra)} sem previsto` : '', pending ? `${brl(pending)} previsto ainda sem real` : ''].filter(Boolean);
+  return `<span class="${d > 0 ? 'lvl-text lvl-over' : d < 0 ? 'lvl-text lvl-ok' : ''}">${d > 0 ? '+' : ''}${brl(d)}</span>${parts.length ? `<div class="muted small">inclui ${parts.join(' e ')}</div>` : ''}`;
 }
 
 function field(label: string, html: string, hint = ''): string {
@@ -162,11 +165,13 @@ export function renderCar(host: CarHost): string {
   if (loan?.missing.length) alerts.push(`Parcela sem pagamento encontrado em ${loan.missing.map(monthLabel).join(', ')}. Se foi paga por outro banco, digite o valor real no mês; se aparece no extrato com outro nome, ajuste o texto que identifica a parcela.`);
   const alertsHtml = alerts.length ? `<section class="card"><header><h2>Avisos</h2></header><ul class="bullets">${alerts.map((a) => `<li>${a}</li>`).join('')}</ul></section>` : '';
 
+  const begin = beginMonth(car);
+  const beforeCar = !!begin && p < begin && hasPeriod(data, p);
   const monthCard = `<section class="card"><header><h2>${monthLabel(p)}: previsto × real</h2></header>
     <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="right">Previsto</th><th class="right">Real</th><th class="right">Diferença</th></tr></thead>
     <tbody>${m.rows.map((r) => rowHtml(r, car, p, m.hasData)).join('')}</tbody>
     <tfoot><tr><td><b>Total</b></td><td class="num right"><b>${brl(m.planned)}</b></td><td class="num right"><b>${m.real || m.hasData ? brl(m.real) : '—'}</b></td><td class="num right">${totalDiff(m.rows)}</td></tr></tfoot></table></div>
-    <p class="note">${m.hasData ? 'O real vem das faturas e extratos deste mês (o número cinza no campo). Digite um valor para substituir; apague para voltar ao automático.' : 'Ainda não há fatura nem extrato deste mês: o real aparece quando você importar, ou digite o valor.'} A diferença compara o real com o previsto de cada item; o que foi gasto num item sem previsto (ex.: combustível sem valor cadastrado) aparece à parte, como “sem previsto”.</p></section>`;
+    <p class="note">${m.hasData ? 'O real vem das faturas e extratos deste mês (o número cinza no campo). Digite um valor para substituir; apague para voltar ao automático.' : beforeCar ? `Este mês é antes do início deste carro (${monthLabel(begin!)}: ${car.pickup || car.loan?.first ? 'retirada ou 1ª parcela' : 'mês do cadastro'}), então os gastos com carro dos documentos não entram aqui. Se o carro já era seu antes, preencha a data de retirada no cadastro.` : 'Ainda não há fatura nem extrato deste mês: o real aparece quando você importar, ou digite o valor.'} A diferença do total é o real menos o previsto; embaixo dela aparece quanto veio de itens sem previsto (ex.: combustível sem valor cadastrado) e quanto do previsto ainda não tem real.</p></section>`;
 
   const up = upcoming(car, t, 12);
   const upCard = `<section class="card"><header><h2>Próximos vencimentos</h2><span class="muted small">12 meses</span></header>${
@@ -195,12 +200,12 @@ export function renderCar(host: CarHost): string {
     ${ys.months
       .map((x) => {
         const has = x.hasData || Object.keys(car.actual?.[x.period] ?? {}).length > 0;
-        return `<tr><td><button class="btn small" data-action="car-month" data-value="${x.period}">${monthLabel(x.period)}</button></td><td class="num right">${x.planned ? brl(x.planned) : '<span class="muted">—</span>'}</td><td class="num right">${has ? brl(x.real) : '<span class="muted" title="Sem documentos neste mês">·</span>'}</td><td class="num right">${has ? totalDiff(x.rows) : ''}</td></tr>`;
+        return `<tr><td><button class="btn small" data-action="car-month" data-value="${x.period}">${monthLabel(x.period)}</button></td><td class="num right">${x.planned ? brl(x.planned) : '<span class="muted">—</span>'}</td><td class="num right">${has ? brl(x.real) : `<span class="muted" title="${begin && x.period < begin ? 'Antes do início deste carro' : 'Sem documentos neste mês'}">·</span>`}</td><td class="num right">${has ? totalDiff(x.rows) : ''}</td></tr>`;
       })
       .join('')}
     </tbody><tfoot><tr><td><b>${ui.year}</b></td><td class="num right"><b>${brl(ys.planned)}</b></td><td class="num right"><b>${brl(ys.real)}</b></td><td class="num right muted small">${plural(ys.monthsWithReal, 'mês com real', 'meses com real')}</td></tr></tfoot></table></div>
     ${byCost.size ? `<h3>Onde foi o dinheiro do carro em ${ui.year}</h3>${hbars([...byCost.values()].sort((a, b) => b.value - a.value), { total: sum([...byCost.values()].map((b) => b.value)) })}` : ''}
-    <p class="note">· = mês sem fatura/extrato e sem valor digitado (não conta no real). Clique num mês para abrir o previsto × real dele.</p></section>`;
+    <p class="note">· = mês sem fatura/extrato e sem valor digitado, ou antes do início deste carro${begin ? ` (${monthLabel(begin)})` : ''} (não conta no real). Clique num mês para abrir o previsto × real dele.</p></section>`;
 
   // recém-cadastrado ou editando: o cadastro vem primeiro; depois, fica no fim
   const setupFirst = ui.edit || missing.length >= 4;
