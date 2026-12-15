@@ -2,6 +2,9 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Divisão do salário por área e por pessoa: a % de cada área vale para todos e cada pessoa põe esse pedaço da própria renda; tabela área × pessoa com o gasto do mês e a sobra, % editável na própria tabela.
+- Área “dinheiro de cada um”: a parte de cada pessoa, menos as contas pessoais que ela paga, vira o depósito do mês (calculado, sem digitar).
+- Contas com “Quem paga” (conta pessoal sai do dinheiro da pessoa) e “vem no cartão”; teto do cartão da casa comparado com a fatura que vence no mês.
 - **Painel da casa** (nova tela inicial): renda do mês, gasto e sobra, e cada área em R$, em % da renda e em % do gasto. Clique na área para ver as categorias e na categoria para ver os lançamentos.
 - **Renda:** a renda de cada pessoa da casa (salário, aposentadoria…), com o previsto e o recebido. Vale o que foi digitado; senão o que foi achado no extrato; senão o previsto. Entradas do extrato podem ser ligadas a uma renda (o app lembra nos meses seguintes) ou marcadas como “não é renda”.
 - **Áreas da casa:** Moradia, Alimentação, Saúde, Crianças, Automóveis e transporte, Assinaturas e serviços, Pessoal e lazer e Outros. Dá para renomear, criar, remover e escolher a área de cada categoria.

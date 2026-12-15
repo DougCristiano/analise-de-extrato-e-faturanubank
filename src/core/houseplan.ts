@@ -15,7 +15,7 @@ import { addMonths, norm, pad2, sum } from './text.ts';
 import { loanRange } from './car.ts';
 import { expectedDate } from './businessday.ts';
 import { isHouseDoc, personalView } from './personal.ts';
-import { effectiveAllowances, splitView, type SplitView } from './split.ts';
+import { effectiveAllowances, splitView } from './split.ts';
 import { billMatches, ensureHouse, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
 
 // ---------------------------------------------------------------------------
@@ -213,14 +213,10 @@ export interface PlanView {
   depositTotal: number;
   /** o que sai do Livre pelo dinheiro pessoal: combinado − o que já está na fatura do cartão da casa */
   personalOut: number;
-  /** reservado para imprevistos (divisão do salário) */
-  randomGoal: number;
-  /** renda − contas − guardar − imprevistos − depósitos de cada pessoa (o pessoal pago pela casa já está nas contas) */
+  /** renda − contas − guardar − depósitos de cada pessoa (o pessoal pago pela casa já está nas contas) */
   free: number;
-  /** divisão do salário por pessoa, quando configurada */
-  split?: SplitView;
-  /** a casa no mês: pensado (partes da casa) × real (contas da casa + fatura sem o pessoal de cada um) */
-  casa?: { planned: number; real: number; folga: number; personalBills: number };
+  /** contas pessoais (academia, plano…) incluídas nas contas: saem do dinheiro pessoal de quem paga */
+  personalBills: number;
   /** teto do cartão × faturas do cartão da casa que vencem no mês */
   card?: { ceiling: number; due: number; over: number };
 }
@@ -229,9 +225,7 @@ export function planView(data: AppData, period: string, today: string, rules: Ru
   const house = houseOf(data);
   const v = houseView(data, period, rules);
   const bills = billsView(data, period, today, rules);
-  const sv = splitView(data, period);
-  const saveGoal = sv ? sv.investir : Math.round((v.income.total * (house.saveTarget ?? 0)) / 100);
-  const randomGoal = sv?.aleatorio ?? 0;
+  const saveGoal = Math.round((v.income.total * (house.saveTarget ?? 0)) / 100);
   const pv = personalView(data, period, rules);
   const allowances = effectiveAllowances(data, period).map((a) => {
     const r = pv.rows.find((x) => x.person === a.person);
@@ -244,16 +238,12 @@ export function planView(data: AppData, period: string, today: string, rules: Ru
   const depositTotal = sum(allowances.map((a) => a.deposit));
   // o pessoal no cartão da casa já está na fatura (nas contas); o resto do combinado (depósito + débito/Pix na conta da casa) sai aqui
   const personalOut = sum(allowances.map((a) => a.allowance.amount - a.inBills));
-  const base = { period, income: v.income, bills, saveGoal, saved: v.saved, allowances, allowanceTotal, depositTotal, personalOut, randomGoal, free: v.income.total - bills.total - saveGoal - randomGoal - personalOut };
-  if (!sv) return base;
-  // contas pessoais (academia, plano…) saem do dinheiro pessoal de quem paga, não da casa
   const personalBills = sum(bills.rows.filter((r) => r.bill.payer).map((r) => r.value));
-  const real = bills.total - personalBills - sum(allowances.map((a) => a.inBills));
+  const sv = splitView(data, period, rules);
   const due = sum(bills.cards.map((c) => c.due));
   return {
-    ...base,
-    split: sv,
-    casa: { planned: sv.casa, real, folga: sv.casa - real, personalBills },
+    period, income: v.income, bills, saveGoal, saved: v.saved, allowances, allowanceTotal, depositTotal, personalOut, personalBills,
+    free: v.income.total - bills.total - saveGoal - personalOut,
     ...(sv.ceiling ? { card: { ceiling: sv.ceiling, due, over: Math.max(0, due - sv.ceiling) } } : {}),
   };
 }

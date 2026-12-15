@@ -205,8 +205,10 @@ export interface Area {
   id: string;
   name: string;
   categories: string[];
-  /** meta: no máximo esta % da renda (inteiro, 0–100) */
+  /** meta: no máximo esta % da renda (inteiro, 0–100); a mesma % vale para a renda de cada pessoa */
   target?: number;
+  /** dinheiro de cada um: cada pessoa gasta a própria parte (vira o depósito pessoal); sem = dinheiro da casa */
+  personal?: boolean;
 }
 
 /** Renda fixa de uma pessoa (salário, pensão, aluguel recebido…). */
@@ -246,10 +248,6 @@ export interface Household {
   houseAccounts?: string[];
   /** meta de guardar por mês, em % da renda (inteiro, 0–100) */
   saveTarget?: number;
-  /** divisão do salário de cada pessoa (casa / pessoal / investir / imprevistos), em % — vale para todos */
-  split?: SalarySplit;
-  /** exceções da divisão por pessoa (id da pessoa -> divisão própria) */
-  splitPeople?: Record<string, SalarySplit>;
   /** pessoas cujo dinheiro pessoal é gasto no cartão da casa (entra no teto do cartão); as outras recebem depósito */
   personalOnCard?: string[];
   /** outros gastos da casa que vêm no cartão (mercado, farmácia…), por mês, em centavos: entra no teto do cartão */
@@ -260,17 +258,6 @@ export interface Household {
   items?: AreaItem[];
   /** chave do estabelecimento -> id do item (ex.: posto -> carro) */
   itemKeys?: Record<string, string>;
-}
-
-/** Divisão do salário em % (inteiros que somam 100). */
-export interface SalarySplit {
-  /** parte da casa: contas, aluguel, mercado */
-  casa: number;
-  /** dinheiro pessoal: lazer, comer fora, roupa, transporte pessoal e as contas pessoais da pessoa */
-  pessoal: number;
-  investir: number;
-  /** despesas aleatórias / imprevistos */
-  aleatorio: number;
 }
 
 export interface Bill {

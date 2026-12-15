@@ -1,4 +1,4 @@
-import type { Allowance, AppData, Area, AreaItem, Bill, Goal, Household, IncomeSource, ManualTx, Person, ReserveEntry, SalarySplit, Statement, TxNote } from '../core/types.ts';
+import type { Allowance, AppData, Area, AreaItem, Bill, Goal, Household, IncomeSource, ManualTx, Person, ReserveEntry, Statement, TxNote } from '../core/types.ts';
 import { emptyData } from '../core/analysis.ts';
 import { fixRules } from '../core/categories.ts';
 import { defaultAreas, EXTRA_INCOME, OTHER_AREA, OUT_OF_INCOME } from '../core/house.ts';
@@ -135,6 +135,7 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
       name: a.name.trim().slice(0, 60) || 'Área',
       categories: [...new Set((Array.isArray(a.categories) ? a.categories : []).filter((c): c is string => typeof c === 'string' && !!c).map((c) => c.slice(0, 80)))],
       ...(isInt(a.target) && a.target > 0 && a.target <= 100 ? { target: a.target } : {}),
+      ...(a.personal === true ? { personal: true } : {}),
     }));
   // "Outros" sempre existe: recebe as categorias sem área
   if (!areas.some((a) => a.id === OTHER_AREA)) areas.push(defaultAreas().find((a) => a.id === OTHER_AREA)!);
@@ -203,17 +204,6 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
     .map((a) => ({ id: a.id.slice(0, 40), person: a.person, amount: a.amount, areas: (Array.isArray(a.areas) ? a.areas : []).filter((x): x is string => typeof x === 'string' && areaIds.has(x)) }));
   if (allowances.length) out.allowances = allowances;
   if (pct(h.saveTarget)) out.saveTarget = h.saveTarget;
-  const splitOk = (v: unknown): SalarySplit | undefined => {
-    const o = obj(v);
-    const parts = ['casa', 'pessoal', 'investir', 'aleatorio'] as const;
-    if (!parts.every((k) => isInt(o[k]) && (o[k] as number) >= 0 && (o[k] as number) <= 100)) return undefined;
-    const sp = Object.fromEntries(parts.map((k) => [k, o[k] as number])) as unknown as SalarySplit;
-    return sp.casa + sp.pessoal + sp.investir + sp.aleatorio === 100 ? sp : undefined;
-  };
-  const split = splitOk(h.split);
-  if (split) out.split = split;
-  const splitPeople = Object.fromEntries(Object.entries(obj(h.splitPeople)).filter(([id]) => people.has(id)).map(([id, v]) => [id, splitOk(v)]).filter(([, v]) => v)) as Record<string, SalarySplit>;
-  if (Object.keys(splitPeople).length) out.splitPeople = splitPeople;
   if (Array.isArray(h.personalOnCard)) {
     const oc = [...new Set(h.personalOnCard.filter((c): c is string => typeof c === 'string' && people.has(c)))];
     if (oc.length) out.personalOnCard = oc;

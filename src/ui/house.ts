@@ -3,6 +3,7 @@ import { hasPeriod } from '../core/month.ts';
 import type { AppData, Household } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
 import { personalCats, personalView } from '../core/personal.ts';
+import { autoAllowances, splitView } from '../core/split.ts';
 import { personName } from '../core/people.ts';
 import { parseWhen, whenLabel } from '../core/businessday.ts';
 import { whenSelect } from './when.ts';
@@ -409,7 +410,7 @@ export function renderBills(host: HouseHost): string {
   const head = `<div class="page-head"><div><h1>Contas da casa</h1><div class="meta">O que precisa ser pago em cada mês, pelo vencimento. A conta fica “paga” sozinha quando o pagamento aparece no extrato ou na fatura.</div></div>${month ? host.monthPicker() : ''}</div>`;
   const rl = rules(data);
   const list = (house.bills ?? []).length
-    ? `<div class="table-wrap"><table class="data house-bill-list"><thead><tr><th>Conta</th><th class="right">Valor previsto</th><th>Vence</th><th>Vale de / até <span class="muted small">(opcional)</span></th><th>Trecho no extrato</th><th></th></tr></thead><tbody>${house
+    ? `<div class="table-wrap"><table class="data house-bill-list"><thead><tr><th>Conta</th><th class="right">Valor previsto</th><th>Vence</th><th>Vale de / até <span class="muted small">(opcional)</span></th><th>Trecho no extrato</th><th>Quem paga</th><th></th></tr></thead><tbody>${house
         .bills!.map(
           (b) => `<tr>
         <td><input type="text" data-action="bill-edit" data-field="name" data-key="${esc(b.id)}" value="${esc(b.name)}" maxlength="60" aria-label="Nome da conta"></td>
@@ -417,6 +418,8 @@ export function renderBills(host: HouseHost): string {
         <td>${whenSelect(`data-action="bill-edit" data-field="day" data-key="${esc(b.id)}"`, b.day, b.dayRule, 'Vencimento')}</td>
         <td><span class="row-actions"><span class="muted small">de</span><input type="month" data-action="bill-edit" data-field="from" data-key="${esc(b.id)}" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"${b.car ? ' title="Parcela do carro: já vale só da 1ª à última parcela"' : ''}><span class="muted small">até</span><input type="month" data-action="bill-edit" data-field="until" data-key="${esc(b.id)}" value="${esc(b.until ?? '')}" aria-label="Vale até"></span></td>
         <td><input type="text" data-action="bill-edit" data-field="match" data-key="${esc(b.id)}" value="${esc(b.match ?? '')}" placeholder="${b.keys.length ? `reconhecida pela loja` : 'ex.: ENEL'}" maxlength="80" aria-label="Trecho da descrição"></td>
+        <td><select data-action="bill-edit" data-field="payer" data-key="${esc(b.id)}" aria-label="Quem paga ${esc(b.name)}"><option value="">A casa</option>${(data.people ?? []).map((x) => `<option value="${esc(x.id)}"${x.id === b.payer ? ' selected' : ''}>Pessoal de ${esc(x.name)}</option>`).join('')}</select>
+          <label class="check small"><input type="checkbox" data-action="bill-edit" data-field="onCard" data-key="${esc(b.id)}"${b.onCard ? ' checked' : ''}> vem no cartão</label></td>
         <td class="right"><button class="btn small danger" data-action="bill-del" data-value="${esc(b.id)}">Remover</button></td></tr>`,
         )
         .join('')}</tbody></table></div>`
@@ -429,7 +432,7 @@ export function renderBills(host: HouseHost): string {
     <label>Até <span class="muted small">(opcional)</span><input type="month" id="bill-until"></label>
     <div class="row-actions"><button class="btn primary" data-action="bill-add">Adicionar</button></div></div>`;
   const setup = `<section class="card"><header><h2>Contas cadastradas</h2></header>${list}<h3 class="sub-h">Nova conta</h3>${form}
-    <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. Sem trecho (nem loja), a conta não fica “paga” sozinha: use “Marcar paga”. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.</p></section>`;
+    <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. Sem trecho (nem loja), a conta não fica “paga” sozinha: use “Marcar paga”. “Quem paga”: conta pessoal (academia, plano) sai do dinheiro pessoal da pessoa escolhida, não da casa. “Vem no cartão”: entra no teto do cartão da casa. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.</p></section>`;
   if (!month) return `${head}<div class="stack">${setup}</div>`;
   const b = billsView(data, month, today(), rl);
   const markBtn = (r: (typeof b.rows)[number]) =>
@@ -507,25 +510,74 @@ export function renderPlan(host: HouseHost): string {
     </tbody></table></div>
     <p class="note">Quanto guardar por mês e a meta da reserva ficam em <button class="btn small" data-action="tab" data-value="guardado">Guardado</button>.</p>
   </section>`;
+  const sv = splitView(data, month, rules(data));
+  const auto = autoAllowances(data);
+  const pctInput = (l: (typeof sv.lines)[number]) =>
+    l.id === 'sem-destino'
+      ? `<span class="num">${l.pct}%</span>`
+      : `<input type="number" min="0" max="100" data-action="${l.id === 'guardar' ? 'save-target' : 'area-target'}"${l.area ? ` data-key="${esc(l.area.id)}"` : ''} value="${l.pct || ''}" placeholder="—" style="width:4.5em" aria-label="% de ${esc(l.name)}"> %`;
+  const cell = (l: (typeof sv.lines)[number], i: number) => {
+    const real = l.realBy?.[i];
+    const sub = real !== undefined && (l.pct || real) ? `<div class="small ${l.pct && real > l.values[i] ? 'lvl-text lvl-warn' : 'muted'}">${l.personal ? 'gastou' : l.id === 'guardar' ? 'guardou' : 'parte no gasto'} ${brl(real)}</div>` : '';
+    return `<td class="num right">${l.pct ? brl(l.values[i]) : '—'}${sub}</td>`;
+  };
+  const splitRows = sv.lines
+    .map((l) => {
+      const left = l.real !== undefined && l.pct ? l.total - l.real : undefined;
+      const kind =
+        l.area && l.area.id !== OTHER_AREA
+          ? `<label class="check small"><input type="checkbox" data-action="area-personal" data-key="${esc(l.area.id)}"${l.personal ? ' checked' : ''}> dinheiro de cada um</label>`
+          : l.id === 'guardar'
+            ? '<div class="muted small">vai para a reserva</div>'
+            : l.id === 'sem-destino'
+              ? '<div class="muted small">ainda sem área</div>'
+              : '';
+      return `<tr${l.id === 'sem-destino' ? ' class="muted"' : ''}><td><b>${esc(l.name)}</b>${kind}</td><td class="nowrap">${pctInput(l)}</td>${sv.people.map((_, i) => cell(l, i)).join('')}<td class="num right"><b>${l.pct ? brl(l.total) : '—'}</b></td><td class="num right">${l.real !== undefined ? brl(l.real) : '—'}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', brl(left)) : '—'}</td></tr>`;
+    })
+    .join('');
+  const splitWarn = !sv.people.length
+    ? callout('info', `Cadastre a renda de cada pessoa em <button class="btn small" data-action="tab" data-value="renda">Renda</button>: a divisão usa a renda de cada um.`)
+    : sv.pctTotal > 100
+      ? callout('bad', `As porcentagens somam <b>${sv.pctTotal}%</b>: passam de 100% da renda. Baixe alguma.`)
+      : !sv.any
+        ? callout('info', 'Digite a % de cada área: a mesma % vale para todos, e cada pessoa põe esse pedaço da própria renda. Ex.: Moradia 40% → quem ganha R$ 10.000 põe R$ 4.000 e quem ganha R$ 2.000 põe R$ 800.')
+        : '';
+  const matrix = `<section class="card"><header><h2>Para onde vai o salário de cada um</h2><span class="sub">a % de cada área vale para todos; cada um põe esse pedaço da própria renda</span></header>
+    ${splitWarn}
+    ${
+      sv.people.length
+        ? `<div class="table-wrap"><table class="data house-split"><thead><tr><th>Área</th><th>%</th>${sv.people.map((p) => `<th class="right">${esc(p.name)}<div class="muted small">${brl(p.income)}</div></th>`).join('')}<th class="right">Total<div class="muted small">${brl(sv.income)}</div></th><th class="right">Gasto em ${monthLabel(month)}</th><th class="right">Sobra</th></tr></thead><tbody>${splitRows}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td class="num"><b>${sv.pctTotal}%</b></td>${sv.people.map((p) => `<td class="num right">${brl(p.income)}</td>`).join('')}<td class="num right">${brl(sv.income)}</td><td colspan="2"></td></tr></tfoot></table></div>`
+        : ''
+    }
+    <p class="note">Marque <b>dinheiro de cada um</b> nas áreas que cada pessoa gasta por conta própria (lazer, comer fora, roupa): a parte dela, menos as contas pessoais que ela paga, vira o depósito do mês. As outras áreas são da casa: a parte de cada um é proporcional à renda. Gasto pelo mês da compra. Categorias de cada área e áreas novas em <button class="btn small" data-action="tab" data-value="areas">Áreas</button>. <button class="btn small" data-action="targets-suggest">Sugerir %</button></p>
+  </section>`;
   const pv = personalView(data, month, rules(data));
   const people = data.people ?? [];
   const ha = new Set(house.houseAccounts ?? []);
   const rowsP = pv.rows;
+  const autoNote = (person: string) => {
+    const sp = sv.people.find((x) => x.person === person);
+    if (!sp) return '';
+    return `<div class="muted small">${brl(sp.personal)} das áreas de cada um${sp.billsTotal ? ` − ${brl(sp.billsTotal)} de contas pessoais (${sp.bills.map((b) => esc(b.name)).join(', ')})` : ''}</div>${sp.short ? `<div class="lvl-text lvl-bad small">as contas pessoais passam ${brl(sp.short)} da parte dela</div>` : ''}`;
+  };
   const allowTable = rowsP.length
     ? `<div class="table-wrap"><table class="data house-allow"><thead><tr><th>Pessoa</th><th class="right">Combinado</th><th class="right">Gasto pessoal</th><th class="right">Pago pela casa</th><th class="right">Depositar</th><th class="right">Sobra</th><th></th></tr></thead><tbody>${rowsP
         .map((r) => {
           const sug = r.avg ? `<div class="muted small">média ${brl(r.avg)} (${plural(r.avgMonths, 'mês', 'meses')})</div>` : '';
           const cats = r.byCategory.length ? `<div class="muted small">${r.byCategory.slice(0, 4).map((c) => `${esc(c.label)} ${brl(c.value)}`).join(' · ')}</div>` : '';
+          if (r.allowanceId === undefined && auto)
+            return `<tr><td>${esc(r.name)}${cats}</td><td class="right" colspan="6"><span class="muted small">sem renda cadastrada · gasto pessoal ${brl(r.spent)}</span></td></tr>`;
           if (r.allowanceId === undefined)
             return `<tr><td>${esc(r.name)}${cats}</td><td class="right" colspan="5"><span class="muted small">sem combinado · gasto pessoal ${brl(r.spent)}${r.byHouse ? `, ${brl(r.byHouse)} pago pela casa` : ''}</span>${sug}</td>
             <td class="right">${r.avg || r.spent ? `<button class="btn small" data-action="allow-quick" data-key="${esc(r.person)}" data-value="${roundTen(r.avg || r.spent)}">Combinar ${brl(roundTen(r.avg || r.spent))}</button>` : '<span class="muted small">combine abaixo</span>'}</td></tr>`;
           return `<tr><td>${esc(r.name)}${cats}</td>
-        <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="allow-amount" data-key="${esc(r.allowanceId)}" value="${money(r.allowance)}" aria-label="Combinado de ${esc(r.name)}">${sug}</td>
+        <td class="right">${auto ? `<span class="num">${brl(r.allowance ?? 0)}</span>${autoNote(r.person)}` : `<input type="text" class="num right" inputmode="decimal" data-action="allow-amount" data-key="${esc(r.allowanceId)}" value="${money(r.allowance)}" aria-label="Combinado de ${esc(r.name)}">${sug}`}</td>
         <td class="num right">${brl(r.spent)}</td>
         <td class="num right">${r.byHouse ? brl(r.byHouse) : '—'}</td>
         <td class="num right"><b>${brl(r.deposit ?? 0)}</b></td>
         <td class="num right">${badge((r.left ?? 0) >= 0 ? 'good' : 'bad', brl(r.left ?? 0))}</td>
-        <td class="right"><button class="btn small danger" data-action="allow-del" data-value="${esc(r.allowanceId)}">Remover</button></td></tr>`;
+        <td class="right">${auto ? '' : `<button class="btn small danger" data-action="allow-del" data-value="${esc(r.allowanceId)}">Remover</button>`}</td></tr>`;
         })
         .join('')}</tbody>${pv.depositTotal ? `<tfoot><tr><td colspan="4"><b>Total a depositar em ${monthLabel(month)}</b></td><td class="num right"><b>${brl(pv.depositTotal)}</b></td><td colspan="2"></td></tr></tfoot>` : ''}</table></div>`
     : '<p class="muted">Ainda não há gasto pessoal neste mês nem combinado.</p>';
@@ -538,7 +590,13 @@ export function renderPlan(host: HouseHost): string {
     ? `<div class="menu-toggles">${people.map((x) => `<label class="check"><input type="checkbox" data-action="house-account" data-value="${esc(x.id)}"${ha.has(x.id) ? ' checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`
     : '';
   const allCats = [...new Set([...house.areas.flatMap((a) => a.categories)])].filter((c) => !['Encargos e IOF', 'A classificar', 'Estorno', 'Pessoas'].includes(c)).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const catBoxes = `<div class="menu-toggles">${allCats.map((c) => `<label class="check"><input type="checkbox" data-action="personal-cat" data-value="${esc(c)}"${pv.cats.includes(c) ? ' checked' : ''}> ${esc(c)}</label>`).join('')}</div>`;
+  const onCard = new Set(house.personalOnCard ?? []);
+  const cardPeople = people.length
+    ? `<div class="menu-toggles">${people.map((x) => `<label class="check"><input type="checkbox" data-action="personal-on-card" data-value="${esc(x.id)}"${onCard.has(x.id) ? ' checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`
+    : '';
+  const catBoxes = house.areas.some((a) => a.personal)
+    ? `<p class="muted small">São as categorias das áreas marcadas como <b>dinheiro de cada um</b> (${esc(personalCats(house).join(', ') || 'nenhuma')}). Mude em <button class="btn small" data-action="tab" data-value="areas">Áreas</button>.</p>`
+    : `<div class="menu-toggles">${allCats.map((c) => `<label class="check"><input type="checkbox" data-action="personal-cat" data-value="${esc(c)}"${pv.cats.includes(c) ? ' checked' : ''}> ${esc(c)}</label>`).join('')}</div>`;
   const cardsHtml = pv.cards.length
     ? pv.cards
         .map((c) => {
@@ -555,28 +613,44 @@ export function renderPlan(host: HouseHost): string {
         })
         .join('')
     : `<p class="muted small">${ha.size || !Object.keys(data.owners ?? {}).length ? 'Nenhuma fatura da casa com compras neste mês.' : 'Marque abaixo de quem são o cartão e a conta da casa para ver a fatura separada.'}</p>`;
+  const ceilingHtml = sv.ceiling
+    ? `<div><h3 class="sub-h">Teto do cartão: ${brl(sv.ceiling)}</h3><ul class="list">${sv.ceilingItems.map((i) => `<li class="rcv-person"><span>${esc(i.label)}</span><span class="num">${brl(i.value)}</span></li>`).join('')}</ul>${
+        p.card
+          ? p.card.due
+            ? p.card.over
+              ? callout('bad', `As faturas do cartão da casa que vencem em ${monthLabel(month)} somam <b>${brl(p.card.due)}</b>: <b>${brl(p.card.over)}</b> acima do teto.`)
+              : callout('good', `As faturas do cartão da casa que vencem em ${monthLabel(month)} somam ${brl(p.card.due)}: dentro do teto (sobram ${brl(p.card.ceiling - p.card.due)}).`)
+            : '<p class="muted small">Ainda não há fatura do cartão da casa vencendo neste mês para comparar.</p>'
+          : ''
+      }</div>`
+    : `<p class="muted small">Para ter o <b>teto do cartão</b> (o máximo que deveria vir na fatura), marque em Contas as que vêm no cartão e, abaixo, quem gasta o dinheiro pessoal no cartão da casa.</p>`;
   const allowCard = `<section class="card"><header><h2>Dinheiro pessoal de cada um</h2><span class="sub">lazer, restaurante, roupa…: quanto cada pessoa pode gastar e quanto depositar</span></header>
     ${alerts}
     ${rowsP.some((r) => r.allowance !== undefined) ? `<p class="deposit-sum">Depositar em ${monthLabel(month)}: ${rowsP.filter((r) => r.allowance !== undefined).map((r) => `<b>${esc(r.name)} <span class="num">${brl(r.deposit ?? 0)}</span></b>`).join(' · ')}</p>` : ''}
     ${allowTable}
     ${
-      people.length
+      auto
+        ? `<p class="note">O combinado de cada um vem da tabela acima: a % das áreas marcadas como <b>dinheiro de cada um</b> sobre a renda da pessoa, menos as contas pessoais que ela paga (em <button class="btn small" data-action="tab" data-value="contas">Contas</button>, “Quem paga”).</p>`
+        : people.length
         ? `<div class="goal-form"><label>Pessoa<select id="allow-person">${personOptions(data, '')}</select></label><label>Combinado por mês<input type="text" id="allow-amount" inputmode="decimal" placeholder="0,00"></label><div class="row-actions"><button class="btn primary" data-action="allow-add">Adicionar</button></div></div>`
         : `<p class="note">Ainda não há pessoas cadastradas. Cadastre em <button class="btn small" data-action="tab" data-value="renda">Renda</button> ou em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p>`
     }
     <p class="note"><b>Gasto pessoal</b> = gastos nas categorias pessoais (abaixo), no mês da compra, de quem fez a compra (portador do cartão, dono do extrato ou a pessoa escolhida no lançamento). <b>Pago pela casa</b> = a parte que veio no cartão ou na conta da casa (ou de outra pessoa): a casa já vai pagar, então sai do depósito. <b>Depositar</b> = combinado − pago pela casa. Um lançamento pode ser marcado como “da casa” ou “pessoal” ao anotar.</p>
   </section>
   <section class="card"><header><h2>Cartão da casa em ${monthLabel(month)}</h2><span class="sub">o que é obrigatório e o que é pessoal de cada um</span></header>
+    ${ceilingHtml}
     ${cardsHtml}
     <details class="setup-more-d" id="plan-config"${planCfgOpen || (!ha.size && people.length > 1) ? ' open' : ''}><summary>Configurar: de quem é o dinheiro da casa e o que é pessoal</summary>
       <h3 class="sub-h">Cartões e contas da casa</h3><p class="muted small">De quem são o cartão e a conta que pagam o mercado e as contas. Gasto pessoal nesses documentos é “pago pela casa”.</p>${accounts}
+      <h3 class="sub-h">Quem gasta o dinheiro pessoal no cartão da casa</h3><p class="muted small">Marcada: o dinheiro pessoal dela vem na fatura do cartão da casa (entra no teto do cartão e sai do depósito). Desmarcada: ela recebe o depósito e paga com o dinheiro dela (débito, cartão próprio).</p>${cardPeople}
+      <label class="small">Outros gastos da casa no cartão por mês (mercado, farmácia…) <input type="text" class="num right" inputmode="decimal" data-action="card-extra" value="${house.cardExtra ? money(house.cardExtra) : ''}" placeholder="0,00" style="width:8em"></label>
       <h3 class="sub-h">Categorias pessoais</h3><p class="muted small">O que entra no dinheiro de cada um. O resto é gasto da casa. Gasto pessoal feito no cartão ou na conta da casa é descontado do depósito da pessoa (a casa já paga na fatura).</p>${catBoxes}
     </details>
   </section>`;
   const loanNote = loansWithoutBill(data, house)
     .map((l) => callout('warn', `${esc(l.name)}: ${brl(l.amount)} por mês, mas não está nas Contas da casa, então não sai do Livre aqui. <button class="btn small" data-action="bill-from-loan" data-key="${esc(l.carId)}">Incluir nas contas da casa</button>`))
     .join('');
-  return `${head}<div class="stack">${loanNote}${flow}${allowCard}</div>`;
+  return `${head}<div class="stack">${loanNote}${matrix}${flow}${allowCard}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -656,7 +730,7 @@ export function renderAreas(host: HouseHost): string {
     .map(
       (a) => `<tr>
       <td><input type="text" data-action="area-name" data-key="${esc(a.id)}" value="${esc(a.name)}" maxlength="60" aria-label="Nome da área"></td>
-      <td><input type="number" min="0" max="100" data-action="area-target" data-key="${esc(a.id)}" value="${a.target ?? ''}" placeholder="—" style="width:5em" aria-label="Meta de ${esc(a.name)} em % da renda"> %</td>
+      <td><input type="number" min="0" max="100" data-action="area-target" data-key="${esc(a.id)}" value="${a.target ?? ''}" placeholder="—" style="width:5em" aria-label="Meta de ${esc(a.name)} em % da renda"> %${a.id === OTHER_AREA ? '' : `<label class="check small"><input type="checkbox" data-action="area-personal" data-key="${esc(a.id)}"${a.personal ? ' checked' : ''}> de cada um</label>`}</td>
       <td class="small">${a.categories.length ? esc(a.categories.join(', ')) : '<span class="muted">nenhuma</span>'}${a.id === OTHER_AREA ? ' <span class="muted">+ tudo que não tem área</span>' : ''}</td>
       <td class="right"><span class="row-actions"><button class="btn small" data-action="area-open" data-value="${esc(a.id)}">Detalhar</button>${a.id === OTHER_AREA ? '' : `<button class="btn small danger" data-action="area-del" data-value="${esc(a.id)}">Remover</button>`}</span></td>
     </tr>`,
@@ -664,7 +738,7 @@ export function renderAreas(host: HouseHost): string {
     .join('')}
     <tr><td><b>Guardar</b></td><td>${house.saveTarget ? `${house.saveTarget}%` : '—'}</td><td class="small muted">vai para a reserva · <button class="btn small" data-action="tab" data-value="guardado">definir em Guardado</button></td><td></td></tr>
     </tbody></table></div>
-    <p class="note">Metas em % da renda do mês. Áreas ${sumTargets - (house.saveTarget ?? 0)}% + guardar ${house.saveTarget ?? 0}% = <b>${sumTargets}%</b> da renda${sumTargets > 100 ? ' — passa de 100%: alguma meta precisa baixar.' : sumTargets === 100 ? ' — toda a renda tem destino, sem folga; se quiser uma margem para imprevistos, baixe alguma meta.' : sumTargets ? ` — sobram ${100 - sumTargets}% de folga.` : '.'} <button class="btn small" data-action="targets-suggest" title="Preenche uma referência comum de orçamento da casa: Moradia 30%, Alimentação 15%… e guardar 10%">Sugerir metas</button></p>
+    <p class="note">Metas em % da renda do mês: a mesma % vale para a renda de cada pessoa (veja quanto cada um põe em cada área em <button class="btn small" data-action="tab" data-value="plano">Divisão do salário</button>). “De cada um” = cada pessoa gasta a própria parte (vira o depósito). Áreas ${sumTargets - (house.saveTarget ?? 0)}% + guardar ${house.saveTarget ?? 0}% = <b>${sumTargets}%</b> da renda${sumTargets > 100 ? ' — passa de 100%: alguma meta precisa baixar.' : sumTargets === 100 ? ' — toda a renda tem destino, sem folga; se quiser uma margem para imprevistos, baixe alguma meta.' : sumTargets ? ` — sobram ${100 - sumTargets}% de folga.` : '.'} <button class="btn small" data-action="targets-suggest" title="Preenche uma referência comum de orçamento da casa: Moradia 30%, Alimentação 15%… e guardar 10%">Sugerir metas</button></p>
     <p class="note small">“Sugerir metas” preenche uma referência comum de orçamento da casa (moradia até 30% da renda, alimentação 15%, guardar 10%…). É só um ponto de partida: ajuste à realidade de vocês.</p>`;
   const catTable = `<div class="table-wrap"><table class="data house-cats"><thead><tr><th>Categoria</th><th>Área</th><th>Fixo</th></tr></thead><tbody>${cats
     .map(
@@ -1055,6 +1129,12 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
         const m = el.value.trim().slice(0, 80);
         if (m) b.match = m;
         else delete b.match;
+      } else if (f === 'payer') {
+        if (el.value && (data.people ?? []).some((x) => x.id === el.value)) b.payer = el.value;
+        else delete b.payer;
+      } else if (f === 'onCard') {
+        if ((el as HTMLInputElement).checked) b.onCard = true;
+        else delete b.onCard;
       }
       return done(host, true);
     }
@@ -1063,6 +1143,30 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
       const v = parseMoney(el.value);
       if (!a || v === null || v < 0) return fail('Valor inválido.');
       a.amount = v;
+      return done(host, true);
+    }
+    case 'area-personal': {
+      const a = ensureHouse(data).areas.find((x) => x.id === el.dataset.key);
+      if (!a) return true;
+      if ((el as HTMLInputElement).checked) a.personal = true;
+      else delete a.personal;
+      return done(host);
+    }
+    case 'personal-on-card': {
+      const house = ensureHouse(data);
+      const set = new Set(house.personalOnCard ?? []);
+      if ((el as HTMLInputElement).checked) set.add(el.dataset.value!);
+      else set.delete(el.dataset.value!);
+      if (set.size) house.personalOnCard = [...set];
+      else delete house.personalOnCard;
+      return done(host);
+    }
+    case 'card-extra': {
+      const house = ensureHouse(data);
+      const v = el.value.trim() ? parseMoney(el.value) : 0;
+      if (v === null || v < 0) return fail('Valor inválido.');
+      if (v) house.cardExtra = v;
+      else delete house.cardExtra;
       return done(host, true);
     }
     case 'house-account': {

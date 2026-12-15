@@ -1,63 +1,63 @@
-// Divisão do salário por pessoa (o modelo da planilha da casa):
-// cada salário se divide nas mesmas porcentagens — casa / pessoal / investir / imprevistos (ex.: 40/40/15/5).
-// - A parte da casa de todos junta paga as contas e o mercado (pensado × real = folga da casa).
-// - Do dinheiro pessoal saem primeiro as contas pessoais que a pessoa paga (academia, plano…);
-//   o que sobra é o lazer, que é depositado (ou gasto no cartão da casa, aí sai do depósito).
-// - Teto do cartão: o que pode vir na fatura do cartão da casa (contas que vêm no cartão, outros gastos da
-//   casa no cartão e o dinheiro pessoal de quem gasta no cartão da casa).
-import type { Allowance, AppData, Bill, Household, SalarySplit } from './types.ts';
-import { houseOf } from './house.ts';
+// Divisão do salário por área e por pessoa.
+//
+// A meta de cada área (% da renda) vale igual para todos: cada pessoa põe essa % da própria renda na área,
+// então cada uma contribui com um valor diferente. Ex.: Moradia 40% → Tainara (R$ 17.000) põe R$ 6.800,
+// Douglas (R$ 1.092) põe R$ 436,80.
+// - Área da casa: as partes de todos juntam e pagam o gasto da área; o gasto real de cada pessoa é a parte
+//   dela no gasto (proporcional à renda, porque a % é a mesma).
+// - Área "dinheiro de cada um" (personal): cada pessoa gasta a própria parte. Dessa parte saem as contas
+//   pessoais que ela paga (academia, plano…); o que sobra é o que depositar para ela.
+// - Guardar (saveTarget) também é % da renda de cada um.
+// - Teto do cartão: contas que vêm no cartão + outros gastos da casa no cartão + o dinheiro pessoal de quem
+//   gasta no cartão da casa.
+import type { Allowance, AppData, Area, Bill, Rule } from './types.ts';
+import { parseRules } from './categories.ts';
+import { houseOf, houseView } from './house.ts';
 import { billActive } from './houseplan.ts';
 import { personName } from './people.ts';
 import { sum } from './text.ts';
 
-export const DEFAULT_SPLIT: SalarySplit = { casa: 40, pessoal: 40, investir: 15, aleatorio: 5 };
-
-export const SPLIT_PARTS: { key: keyof SalarySplit; label: string; hint: string }[] = [
-  { key: 'casa', label: 'Casa', hint: 'contas, aluguel, mercado' },
-  { key: 'pessoal', label: 'Pessoal', hint: 'lazer, comer fora, roupa, transporte e contas pessoais' },
-  { key: 'investir', label: 'Investir', hint: 'guardar' },
-  { key: 'aleatorio', label: 'Imprevistos', hint: 'despesas aleatórias' },
-];
-
-export function splitTotal(s: SalarySplit): number {
-  return s.casa + s.pessoal + s.investir + s.aleatorio;
-}
-
-/** Divisão que vale para a pessoa (a exceção dela ou a da casa). */
-export function splitOf(house: Household, person: string): SalarySplit | undefined {
-  return house.splitPeople?.[person] ?? house.split;
-}
-
 /** Renda cadastrada da pessoa (soma das fontes: salário, aposentadoria, pensão…). */
-export function incomeOf(house: Household, person: string): number {
-  return sum(house.incomes.filter((i) => i.person === person).map((i) => i.amount));
+export function incomeOf(data: AppData, person: string): number {
+  return sum(houseOf(data).incomes.filter((i) => i.person === person).map((i) => i.amount));
 }
 
 const part = (income: number, pct: number) => Math.round((income * pct) / 100);
 
-export interface SplitRow {
+export interface SplitPerson {
   person: string;
   name: string;
+  /** renda cadastrada (base da divisão) */
   income: number;
-  split: SalarySplit;
-  /** a divisão é uma exceção desta pessoa */
-  own: boolean;
-  casa: number;
-  pessoal: number;
-  investir: number;
-  aleatorio: number;
+  /** parte desta pessoa na renda da casa (0–1): é também a parte dela no gasto das áreas da casa */
+  share: number;
+  /** soma das áreas "dinheiro de cada um" */
+  personal: number;
   /** contas pessoais que saem do dinheiro pessoal dela */
   bills: Bill[];
   billsTotal: number;
-  /** lazer = pessoal − contas pessoais (o que dá para depositar / gastar) */
-  lazer: number;
-  /** as contas pessoais passam do dinheiro pessoal */
+  /** pessoal − contas pessoais: o que depositar / gastar */
+  free: number;
+  /** contas pessoais passam do dinheiro pessoal */
   short: number;
-  /** parte desta pessoa no total da casa (0–1) */
-  share: number;
   /** o dinheiro pessoal dela é gasto no cartão da casa */
   onCard: boolean;
+}
+
+export interface SplitLine {
+  /** id da área, ou 'guardar' / 'sem-destino' */
+  id: string;
+  name: string;
+  area?: Area;
+  pct: number;
+  personal: boolean;
+  /** quanto cada pessoa põe (na ordem de people) */
+  values: number[];
+  total: number;
+  /** gasto real do mês na área (mês da compra) */
+  real?: number;
+  /** gasto real de cada pessoa: na área da casa, a parte dela; na pessoal, o que ela gastou */
+  realBy?: number[];
 }
 
 export interface CeilingItem {
@@ -66,79 +66,87 @@ export interface CeilingItem {
 }
 
 export interface SplitView {
-  rows: SplitRow[];
-  /** pensado para a casa (soma das partes da casa) */
-  casa: number;
-  investir: number;
-  aleatorio: number;
-  lazer: number;
-  /** teto do cartão da casa: o máximo que deveria vir na fatura */
+  people: SplitPerson[];
+  /** renda cadastrada da casa */
+  income: number;
+  lines: SplitLine[];
+  /** soma das % (áreas + guardar) */
+  pctTotal: number;
+  /** alguma área tem %? */
+  any: boolean;
+  /** teto do cartão da casa (só com algo que vem no cartão) */
   ceiling: number;
   ceilingItems: CeilingItem[];
 }
 
-/** Há divisão do salário configurada? */
-export function hasSplit(data: AppData): boolean {
-  return !!houseOf(data).split;
-}
-
-export function splitView(data: AppData, period: string): SplitView | undefined {
+export function splitView(data: AppData, period: string, rules: Rule[] = parseRules(data.rulesText).rules): SplitView {
   const house = houseOf(data);
-  if (!house.split) return undefined;
   const bills = (house.bills ?? []).filter((b) => billActive(data, b, period));
   const onCard = new Set(house.personalOnCard ?? []);
-  const people = (data.people ?? []).filter((p) => incomeOf(house, p.id) > 0 || bills.some((b) => b.payer === p.id));
-  const rows: SplitRow[] = people.map((p) => {
-    const split = splitOf(house, p.id)!;
-    const income = incomeOf(house, p.id);
+  const ppl = (data.people ?? []).filter((p) => incomeOf(data, p.id) > 0 || bills.some((b) => b.payer === p.id));
+  const income = sum(ppl.map((p) => incomeOf(data, p.id)));
+  const personalPct = sum(house.areas.filter((a) => a.personal).map((a) => a.target ?? 0));
+  const people: SplitPerson[] = ppl.map((p) => {
+    const inc = incomeOf(data, p.id);
     const mine = bills.filter((b) => b.payer === p.id);
     const billsTotal = sum(mine.map((b) => b.amount));
-    const pessoal = part(income, split.pessoal);
-    return {
-      person: p.id,
-      name: personName(data, p.id),
-      income,
-      split,
-      own: !!house.splitPeople?.[p.id],
-      casa: part(income, split.casa),
-      pessoal,
-      investir: part(income, split.investir),
-      aleatorio: part(income, split.aleatorio),
-      bills: mine,
-      billsTotal,
-      lazer: Math.max(0, pessoal - billsTotal),
-      short: Math.max(0, billsTotal - pessoal),
-      share: 0,
-      onCard: onCard.has(p.id),
-    };
+    const personal = part(inc, personalPct);
+    return { person: p.id, name: personName(data, p.id), income: inc, share: income ? inc / income : 0, personal, bills: mine, billsTotal, free: Math.max(0, personal - billsTotal), short: Math.max(0, billsTotal - personal), onCard: onCard.has(p.id) };
   });
-  const casa = sum(rows.map((r) => r.casa));
-  for (const r of rows) r.share = casa > 0 ? r.casa / casa : 0;
+
+  const v = houseView(data, period, rules);
+  const hasData = v.txs.length > 0;
+  const lines: SplitLine[] = house.areas.map((a) => {
+      const pct = a.target ?? 0;
+      const values = people.map((p) => part(p.income, pct));
+      const real = v.areas.find((x) => x.area.id === a.id)?.value ?? 0;
+      const realBy = a.personal
+        ? people.map((p) => sum(v.txs.filter((t) => t.area === a.id && t.tx.person === p.person).map((t) => t.value)))
+        : people.map((p) => Math.round(real * p.share));
+      return { id: a.id, name: a.name, area: a, pct, personal: !!a.personal, values, total: sum(values), ...(hasData ? { real, realBy } : {}) };
+    });
+  {
+    const pct = house.saveTarget ?? 0;
+    const values = people.map((p) => part(p.income, pct));
+    lines.push({ id: 'guardar', name: 'Guardar', pct, personal: false, values, total: sum(values), ...(hasData ? { real: Math.max(0, v.saved), realBy: people.map((p) => Math.round(Math.max(0, v.saved) * p.share)) } : {}) });
+  }
+  const pctTotal = sum(lines.map((l) => l.pct));
+  if (pctTotal < 100 && pctTotal > 0) {
+    const values = people.map((p) => part(p.income, 100 - pctTotal));
+    lines.push({ id: 'sem-destino', name: 'Sem destino', pct: 100 - pctTotal, personal: false, values, total: sum(values) });
+  }
 
   const ceilingItems: CeilingItem[] = [];
   // contas que vêm no cartão (as pessoais de quem gasta no cartão já estão no dinheiro pessoal dela)
   for (const b of bills.filter((x) => x.onCard && !(x.payer && onCard.has(x.payer)))) ceilingItems.push({ label: b.payer ? `${b.name} (${personName(data, b.payer)})` : b.name, value: b.amount });
   if (house.cardExtra) ceilingItems.push({ label: 'Outros gastos da casa no cartão (mercado, farmácia…)', value: house.cardExtra });
-  for (const r of rows.filter((x) => x.onCard)) {
-    // o dinheiro pessoal e os imprevistos dela vêm no cartão; contas pessoais pagas fora do cartão não
-    const offCard = sum(r.bills.filter((b) => !b.onCard).map((b) => b.amount));
-    const v = Math.max(0, r.pessoal - offCard) + r.aleatorio;
-    if (v) ceilingItems.push({ label: `Pessoal e imprevistos de ${r.name}`, value: v });
+  for (const p of people.filter((x) => x.onCard)) {
+    // contas pessoais dela pagas fora do cartão não vêm na fatura
+    const offCard = sum(p.bills.filter((b) => !b.onCard).map((b) => b.amount));
+    const val = Math.max(0, p.personal - offCard);
+    if (val) ceilingItems.push({ label: `Dinheiro pessoal de ${p.name}`, value: val });
   }
-  return {
-    rows,
-    casa,
-    investir: sum(rows.map((r) => r.investir)),
-    aleatorio: sum(rows.map((r) => r.aleatorio)),
-    lazer: sum(rows.map((r) => r.lazer)),
-    ceiling: sum(ceilingItems.map((i) => i.value)),
-    ceilingItems,
-  };
+  return { people, income, lines, pctTotal, any: house.areas.some((a) => a.target), ceiling: sum(ceilingItems.map((i) => i.value)), ceilingItems };
 }
 
-/** Combinado de dinheiro pessoal de cada pessoa: com divisão do salário, é o lazer calculado; sem, o digitado. */
+/**
+ * Combinado de dinheiro pessoal de cada pessoa: com área "dinheiro de cada um" com meta, é calculado
+ * (a % da renda dela − as contas pessoais que ela paga); sem, é o digitado.
+ */
 export function effectiveAllowances(data: AppData, period: string): Allowance[] {
-  const sv = splitView(data, period);
-  if (!sv) return houseOf(data).allowances ?? [];
-  return sv.rows.map((r) => ({ id: `auto:${r.person}`, person: r.person, amount: r.lazer, areas: [] }));
+  const house = houseOf(data);
+  if (!house.areas.some((a) => a.personal && a.target)) return house.allowances ?? [];
+  const bills = (house.bills ?? []).filter((b) => billActive(data, b, period));
+  const pct = sum(house.areas.filter((a) => a.personal).map((a) => a.target ?? 0));
+  return (data.people ?? [])
+    .filter((p) => incomeOf(data, p.id) > 0)
+    .map((p) => {
+      const amount = Math.max(0, part(incomeOf(data, p.id), pct) - sum(bills.filter((b) => b.payer === p.id).map((b) => b.amount)));
+      return { id: `auto:${p.id}`, person: p.id, amount, areas: [] };
+    });
+}
+
+/** O combinado das pessoas é calculado pelas áreas (não dá para digitar)? */
+export function autoAllowances(data: AppData): boolean {
+  return houseOf(data).areas.some((a) => a.personal && a.target);
 }

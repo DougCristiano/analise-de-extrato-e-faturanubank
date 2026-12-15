@@ -10,6 +10,7 @@ import type { AppData } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
 import { personalView } from '../src/core/personal.ts';
 import { placeStatement } from '../src/core/build.ts';
+import { effectiveAllowances, splitView } from '../src/core/split.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -404,6 +405,50 @@ test('dados novos da casa sobrevivem ao salvar e abrir', () => {
   assertEq(o.itemKeys, { a: 'i1' });
   assertEq(o.fixedKeys, { a: true });
   assertEq(o.fixedCats, ['Mercado']);
+});
+
+test('divisão por área e pessoa: mesma % para todos, valor pela renda; área de cada um vira o depósito; teto do cartão', () => {
+  const data = emptyData();
+  const casa = parseCsvBytes(enc(['date,title,amount', '2026-11-03,Supermercado Bom Preço,700.00', '2026-11-05,Cinemark,80.00', '2026-11-09,Renner,200.00'].join('\n')), 'Nubank_2026-12-07.csv');
+  data.statements = [casa];
+  data.people = [{ id: 'p1', name: 'Ana', aliases: [], cards: [] }, { id: 'p2', name: 'Bia', aliases: [], cards: [] }, { id: 'p3', name: 'Cida', aliases: [], cards: [] }];
+  data.owners = { [casa.id]: 'p1' };
+  data.house = emptyHousehold();
+  const h = data.house;
+  h.houseAccounts = ['p1'];
+  h.incomes = [
+    { id: 'r1', person: 'p1', name: 'Salário', amount: 200000 },
+    { id: 'r2', person: 'p2', name: 'Salário', amount: 1000000 },
+    { id: 'r3', person: 'p3', name: 'Aposentadoria', amount: 100000 },
+    { id: 'r4', person: 'p3', name: 'Pensão', amount: 400000 },
+  ];
+  h.areas.find((a) => a.id === 'moradia')!.target = 40;
+  const pes = h.areas.find((a) => a.id === 'pessoal')!;
+  pes.target = 40;
+  pes.personal = true;
+  h.saveTarget = 15;
+  h.bills = [{ id: 'c1', name: 'Academia da Ana', amount: 30000, keys: [], payer: 'p3', onCard: true }, { id: 'c2', name: 'Internet', amount: 10000, keys: [], onCard: true }];
+  h.personalOnCard = ['p2'];
+  h.cardExtra = 150000;
+  const sv = splitView(data, '2026-11');
+  const line = (id: string) => sv.lines.find((l) => l.id === id)!;
+  assertEq(line('moradia').values, [80000, 400000, 200000], 'cada um põe 40% da própria renda');
+  assertEq(line('moradia').total, 680000);
+  assertEq(line('guardar').values, [30000, 150000, 75000]);
+  assertEq(line('sem-destino').pct, 5);
+  assertEq(sv.pctTotal, 95);
+  // Vestuário (Renner) e Lazer (Cinemark) estão na área de cada um: gasto da Ana (dona do cartão)
+  assertEq(line('pessoal').realBy, [28000, 0, 0]);
+  const cida = sv.people.find((p) => p.person === 'p3')!;
+  assertEq([cida.personal, cida.billsTotal, cida.free], [200000, 30000, 170000], 'a academia da Ana sai do pessoal da Cida');
+  const al = effectiveAllowances(data, '2026-11');
+  assertEq(al.map((a) => [a.person, a.amount]), [['p1', 80000], ['p2', 400000], ['p3', 170000]]);
+  const pv = personalView(data, '2026-11');
+  assertEq(pv.rows.find((r) => r.person === 'p1')!.deposit, 80000 - 28000, 'o pessoal da Ana no cartão da casa sai do depósito');
+  // teto: internet + outros da casa + academia (paga pela Cida, que não gasta no cartão) + pessoal da Bia
+  assertEq(sv.ceiling, 10000 + 150000 + 30000 + 400000);
+  const kept = sanitize(JSON.parse(JSON.stringify(data))).house!;
+  assertEq([kept.areas.find((a) => a.id === 'pessoal')!.personal, kept.bills![0].payer, kept.bills![0].onCard, kept.personalOnCard, kept.cardExtra], [true, 'p3', true, ['p2'], 150000]);
 });
 
 await done();

@@ -22,7 +22,14 @@ import { effectiveAllowances } from './split.ts';
 /** Categorias que começam como pessoais (cada casa ajusta em Divisão do salário). */
 export const DEFAULT_PERSONAL_CATS = ['Restaurantes e delivery', 'Lazer', 'Vestuário', 'Beleza', 'Games', 'Transporte'];
 
+/** Há áreas marcadas como "dinheiro de cada um"? Então as categorias pessoais são as dessas áreas. */
+export function personalAreas(house: Household) {
+  return house.areas.filter((a) => a.personal);
+}
+
 export function personalCats(house: Household): string[] {
+  const pa = personalAreas(house);
+  if (pa.length) return pa.flatMap((a) => a.categories);
   return house.personalCats ?? DEFAULT_PERSONAL_CATS;
 }
 
