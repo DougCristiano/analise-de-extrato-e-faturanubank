@@ -445,3 +445,19 @@ export function byMember(car: Car, m: CarMonth): { who: string; planned: number;
   }
   return [...car.members.map((w) => out.get(w) ?? { who: w, planned: 0, real: 0 }), ...(out.has('') ? [out.get('')!] : [])];
 }
+
+/** Carro com parcela e sem texto que a reconheça: procura nos documentos um pagamento de financiamento do mesmo valor e liga. */
+export function autoLinkLoans(data: AppData): string[] {
+  const linked: string[] = [];
+  const cands = loanCandidates(data);
+  for (const car of data.cars ?? []) {
+    const l = car.loan;
+    if (!l?.amount || l.match) continue;
+    const c = cands.find((x) => Math.abs(x.amount - l.amount) <= Math.max(100, l.amount * 0.02));
+    if (!c) continue;
+    l.match = c.match;
+    for (const b of data.house?.bills ?? []) if (b.car === car.id && !b.match) b.match = c.match;
+    linked.push(`${car.name}: ${c.desc}`);
+  }
+  return linked;
+}

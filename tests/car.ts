@@ -1,7 +1,7 @@
 // Testes do Meu carro: previsto de cada mês, real vindo do extrato, parcelas, garantia e informações que faltam.
 import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
-import { byMember, carAccum, carMonth, newTrack, carSpan, costPlanned, loanCandidates, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
+import { autoLinkLoans, byMember, carAccum, carMonth, newTrack, carSpan, costPlanned, loanCandidates, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
 import { sanitize } from '../src/ui/storage.ts';
 import { addLoanBill, billsView, loansWithoutBill } from '../src/core/houseplan.ts';
 import { carPlannedMonth, projection } from '../src/core/projection.ts';
@@ -310,6 +310,19 @@ test('conta da parcela cadastrada à mão não conta duas vezes em Próximos mes
   assertEq(billsView(d, '2026-12', '2026-12-15').rows.map((r) => r.bill.name), ['Aluguel'], 'antes da 1ª parcela a conta manual da parcela também não vale');
   const r = billsView(d, '2027-02', '2027-02-15').rows.find((x) => x.bill.id === 'c:vw')!;
   assertEq(r.dueDate, '2027-02-10', 'dia da 1ª parcela');
+});
+
+test('carro criado sem texto da parcela: ao importar, liga o boleto de mesmo valor ao carro e à conta', () => {
+  const d = data();
+  const c = car();
+  delete c.loan!.match;
+  d.cars = [c];
+  ensureHouse(d).bills = [{ id: 'c:p', name: 'Parcela do carro', amount: 215000, keys: [], car: c.id }];
+  const linked = autoLinkLoans(d);
+  assertEq(linked.length, 1);
+  assertEq(c.loan!.match, 'banco volkswagen');
+  assertEq(d.house!.bills![0].match, 'banco volkswagen');
+  assertEq(autoLinkLoans(d).length, 0, 'não liga de novo');
 });
 
 done();

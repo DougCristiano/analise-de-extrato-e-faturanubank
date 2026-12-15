@@ -235,6 +235,8 @@ td.date { white-space: nowrap; color: var(--text-2); font-variant-numeric: tabul
 .badge.muted { background: var(--surface-2); color: var(--text-2); }
 .note { color: var(--text-2); font-size: 13px; margin-top: 10px; }
 .callout { border-radius: 10px; padding: 10px 12px; font-size: 13px; display: flex; gap: 8px; }
+.callout > span:not(.ico) { min-width: 0; flex: 1 1 auto; }
+.callout .rcv-person > span { min-width: 0; overflow-wrap: anywhere; }
 .callout.warn { background: var(--warn-soft); color: var(--text); }
 .callout.warn .ico { color: var(--warn); }
 .callout.bad { background: var(--bad-soft); }

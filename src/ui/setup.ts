@@ -156,13 +156,14 @@ function stepHave(data: AppData): string {
         <label class="field"><span>Parcela do financiamento (R$, se houver)</span><input type="text" id="setup-car-loan" inputmode="decimal" placeholder="0,00"></label>
         <label class="field"><span>Número de parcelas</span><input type="number" id="setup-car-count" min="1" max="120" placeholder="ex.: 48"></label>
         <label class="field"><span>Vencimento da 1ª parcela</span><input type="date" id="setup-car-first"></label>
+        <label class="field"><span>Como a parcela aparece no extrato (opcional)</span><input type="text" id="setup-car-match" placeholder="ex.: banco volkswagen" maxlength="80"></label>
       </div>`;
   const petsForm = pets
     ? `<p class="muted">Já existe a aba <b>${esc(pets.name)}</b>${pets.members?.length ? ` (${pets.members.map(esc).join(', ')})` : ''}.</p>`
     : `<div class="filters exp-filters">
         <label class="field"><span>Nomes (separe por vírgula)</span><input type="text" id="setup-pets-names" placeholder="ex.: Thor, Mel" maxlength="200"></label>
         <label class="field"><span>Nome da aba</span><input type="text" id="setup-pets-tab" value="Pets" maxlength="60"></label>
-      </div>`;
+      </div><p class="note">Os gastos de pet entram sozinhos (ração, banho, veterinário…). Para separar por animal, depois, na aba, escolha “De quem” em cada custo.</p>`;
   return `<h2>Vocês têm…</h2>
     <p class="muted">Cada “sim” cria a tela daquilo, já preenchida; cada “não” deixa fora do menu (dá para mudar em Configurações).</p>
     <section class="card">${yesNo('car', ui.car, 'Carro (ou moto)?')}<div class="setup-more" data-key="car"${ui.car === 'sim' ? '' : ' hidden'}>${carForm}</div></section>
@@ -344,10 +345,11 @@ function saveHave(data: AppData): boolean {
     const c: Car = newCar(`k:${Date.now().toString(36)}`, val('setup-car-name') || 'Meu carro', thisMonth());
     const count = Math.round(Number(val('setup-car-count')));
     const first = val('setup-car-first');
-    if (loan) c.loan = { amount: loan, count: count >= 1 && count <= 120 ? count : 0, ...(/^\d{4}-\d{2}-\d{2}$/.test(first) ? { first } : {}) };
+    const match = val('setup-car-match').slice(0, 80);
+    if (loan) c.loan = { amount: loan, count: count >= 1 && count <= 120 ? count : 0, ...(/^\d{4}-\d{2}-\d{2}$/.test(first) ? { first } : {}), ...(match ? { match } : {}) };
     (data.cars ??= []).push(c);
     if (loan) {
-      (house.bills ??= []).push({ id: newId('c'), name: `Parcela do carro (${c.name})`.slice(0, 60), amount: loan, keys: [], created: thisMonth(), car: c.id, ...(/^\d{4}-\d{2}-\d{2}$/.test(first) ? { day: Number(first.slice(8, 10)) } : {}) });
+      (house.bills ??= []).push({ id: newId('c'), name: `Parcela do carro (${c.name})`.slice(0, 60), amount: loan, keys: [], created: thisMonth(), car: c.id, ...(/^\d{4}-\d{2}-\d{2}$/.test(first) ? { day: Number(first.slice(8, 10)) } : {}), ...(match ? { match } : {}) });
     }
   }
   if (ui.car) setHidden(data, 'carro', ui.car === 'nao' && !(data.cars ?? []).length);
@@ -374,6 +376,8 @@ function saveHave(data: AppData): boolean {
 
 function saveTargets(data: AppData): boolean {
   const house = ensureHouse(data);
+  const total = all('.setup-pct').reduce((s, x) => s + (Number(x.value.trim().replace(',', '.')) || 0), 0);
+  if (total > 100 && !confirm(`As metas somam ${Math.round(total)}% da renda (mais que 100%). Seguir assim mesmo?`)) return false;
   for (const el of all('.setup-pct')) {
     const raw = el.value.trim().replace(',', '.');
     const n = raw ? Math.round(Number(raw)) : undefined;
@@ -416,6 +420,9 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       if (ui.step === STEPS.length - 1) lsSet(SETUP_KEY, '1');
       break;
     case 'setup-back':
+      // voltar também guarda o que já foi digitado neste passo
+      if (!SAVERS[ui.step](data)) return true;
+      host.persist();
       ui.step = Math.max(0, ui.step - 1);
       break;
     case 'setup-go': {

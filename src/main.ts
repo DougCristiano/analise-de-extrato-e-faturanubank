@@ -15,6 +15,7 @@ import { AREAS_ICON, BILLS_ICON, CASH_TABS, HOUSE_ICON, houseAction, houseChange
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { houseOf } from './core/house.ts';
+import { autoLinkLoans } from './core/car.ts';
 import { renderSetup, setupAction, setupImportedEarly, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
@@ -198,6 +199,8 @@ async function importFiles(files: File[]): Promise<void> {
       toast(`${plural(added, 'documento novo', 'documentos novos')}${updated ? `, ${updated} já existiam (atualizados)` : ''}${failed ? `, ${failed} com erro` : ''}${ms.length ? ` — ${ms.length === 1 ? monthLabel(ms[0]) : `${monthLabel(ms[0])} a ${monthLabel(ms[ms.length - 1])}`}` : ''}.`, failed ? 'error' : 'ok');
     }
     if (lastId) {
+      const linked = autoLinkLoans(data);
+      if (linked.length) toast(`Parcela do carro reconhecida no extrato: ${linked.join('; ')}.`, 'ok');
       selectedId = lastId;
       monthSel = data.statements.find((s) => s.id === lastId)?.period;
       if (tab === 'regras' || tab === 'historico' || (tab === 'setup' && setupImportedEarly())) tab = 'casa';
@@ -1167,7 +1170,7 @@ function renderRules(): string {
     <section class="card"><header><h2>Casa e menu</h2></header>
       <p style="margin-top:0">Pessoas, renda, guardado, contas fixas, carro, animais e metas por área, um passo de cada vez. <button class="btn small" data-action="setup-restart">Refazer a configuração inicial</button></p>
       <h3 class="sub-h">Telas do menu</h3>
-      <div class="menu-toggles">${OPTIONAL_TABS.map((t) => `<label class="check"><input type="checkbox" data-action="menu-toggle" data-value="${t}"${(data.hiddenTabs ?? []).includes(t) && !(t === 'carro' && (data.cars ?? []).length) ? '' : ' checked'}${t === 'carro' && (data.cars ?? []).length ? ' disabled title="Há carro cadastrado"' : ''}> ${TAB_LABELS[t]}</label>`).join('')}</div>
+      <div class="menu-toggles">${OPTIONAL_TABS.map((t) => `<label class="check"><input type="checkbox" data-action="menu-toggle" data-value="${t}"${(data.hiddenTabs ?? []).includes(t) && !(t === 'carro' && (data.cars ?? []).length) ? '' : ' checked'}${t === 'carro' && (data.cars ?? []).length ? ' disabled title="Há carro cadastrado"' : ''}> ${TAB_LABELS[t]}${t === 'carro' && (data.cars ?? []).length ? ' <span class="muted small">(há carro cadastrado)</span>' : ''}</label>`).join('')}</div>
       <p class="note">Desmarque o que vocês não usam. Nada é apagado: a tela só sai do menu.</p>
     </section>
     <section class="card"><header><h2>Guardar meus dados</h2></header>
