@@ -152,7 +152,7 @@ export function renderCar(host: CarHost): string {
   const kpis = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Custo de ${monthLabel(p)}</div><div class="kpi-value num">${brl(m.planned)}</div><div class="kpi-sub">previsto${m.real || m.hasData ? ` · real até agora ${brl(m.real)}` : ''}</div></div>
     <div class="card kpi"><div class="kpi-label">Acumulado${acc.from ? ` desde ${monthLabel(acc.from)}` : ''}</div><div class="kpi-value num">${brl((acc.span?.real ?? 0) + acc.oneOffs)}</div><div class="kpi-sub">${acc.span ? `${brl(acc.span.real)} nos meses` : 'sem meses ainda'}${acc.oneOffs ? ` + ${brl(acc.oneOffs)} de gastos únicos` : ''}</div></div>
-    ${loan ? `<div class="card kpi"><div class="kpi-label">Parcelas</div><div class="kpi-value num">${loan.paid} de ${loan.count}</div><div class="kpi-sub">pagas · ${loan.remaining} restantes · falta ${brl(loan.left)}${loan.lastMonth ? ` · última em ${monthLabel(loan.lastMonth)}` : ''}</div></div>` : ''}
+    ${loan ? `<div class="card kpi"><div class="kpi-label">Parcelas</div><div class="kpi-value num">${loan.paid} de ${loan.count}</div><div class="kpi-sub">pagas até hoje · ${loan.remaining} restantes · falta ${brl(loan.left)}${loan.lastMonth ? ` · última em ${monthLabel(loan.lastMonth)}` : ''}</div></div>` : ''}
     ${w ? `<div class="card kpi"><div class="kpi-label">Garantia</div><div class="kpi-value num">${w.monthsLeft ? plural(w.monthsLeft, 'mês', 'meses') : 'encerrada'}</div><div class="kpi-sub">até ${dateBR(w.end)}</div></div>` : ''}
   </div>`;
 

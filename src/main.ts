@@ -411,7 +411,12 @@ function meter(ratio: number, level: string): string {
 
 const LEVEL_TEXT: Record<string, string> = { ok: 'no ritmo', warn: 'perto do limite', over: 'estourou' };
 
-function budgetRowHtml(r: BudgetRow, partial = false): string {
+function budgetRowHtml(r: BudgetRow, partial = false, noDocs = false): string {
+  if (noDocs)
+    return `<button type="button" class="budget-row" data-action="month-cat" data-value="${esc(r.category)}">
+    <span class="b-head"><span class="b-cat">${esc(r.category)}</span><span class="b-val num">— <span class="muted">/ ${brl(r.limit)}</span></span></span>
+    <span class="b-foot"><span class="muted">sem documentos deste mês</span></span>
+  </button>`;
   const tip = `${r.category}\nGasto ${brl(r.spent)} de ${brl(r.limit)} (${pct(r.spent, r.limit)})${r.avg !== undefined ? `\nMédia dos meses anteriores: ${brl(r.avg)}` : ''}`;
   return `<button type="button" class="budget-row" data-action="month-cat" data-value="${esc(r.category)}" data-tip="${esc(tip)}">
     <span class="b-head"><span class="b-cat">${esc(r.category)}</span><span class="b-val num">${brl(r.spent)} <span class="muted">/ ${brl(r.limit)}</span></span></span>
@@ -447,8 +452,8 @@ function renderHome(): string {
         ? `${plural(bs.warn.length, 'categoria está perto', 'categorias estão perto')} do limite`
         : 'Tudo dentro do orçamento';
     status = `<div class="hero-budget">
-      <div class="hero-budget-head"><span class="${incompleteMonth && !bs.over.length ? 'muted' : `lvl-text lvl-${lvl}`}">${msg}</span><span class="num muted">${brl(bs.spent)} de ${brl(bs.limit)} orçados</span></div>
-      ${meter(bs.limit ? bs.spent / bs.limit : 0, lvl)}
+      <div class="hero-budget-head"><span class="${incompleteMonth && !bs.over.length ? 'muted' : `lvl-text lvl-${lvl}`}">${msg}</span><span class="num muted">${hasPeriod(data, monthSel) ? brl(bs.spent) : '—'} de ${brl(bs.limit)} orçados</span></div>
+      ${hasPeriod(data, monthSel) ? meter(bs.limit ? bs.spent / bs.limit : 0, lvl) : ''}
     </div>`;
   } else {
     status = `<div class="callout info"><span class="ico">◎</span><span>Defina limites por categoria para saber se o mês está no ritmo. <button class="btn small" data-action="tab" data-value="orcamentos">Criar orçamentos</button></span></div>`;
@@ -474,7 +479,7 @@ function renderHome(): string {
 
   const budgetCard = hasBudget
     ? `<section class="card"><header><h2>Orçamentos</h2><button class="btn small" data-action="tab" data-value="orcamentos">Editar</button></header>
-        <div class="budget-list">${bs.rows.map((r) => budgetRowHtml(r, incompleteMonth)).join('')}</div>
+        <div class="budget-list">${bs.rows.map((r) => budgetRowHtml(r, incompleteMonth, !hasPeriod(data, monthSel!))).join('')}</div>
         ${bs.unbudgeted.length ? `<p class="note">Fora do orçamento: ${brl(bs.unbudgeted.reduce((s, b) => s + b.value, 0))} em ${plural(bs.unbudgeted.length, 'categoria')} (${esc(bs.unbudgeted.slice(0, 3).map((b) => b.label).join(', '))}${bs.unbudgeted.length > 3 ? '…' : ''}).</p>` : ''}
       </section>`
     : '';
