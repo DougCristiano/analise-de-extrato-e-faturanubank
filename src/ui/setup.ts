@@ -168,7 +168,7 @@ function stepHave(data: AppData): string {
     <p class="muted">Cada “sim” cria a tela daquilo, já preenchida; cada “não” deixa fora do menu (dá para mudar em Configurações).</p>
     <section class="card">${yesNo('car', ui.car, 'Carro (ou moto)?')}<div class="setup-more" data-key="car"${ui.car === 'sim' ? '' : ' hidden'}>${carForm}</div></section>
     <section class="card">${yesNo('pets', ui.pets, 'Animais de estimação?')}<div class="setup-more" data-key="pets"${ui.pets === 'sim' ? '' : ' hidden'}>${petsForm}</div></section>
-    <section class="card">${yesNo('kids', ui.kids, 'Filhos ou dependentes?')}</section>`;
+    <section class="card">${yesNo('kids', ui.kids, 'Filhos ou dependentes?')}<p class="note">Com “sim”, a área Crianças entra nas metas e a Escola aparece nas contas fixas; com “não”, as duas saem da configuração.</p></section>`;
 }
 
 /** Áreas que fazem sentido para esta casa (sem carro, sem filhos: ficam fora da lista de metas). */
@@ -208,7 +208,7 @@ function sumNote(total: number): string {
 function stepImport(data: AppData): string {
   const n = data.statements.length;
   return `<h2>Agora, as faturas e os extratos</h2>
-    <p class="muted">Arraste ou escolha as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank; planilhas de outros bancos). Pode mandar vários meses de uma vez. Com a configuração feita, o app já sabe de quem é cada salário e qual pagamento é cada conta.</p>
+    <p class="muted">Arraste ou escolha as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank; planilhas de outros bancos). Pode mandar vários meses de uma vez. Com as contas cadastradas, o app reconhece os pagamentos no extrato. O depósito do salário aparece no Painel como “entrada sem dono” na primeira vez: é só dizer de quem é, e nos próximos meses ele reconhece sozinho.</p>
     ${n ? `<p class="callout ok">${n === 1 ? '1 documento importado' : `${n} documentos importados`}.</p>` : ''}
     <div class="row-actions"><button class="btn primary" data-action="import">${n ? 'Importar mais' : 'Importar documentos'}</button><button class="btn" data-action="setup-finish">${n ? 'Ver o painel' : 'Importar depois'}</button></div>
     <p class="note">Tudo fica só neste aparelho. Dá para refazer esta configuração em Configurações.</p>`;
@@ -262,7 +262,9 @@ function saveIncome(data: AppData): boolean {
     const raw = amountEl.value.trim();
     const amount = raw ? parseMoney(raw) : null;
     if (raw && (amount === null || amount < 0)) return fail('Valor inválido. Use, por exemplo, 3.500,00.', amountEl);
-    const d = Math.round(Number((row.querySelector('.si-day') as HTMLInputElement).value));
+    const dayEl = row.querySelector('.si-day') as HTMLInputElement;
+    const d = Math.round(Number(dayEl.value));
+    if (dayEl.value.trim() && !(d >= 1 && d <= 31)) return fail('Dia inválido: use um dia de 1 a 31.', dayEl);
     const day = d >= 1 && d <= 31 ? d : undefined;
     const id = row.dataset.id;
     const cur = id ? house.incomes.find((x) => x.id === id) : undefined;
@@ -304,7 +306,9 @@ function saveBills(data: AppData): boolean {
     const raw = amountEl.value.trim();
     const amount = raw ? parseMoney(raw) : null;
     if (raw && (amount === null || amount < 0)) return fail('Valor inválido. Use, por exemplo, 1.800,00.', amountEl);
-    const d = Math.round(Number((row.querySelector('.sb-day') as HTMLInputElement).value));
+    const dayEl = row.querySelector('.sb-day') as HTMLInputElement;
+    const d = Math.round(Number(dayEl.value));
+    if (dayEl.value.trim() && !(d >= 1 && d <= 31)) return fail('Dia do vencimento inválido: use um dia de 1 a 31.', dayEl);
     const from = (row.querySelector('.sb-from') as HTMLInputElement | null)?.value ?? '';
     const until = (row.querySelector('.sb-until') as HTMLInputElement | null)?.value ?? '';
     if (from && until && from > until) return fail(`${name || 'Conta'}: o “até” está antes do “de”.`, row.querySelector('.sb-until') as HTMLElement);
@@ -429,7 +433,8 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       const n = Number(v);
       if (!Number.isInteger(n) || n < 0 || n >= STEPS.length) return true;
       // ir para outro passo grava o que já foi digitado neste
-      if (n !== ui.step && !SAVERS[ui.step](data)) return true;
+      if (n === ui.step) return true; // já está neste passo: não redesenha (não perde o que foi digitado)
+      if (!SAVERS[ui.step](data)) return true;
       host.persist();
       ui.step = n;
       break;
@@ -486,6 +491,25 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       }
       // pets e áreas fora da lista sugerida: sem meta (a pessoa põe se quiser)
       house.saveTarget = SUGGESTED_SAVE;
+      // parcela do carro maior que a meta sugerida: a meta de Automóveis cobre a parcela (+3% de combustível),
+      // tirando a diferença de Pessoal e lazer, Outros, Assinaturas e Alimentação (o total fica igual)
+      const inc = totalIncome(data);
+      const loan = (data.cars ?? []).reduce((s, c) => s + (c.loan?.amount ?? 0), 0);
+      const auto = house.areas.find((a) => a.id === 'automoveis' && a.target !== undefined);
+      if (inc && loan && auto) {
+        const need = Math.min(60, Math.ceil((loan / inc) * 100) + 3);
+        if (need > auto.target!) {
+          let rest = need - auto.target!;
+          for (const [id, min] of [['pessoal', 3], ['outros', 0], ['assinaturas', 2], ['alimentacao', 10]] as const) {
+            const x = house.areas.find((a) => a.id === id && a.target !== undefined);
+            if (!x || rest <= 0) continue;
+            const take = Math.min(rest, Math.max(0, x.target! - min));
+            x.target! -= take;
+            rest -= take;
+          }
+          auto.target = need - rest;
+        }
+      }
       host.persist();
       toast('Metas sugeridas preenchidas. Ajuste o que não fizer sentido para vocês e avance.');
       break;
