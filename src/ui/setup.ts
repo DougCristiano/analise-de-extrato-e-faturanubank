@@ -9,6 +9,8 @@ import { newCar, newTrack } from '../core/car.ts';
 import { newId } from '../core/planning.ts';
 import { norm, parseMoney } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
+import { whenSelect } from './when.ts';
+import { type DayRule, parseWhen } from '../core/businessday.ts';
 
 export interface SetupHost {
   data(): AppData;
@@ -118,15 +120,16 @@ function stepIncome(data: AppData): string {
     ${people
       .map((p) => {
         const inc = house.incomes.filter((x) => x.person === p.id);
-        const row = (id: string, name: string, amount: number | undefined, day: number | undefined) => `<div class="setup-row setup-inc" data-person="${esc(p.id)}"${id ? ` data-id="${esc(id)}"` : ''}>
+        const row = (id: string, name: string, amount: number | undefined, day: number | undefined, rule?: DayRule) => `<div class="setup-row setup-inc" data-person="${esc(p.id)}"${id ? ` data-id="${esc(id)}"` : ''}>
           <input type="text" class="si-name" value="${esc(name)}" placeholder="Salário" maxlength="60" aria-label="Renda de ${esc(p.name)}">
           <input type="text" class="si-amount num" inputmode="decimal" value="${money(amount)}" placeholder="valor por mês" aria-label="Valor por mês">
-          <input type="number" class="si-day" min="1" max="31" value="${day ?? ''}" placeholder="dia" aria-label="Dia em que cai" style="width:5em">
+          ${whenSelect('class="si-day"', day, rule, 'Quando cai', 'quando cai')}
         </div>`;
-        return `<h3>${esc(p.name)}</h3>${inc.map((x) => row(x.id, x.name, x.amount, x.day)).join('')}${row('', inc.length ? '' : 'Salário', undefined, undefined)}`;
+        return `<h3>${esc(p.name)}</h3>${inc.map((x) => row(x.id, x.name, x.amount, x.day, x.dayRule)).join('')}${row('', inc.length ? '' : 'Salário', undefined, undefined)}
+          <button class="btn small" data-action="setup-inc-add" data-value="${esc(p.id)}">+ Outra renda de ${esc(p.name)}</button>`;
       })
       .join('')}
-    <p class="note">Deixe o valor vazio para quem não tem renda. Para outra renda da mesma pessoa, preencha a linha vazia e avance: ela ganha mais uma linha se você voltar.</p>`;
+    <p class="note">Deixe o valor vazio para quem não tem renda. Aposentadoria e pensão, salário e aluguel recebido…: cada uma numa linha (“+ Outra renda”). Em “quando cai” dá para escolher dia fixo, 5º dia útil ou último dia útil (o app calcula a data de cada mês, sem fins de semana e feriados nacionais).</p>`;
 }
 
 function stepSaved(data: AppData): string {
@@ -143,10 +146,10 @@ function stepSaved(data: AppData): string {
 function stepBills(data: AppData): string {
   const bills = houseOf(data).bills ?? [];
   const has = (n: string) => bills.some((b) => norm(b.name) === norm(n));
-  const row = (b: { id?: string; name: string; amount?: number; day?: number; from?: string; until?: string; ph?: string; range?: boolean }) => `<div class="setup-row setup-bill"${b.id ? ` data-id="${esc(b.id)}"` : ''}>
+  const row = (b: { id?: string; name: string; amount?: number; day?: number; dayRule?: DayRule; from?: string; until?: string; ph?: string; range?: boolean }) => `<div class="setup-row setup-bill"${b.id ? ` data-id="${esc(b.id)}"` : ''}>
       <input type="text" class="sb-name" value="${esc(b.name)}" placeholder="outra conta" maxlength="60" aria-label="Conta">
       <input type="text" class="sb-amount num" inputmode="decimal" value="${money(b.amount)}" placeholder="${esc(b.ph ?? '0,00')}" aria-label="Valor de ${esc(b.name || 'outra conta')}">
-      <input type="number" class="sb-day" min="1" max="31" value="${b.day ?? ''}" placeholder="dia" aria-label="Dia do vencimento" style="width:5em">
+      ${whenSelect('class="sb-day"', b.day, b.dayRule, 'Vencimento', 'vence')}
       ${b.range || b.from || b.until ? `<span class="setup-range"><span class="muted small">de</span><input type="month" class="sb-from" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"><span class="muted small">até</span><input type="month" class="sb-until" value="${esc(b.until ?? '')}" aria-label="Vale até"></span>` : ''}
       ${b.id ? `<button class="btn small" data-action="setup-bill-del" data-value="${esc(b.id)}" aria-label="Remover ${esc(b.name)}">×</button>` : ''}
     </div>`;
@@ -285,10 +288,7 @@ function saveIncome(data: AppData): boolean {
     const amount = raw ? parseMoney(raw) : null;
     if (raw && (amount === null || amount < 0)) return fail('Valor inválido. Use, por exemplo, 3.500,00.', amountEl);
     if (amount && amount > 100_000_000) return fail('Valor alto demais: confira (mais de R$ 1 milhão por mês).', amountEl);
-    const dayEl = row.querySelector('.si-day') as HTMLInputElement;
-    const d = Math.round(Number(dayEl.value));
-    if (dayEl.value.trim() && !(d >= 1 && d <= 31)) return fail('Dia inválido: use um dia de 1 a 31.', dayEl);
-    const day = d >= 1 && d <= 31 ? d : undefined;
+    const when = parseWhen((row.querySelector('.si-day') as HTMLSelectElement).value);
     const id = row.dataset.id;
     const cur = id ? house.incomes.find((x) => x.id === id) : undefined;
     if (cur) {
@@ -296,10 +296,11 @@ function saveIncome(data: AppData): boolean {
       else {
         cur.name = name;
         cur.amount = amount;
-        if (day) cur.day = day;
-        else delete cur.day;
+        delete cur.day;
+        delete cur.dayRule;
+        Object.assign(cur, when);
       }
-    } else if (amount) house.incomes.push({ id: newId('r'), person: row.dataset.person!, name, amount, ...(day ? { day } : {}) });
+    } else if (amount) house.incomes.push({ id: newId('r'), person: row.dataset.person!, name, amount, ...when });
   }
   return true;
 }
@@ -340,13 +341,11 @@ function saveBills(data: AppData): boolean {
     const amount = raw ? parseMoney(raw) : null;
     if (raw && (amount === null || amount < 0)) return fail('Valor inválido. Use, por exemplo, 1.800,00.', amountEl);
     if (amount && amount > 100_000_000) return fail('Valor alto demais: confira (mais de R$ 1 milhão por mês).', amountEl);
-    const dayEl = row.querySelector('.sb-day') as HTMLInputElement;
-    const d = Math.round(Number(dayEl.value));
-    if (dayEl.value.trim() && !(d >= 1 && d <= 31)) return fail('Dia do vencimento inválido: use um dia de 1 a 31.', dayEl);
+    const when = parseWhen((row.querySelector('.sb-day') as HTMLSelectElement).value);
     const from = (row.querySelector('.sb-from') as HTMLInputElement | null)?.value ?? '';
     const until = (row.querySelector('.sb-until') as HTMLInputElement | null)?.value ?? '';
     if (from && until && from > until) return fail(`${name || 'Conta'}: o “até” está antes do “de”.`, row.querySelector('.sb-until') as HTMLElement);
-    const extra = { ...(d >= 1 && d <= 31 ? { day: d } : {}), ...(/^\d{4}-\d{2}$/.test(from) ? { from } : {}), ...(/^\d{4}-\d{2}$/.test(until) ? { until } : {}) };
+    const extra = { ...when, ...(/^\d{4}-\d{2}$/.test(from) ? { from } : {}), ...(/^\d{4}-\d{2}$/.test(until) ? { until } : {}) };
     const id = row.dataset.id;
     const cur = id ? bills.find((b) => b.id === id) : undefined;
     if (cur) {
@@ -357,6 +356,7 @@ function saveBills(data: AppData): boolean {
       cur.name = name || cur.name;
       cur.amount = amount;
       delete cur.day;
+      delete cur.dayRule;
       delete cur.from;
       delete cur.until;
       Object.assign(cur, extra);
@@ -504,6 +504,19 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       if (ui.step < STEPS.length - 1 && !SAVERS[ui.step](data)) return true;
       finish(host);
       return true;
+    case 'setup-inc-add': {
+      // já há uma linha vazia desta pessoa: é só usar ela
+      const empty = all('.setup-inc').find((r) => r.dataset.person === v && !r.dataset.id && !(r.querySelector('.si-amount') as HTMLInputElement).value.trim());
+      if (empty) {
+        const name = empty.querySelector('.si-name') as HTMLInputElement;
+        name.focus();
+        if (!name.value.trim()) name.placeholder = 'ex.: Pensão';
+        return true;
+      }
+      if (!saveIncome(data)) return true;
+      host.persist();
+      break;
+    }
     case 'setup-person-add':
       savePeople(data);
       host.persist();

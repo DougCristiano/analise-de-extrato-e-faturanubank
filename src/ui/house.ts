@@ -2,6 +2,8 @@
 import { hasPeriod } from '../core/month.ts';
 import type { AppData, Household } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
+import { parseWhen, whenLabel } from '../core/businessday.ts';
+import { whenSelect } from './when.ts';
 import { brl, dateBR, dateShort, monthLabel, pct, plural } from '../core/format.ts';
 import {
   areaOf,
@@ -22,7 +24,7 @@ import {
   type IncomeGroup,
   type IncomeRow,
 } from '../core/house.ts';
-import { addLoanBill, targetsFromReal, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
+import { addLoanBill, incomeWhen, type IncomeWhen, targetsFromReal, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
 import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
@@ -201,6 +203,9 @@ export function renderHouse(host: HouseHost): string {
 
   const notes: string[] = [firstSteps(data, v.month.unclassified)];
   const noFatura = hasPeriod(data, month) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === month);
+  const iw = incomeWhen(data, month, inc, today());
+  const lateInc = inc.rows.filter((r) => iw.get(r.source.id)?.late);
+  if (lateInc.length) notes.push(callout('warn', `${lateInc.map((r) => `<b>${esc(r.source.name)}</b> de ${esc(r.personName)}`).join(', ')}: ${lateInc.length === 1 ? 'ainda não caiu' : 'ainda não caíram'} no extrato (${lateInc.map((r) => `era ${dateShort(iw.get(r.source.id)!.date)}`).join(', ')}). Se já caiu, ligue a entrada à renda em <button class="btn small" data-action="tab" data-value="renda">Renda</button>.`));
   if (noFatura) notes.push(callout('warn', `Falta a fatura do cartão com as compras de ${monthLabel(month)}${month >= today().slice(0, 7) ? ' (ela ainda vai fechar)' : ''}: o gasto no cartão deste mês ainda não aparece, então o gasto está menor e a sobra maior do que vão ser.`));
   const noDocs = !hasPeriod(data, month);
   if (noDocs) notes.push(callout('info', `Ainda não há fatura nem extrato de ${monthLabel(month)}: os gastos deste mês aparecem quando você importar os documentos dele.`));
@@ -299,13 +304,13 @@ function historyCard(data: AppData, month: string): string {
 
 function sourcesTable(data: AppData, house: Household): string {
   if (!house.incomes.length) return '<p class="muted">Nenhuma renda cadastrada ainda.</p>';
-  return `<div class="table-wrap"><table class="data house-sources"><thead><tr><th>Pessoa</th><th>Renda</th><th class="right">Valor por mês</th><th>Dia</th><th></th></tr></thead><tbody>${house.incomes
+  return `<div class="table-wrap"><table class="data house-sources"><thead><tr><th>Pessoa</th><th>Renda</th><th class="right">Valor por mês</th><th>Quando cai</th><th></th></tr></thead><tbody>${house.incomes
     .map(
       (s) => `<tr>
       <td><select data-action="inc-edit" data-field="person" data-key="${esc(s.id)}" aria-label="Pessoa">${personOptions(data, s.person)}</select></td>
       <td><input type="text" data-action="inc-edit" data-field="name" data-key="${esc(s.id)}" value="${esc(s.name)}" maxlength="60" aria-label="Nome da renda"></td>
       <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="inc-edit" data-field="amount" data-key="${esc(s.id)}" value="${money(s.amount)}" aria-label="Valor por mês de ${esc(s.name)}"></td>
-      <td><input type="number" min="1" max="31" data-action="inc-edit" data-field="day" data-key="${esc(s.id)}" value="${s.day ?? ''}" aria-label="Dia do mês" style="width:5em"></td>
+      <td>${whenSelect(`data-action="inc-edit" data-field="day" data-key="${esc(s.id)}"`, s.day, s.dayRule, 'Quando cai')}</td>
       <td class="right"><button class="btn small danger" data-action="inc-del" data-value="${esc(s.id)}">Remover</button></td>
     </tr>`,
     )
@@ -321,20 +326,20 @@ function addSourceForm(data: AppData): string {
     ${who}
     <label class="grow">Renda<input type="text" id="inc-name" placeholder="Salário, pensão, aluguel recebido…" maxlength="60"></label>
     <label>Valor por mês<input type="text" id="inc-amount" inputmode="decimal" placeholder="0,00"></label>
-    <label>Dia<input type="number" id="inc-day" min="1" max="31" placeholder="5" style="width:5em"></label>
+    <label>Quando cai${whenSelect('id="inc-day"', undefined, undefined, 'Quando cai')}</label>
     <div class="row-actions"><button class="btn primary" data-action="inc-add">Adicionar</button></div>
   </div>`;
 }
 
-function monthRows(rows: IncomeRow[]): string {
+function monthRows(rows: IncomeRow[], when: Map<string, IncomeWhen> = new Map()): string {
   if (!rows.length) return '';
   return `<div class="table-wrap"><table class="data house-income"><thead><tr><th>Renda</th><th class="right">Previsto</th><th class="right">Recebido</th><th>Situação</th></tr></thead><tbody>${rows
     .map(
       (r) => `<tr>
-      <td><div class="desc">${esc(r.source.name)}</div><div class="muted small">${esc(r.personName)}${r.txs.length ? ` · ${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)}`).join('; ')}` : ''}</div></td>
+      <td><div class="desc">${esc(r.source.name)}</div><div class="muted small">${esc(r.personName)}${when.get(r.source.id) ? ` · ${whenLabel(r.source.day, r.source.dayRule)}: ${dateShort(when.get(r.source.id)!.date)}` : ''}${r.txs.length ? ` · ${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)}`).join('; ')}` : ''}</div></td>
       <td class="num right">${brl(r.planned)}</td>
       <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="inc-received" data-key="${esc(r.source.id)}" value="${r.status === 'digitado' ? money(r.real) : ''}" placeholder="${r.status === 'extrato' ? money(r.real) : 'digitar'}" aria-label="Recebido de ${esc(r.source.name)}"></td>
-      <td>${badge(r.status === 'previsto' ? 'muted' : 'good', STATUS_TEXT[r.status])}</td>
+      <td>${when.get(r.source.id)?.late ? badge('warn', `não caiu (era ${dateShort(when.get(r.source.id)!.date)})`) : badge(r.status === 'previsto' ? 'muted' : 'good', STATUS_TEXT[r.status])}</td>
     </tr>`,
     )
     .join('')}</tbody></table></div>`;
@@ -371,7 +376,7 @@ export function renderIncome(host: HouseHost): string {
   if (!month) return `${head}<div class="stack">${setup}</div>`;
   const inc = houseView(data, month, rules(data)).income;
   const monthCard = `<section class="card"><header><h2>${monthLabel(month)}</h2><span class="sub">base do mês: <b class="num">${brl(inc.total)}</b>${inc.pending ? ` · ${brl(inc.pending)} ainda previsto` : ''}</span></header>
-    ${monthRows(inc.rows)}
+    ${monthRows(inc.rows, incomeWhen(data, month, inc, today()))}
     <p class="note">Sem nada digitado, vale o que foi achado no extrato; sem extrato, vale o previsto. Digite o recebido quando o salário não passa por um extrato importado.</p>
     ${inc.unconfirmed.length ? `<h3 class="sub-h">Entradas do extrato esperando você dizer o que são</h3><p class="muted small">Ainda não contam na renda: como ${plural(inc.rows.filter((r) => r.status === 'previsto').length, 'renda cadastrada ainda não foi encontrada', 'rendas cadastradas ainda não foram encontradas')} no extrato, uma destas pode ser ela, e contar as duas seria contar em dobro. Escolha o que cada uma é; nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.unconfirmed, '', 'Ainda não sei (por enquanto não conta)')}` : ''}
     ${inc.others.length ? `<h3 class="sub-h">Outras entradas do extrato</h3><p class="muted small">Contam na renda. Se alguma for uma renda cadastrada (ex.: o salário), escolha qual: nos próximos meses ela é reconhecida sozinha.</p>${groupsList(data, house, inc.others, '')}` : ''}
@@ -392,12 +397,12 @@ export function renderBills(host: HouseHost): string {
   const head = `<div class="page-head"><div><h1>Contas da casa</h1><div class="meta">O que precisa ser pago em cada mês, pelo vencimento. A conta fica “paga” sozinha quando o pagamento aparece no extrato ou na fatura.</div></div>${month ? host.monthPicker() : ''}</div>`;
   const rl = rules(data);
   const list = (house.bills ?? []).length
-    ? `<div class="table-wrap"><table class="data house-bill-list"><thead><tr><th>Conta</th><th class="right">Valor previsto</th><th>Dia</th><th>Vale de / até <span class="muted small">(opcional)</span></th><th>Trecho no extrato</th><th></th></tr></thead><tbody>${house
+    ? `<div class="table-wrap"><table class="data house-bill-list"><thead><tr><th>Conta</th><th class="right">Valor previsto</th><th>Vence</th><th>Vale de / até <span class="muted small">(opcional)</span></th><th>Trecho no extrato</th><th></th></tr></thead><tbody>${house
         .bills!.map(
           (b) => `<tr>
         <td><input type="text" data-action="bill-edit" data-field="name" data-key="${esc(b.id)}" value="${esc(b.name)}" maxlength="60" aria-label="Nome da conta"></td>
         <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="bill-edit" data-field="amount" data-key="${esc(b.id)}" value="${money(b.amount)}" aria-label="Valor de ${esc(b.name)}"></td>
-        <td><input type="number" min="1" max="31" data-action="bill-edit" data-field="day" data-key="${esc(b.id)}" value="${b.day ?? ''}" style="width:5em" aria-label="Dia do vencimento"></td>
+        <td>${whenSelect(`data-action="bill-edit" data-field="day" data-key="${esc(b.id)}"`, b.day, b.dayRule, 'Vencimento')}</td>
         <td><span class="row-actions"><span class="muted small">de</span><input type="month" data-action="bill-edit" data-field="from" data-key="${esc(b.id)}" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"${b.car ? ' title="Parcela do carro: já vale só da 1ª à última parcela"' : ''}><span class="muted small">até</span><input type="month" data-action="bill-edit" data-field="until" data-key="${esc(b.id)}" value="${esc(b.until ?? '')}" aria-label="Vale até"></span></td>
         <td><input type="text" data-action="bill-edit" data-field="match" data-key="${esc(b.id)}" value="${esc(b.match ?? '')}" placeholder="${b.keys.length ? `reconhecida pela loja` : 'ex.: ENEL'}" maxlength="80" aria-label="Trecho da descrição"></td>
         <td class="right"><button class="btn small danger" data-action="bill-del" data-value="${esc(b.id)}">Remover</button></td></tr>`,
@@ -406,7 +411,7 @@ export function renderBills(host: HouseHost): string {
     : '<p class="muted">Nenhuma conta cadastrada ainda.</p>';
   const form = `<div class="goal-form"><label class="grow">Conta<input type="text" id="bill-name" placeholder="Aluguel, luz, escola, plano de saúde…" maxlength="60"></label>
     <label>Valor<input type="text" id="bill-amount" inputmode="decimal" placeholder="0,00"></label>
-    <label>Dia<input type="number" id="bill-day" min="1" max="31" placeholder="10" style="width:5em"></label>
+    <label>Vence${whenSelect('id="bill-day"', undefined, undefined, 'Vencimento')}</label>
     <label>Trecho no extrato<input type="text" id="bill-match" placeholder="ex.: ENEL" maxlength="80"></label>
     <label>Vale de <span class="muted small">(opcional)</span><input type="month" id="bill-from"></label>
     <label>Até <span class="muted small">(opcional)</span><input type="month" id="bill-until"></label>
@@ -708,8 +713,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
         document.getElementById('inc-amount')?.focus();
         return fail('Digite o valor por mês (ex.: 3.500,00).');
       }
-      const day = Math.round(Number(val('inc-day')));
-      ensureHouse(data).incomes.push({ id: newId('r'), person, name: name.slice(0, 60), amount, ...(day >= 1 && day <= 31 ? { day } : {}) });
+      ensureHouse(data).incomes.push({ id: newId('r'), person, name: name.slice(0, 60), amount, ...parseWhen(val('inc-day')) });
       toast(`Renda “${name}” adicionada.`);
       return done(host);
     }
@@ -774,12 +778,12 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       const amount = parseMoney(val('bill-amount'));
       if (!name) return fail('Digite o nome da conta.');
       if (amount === null || amount < 0) return fail('Digite o valor previsto (ex.: 1.800,00).');
-      const day = Math.round(Number(val('bill-day')));
+      const when = parseWhen(val('bill-day'));
       const match = val('bill-match').trim().slice(0, 80);
       const from = /^\d{4}-\d{2}$/.test(val('bill-from')) ? val('bill-from') : '';
       const until = /^\d{4}-\d{2}$/.test(val('bill-until')) ? val('bill-until') : '';
       if (from && until && from > until) return fail('O “até” está antes do “vale de”.');
-      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...(day >= 1 && day <= 31 ? { day } : {}), ...(match ? { match } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}) });
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...when, ...(match ? { match } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}) });
       toast(`Conta “${name}” adicionada${from || until ? ` (vale ${from ? `de ${monthLabel(from)}` : ''}${until ? ` até ${monthLabel(until)}` : ''})` : ''}.`);
       return done(host);
     }
@@ -885,9 +889,9 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
         if (v === null || v < 0) toast('Valor inválido.', 'error');
         else s.amount = v;
       } else if (f === 'day') {
-        const d = Math.round(Number(el.value));
-        if (d >= 1 && d <= 31) s.day = d;
-        else delete s.day;
+        delete s.day;
+        delete s.dayRule;
+        Object.assign(s, parseWhen(el.value));
       }
       return done(host, true);
     }
@@ -956,9 +960,9 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
         if (v === null || v < 0) toast('Valor inválido.', 'error');
         else b.amount = v;
       } else if (f === 'day') {
-        const d = Math.round(Number(el.value));
-        if (d >= 1 && d <= 31) b.day = d;
-        else delete b.day;
+        delete b.day;
+        delete b.dayRule;
+        Object.assign(b, parseWhen(el.value));
       } else if (f === 'from' || f === 'until') {
         const m = el.value.trim();
         if (/^\d{4}-\d{2}$/.test(m)) b[f] = m;

@@ -145,6 +145,7 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
       name: (typeof s.name === 'string' ? s.name.trim().slice(0, 60) : '') || 'Renda',
       amount: s.amount,
       ...(isInt(s.day) && s.day >= 1 && s.day <= 31 ? { day: s.day } : {}),
+      ...(s.dayRule === 'util' || s.dayRule === 'ultimo' ? { dayRule: s.dayRule } : {}),
     }));
   const incomeIds = new Set(incomes.map((s) => s.id));
   const incomeKeys = Object.fromEntries(
@@ -172,6 +173,7 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
       amount: b.amount,
       keys: [...new Set((Array.isArray(b.keys) ? b.keys : []).filter((k): k is string => typeof k === 'string' && !!k).map((k) => k.slice(0, 120)))].slice(0, 20),
       ...(isInt(b.day) && b.day >= 1 && b.day <= 31 ? { day: b.day } : {}),
+      ...(b.dayRule === 'util' || b.dayRule === 'ultimo' ? { dayRule: b.dayRule } : {}),
       ...(str(b.match, 80) ? { match: str(b.match, 80) } : {}),
       ...(str(b.car, 40) ? { car: str(b.car, 40) } : {}),
       ...(typeof b.from === 'string' && /^\d{4}-\d{2}$/.test(b.from) ? { from: b.from } : {}),

@@ -13,6 +13,7 @@ import { avgSinceFirst, basePeriods, hasPeriod, monthPeriods, monthView } from '
 import { personName } from './people.ts';
 import { addMonths, norm, pad2, sum } from './text.ts';
 import { loanRange } from './car.ts';
+import { expectedDate } from './businessday.ts';
 import { billMatches, ensureHouse, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
 
 // ---------------------------------------------------------------------------
@@ -117,7 +118,8 @@ export function billsView(data: AppData, period: string, today: string, rules: R
     const paid = sum(found.map((t) => t.amount));
     // parcela do carro sem dia: vence no dia da 1ª parcela
     const loanFirst = bill.day ? undefined : billCar(data, bill)?.loan?.first;
-    const dueDate = dueDateOf(period, bill.day ?? (loanFirst ? Number(loanFirst.slice(8, 10)) : undefined));
+    // dia fixo em fim de semana ou feriado vence no próximo dia útil; ou a regra "N-ésimo / último dia útil"
+    const dueDate = expectedDate(period, bill.day ?? (loanFirst ? Number(loanFirst.slice(8, 10)) : undefined), bill.dayRule, true);
     const mark = marks[bill.id];
     let state: BillState;
     if (mark === true || (mark !== false && found.length)) state = 'paga';
@@ -384,4 +386,27 @@ export function targetsFromReal(data: AppData, rules: Rule[] = parseRules(data.r
   }
   const s = Math.round((sum(saved) / months.length) * 100);
   return { targets, months, ...(s > 0 ? { saved: s } : {}) };
+}
+
+export interface IncomeWhen {
+  /** data esperada no mês (dia fixo, N-ésimo ou último dia útil) */
+  date: string;
+  /** já passou da data, o extrato do mês cobre essa data e a renda não apareceu nele nem foi digitada */
+  late: boolean;
+}
+
+/** Quando cada renda cadastrada cai no mês e se está atrasada (só acusa com extrato que cobre a data). */
+export function incomeWhen(data: AppData, period: string, inc: HouseIncome, today: string): Map<string, IncomeWhen> {
+  const extratos = data.statements.filter((s) => s.kind === 'extrato' && s.period === period && s.source !== 'manual');
+  const covered = extratos.reduce((m, s) => {
+    const end = s.endDate ?? s.txs.reduce((x, t) => (t.date > x ? t.date : x), '');
+    return end > m ? end : m;
+  }, '');
+  const out = new Map<string, IncomeWhen>();
+  for (const r of inc.rows) {
+    const date = expectedDate(period, r.source.day, r.source.dayRule);
+    if (!date) continue;
+    out.set(r.source.id, { date, late: r.status === 'previsto' && today > date && covered >= date });
+  }
+  return out;
 }

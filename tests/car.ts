@@ -8,6 +8,7 @@ import { carPlannedMonth, projection } from '../src/core/projection.ts';
 import { ensureHouse, houseView, isFixed } from '../src/core/house.ts';
 import type { AppData, Car } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
+import { expectedDate, lastBusinessDay, nextBusinessDay, nthBusinessDay, parseWhen, whenValue } from '../src/core/businessday.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -296,6 +297,33 @@ test('Próximos meses inclui as contas da casa (com vale de/até); gasto único 
   t.oneOffs = [{ id: 'o1', name: 'Cama', amount: 30000, date: '2026-12-10' }, { id: 'o2', name: 'Coleira', amount: 5000, date: '2027-01-10' }];
   assertEq(carAccum(d, t, '2027-02-01').oneOffs, 5000, 'só o que é a partir de jan/2027');
   assertEq(carAccum(d, t, '2027-02-01').from, '2027-01');
+});
+
+test('dias úteis: último, 5º, feriados móveis e vencimento no fim de semana', () => {
+  assertEq(lastBusinessDay('2026-12'), '2026-12-31', 'qui 31/12');
+  assertEq(lastBusinessDay('2027-01'), '2027-01-29', 'sex 29/01 (31 é domingo)');
+  assertEq(nthBusinessDay('2027-01', 5), '2027-01-08', '1º é feriado; 4,5,6,7,8');
+  assertEq(lastBusinessDay('2027-03'), '2027-03-31');
+  assertEq(nextBusinessDay('2027-02-08'), '2027-02-10', 'Carnaval 2027: 8 e 9/02');
+  assertEq(nextBusinessDay('2027-03-26'), '2027-03-29', 'Sexta Santa 26/03/2027');
+  assertEq(nextBusinessDay('2026-11-20'), '2026-11-23', 'Consciência Negra (sexta)');
+  assertEq(expectedDate('2027-05', 1, undefined, true), '2027-05-03', 'dia 1 (feriado, sábado) → segunda');
+  assertEq(expectedDate('2027-05', 1), '2027-05-01', 'sem roll fica no dia');
+  assertEq(parseWhen('u5'), { day: 5, dayRule: 'util' });
+  assertEq(parseWhen('ult'), { dayRule: 'ultimo' });
+  assertEq(parseWhen('d40'), {});
+  assertEq(whenValue(5, 'util'), 'u5');
+});
+
+test('conta com dia no fim de semana vence no próximo dia útil; renda no último dia útil; regra salva', () => {
+  const d = data();
+  const house = ensureHouse(d);
+  house.bills = [{ id: 'c:a', name: 'Aluguel', amount: 180000, keys: [], day: 31 }, { id: 'c:b', name: 'Condomínio', amount: 60000, keys: [], day: 5, dayRule: 'util' }];
+  const v = billsView(d, '2027-01', '2027-01-02');
+  assertEq(v.rows.find((r) => r.bill.id === 'c:a')!.dueDate, '2027-02-01', '31/01/2027 é domingo');
+  assertEq(v.rows.find((r) => r.bill.id === 'c:b')!.dueDate, '2027-01-08');
+  const kept = sanitize(JSON.parse(JSON.stringify(d)));
+  assertEq(kept.house!.bills!.find((b) => b.id === 'c:b')!.dayRule, 'util');
 });
 
 test('Próximos meses usa a renda cadastrada (mesma base do Painel), não só a que apareceu no extrato', () => {

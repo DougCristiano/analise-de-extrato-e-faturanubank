@@ -2,6 +2,8 @@
 // Convenção de sinal: positivo = dinheiro gasto (compra/encargo/saída do extrato);
 // negativo = estorno, pagamento de fatura, entrada no extrato.
 
+import type { DayRule } from './businessday.ts';
+
 export type DocKind = 'fatura' | 'extrato';
 
 export type TxType =
@@ -215,8 +217,10 @@ export interface IncomeSource {
   name: string;
   /** valor previsto por mês, em centavos */
   amount: number;
-  /** dia do mês em que costuma cair (1–31) */
+  /** dia do mês em que costuma cair (1–31); com dayRule "util", é o N do "N-ésimo dia útil" */
   day?: number;
+  /** "util" = N-ésimo dia útil; "ultimo" = último dia útil do mês; sem = dia fixo */
+  dayRule?: DayRule;
 }
 
 export interface Household {
@@ -251,8 +255,10 @@ export interface Bill {
   name: string;
   /** valor previsto, em centavos */
   amount: number;
-  /** dia do vencimento */
+  /** dia do vencimento (dia fixo cai para o próximo dia útil); com dayRule "util", é o N do "N-ésimo dia útil" */
   day?: number;
+  /** "util" = N-ésimo dia útil; "ultimo" = último dia útil do mês; sem = dia fixo */
+  dayRule?: DayRule;
   /** chaves dos estabelecimentos que pagam esta conta */
   keys: string[];
   /** trecho da descrição que identifica o pagamento (opcional) */
