@@ -663,3 +663,6 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
 .menu-toggles label { display: inline-flex; gap: 6px; align-items: center; }
 .deposit-sum{font-size:1.05rem;margin:.25rem 0 .75rem;overflow-wrap:anywhere}
 .house-split td.nowrap,.house-split .check{white-space:nowrap}
+
+details.how > summary { cursor: pointer; color: var(--text-2); font-size: 13px; font-weight: 550; margin: 4px 0; }
+details.how[open] > summary { margin-bottom: 6px; }
