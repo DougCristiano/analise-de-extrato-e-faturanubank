@@ -394,7 +394,7 @@ export function renderBills(host: HouseHost): string {
     <label>Trecho no extrato<input type="text" id="bill-match" placeholder="ex.: ENEL" maxlength="80"></label>
     <div class="row-actions"><button class="btn primary" data-action="bill-add">Adicionar</button></div></div>`;
   const setup = `<section class="card"><header><h2>Contas cadastradas</h2></header>${list}<h3 class="sub-h">Nova conta</h3>${form}
-    <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.</p></section>`;
+    <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. Sem trecho (nem loja), a conta não fica “paga” sozinha: use “Marcar paga”. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.</p></section>`;
   if (!month) return `${head}<div class="stack">${setup}</div>`;
   const b = billsView(data, month, today(), rl);
   const markBtn = (r: (typeof b.rows)[number]) =>

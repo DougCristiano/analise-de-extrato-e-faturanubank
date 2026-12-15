@@ -169,7 +169,7 @@ function trackCreate(data: AppData): string {
     <div class="stack"><section class="card"><div class="filters exp-filters">
       ${field('Começar com', `<select id="track-tpl">${Object.entries(TRACK_TEMPLATES).map(([k, t]) => `<option value="${k}">${esc(t.label)} (${esc(t.hint)})</option>`).join('')}</select>`)}
       ${field('Nome', `<input type="text" id="track-name" maxlength="60" placeholder="ex.: Cachorros">`, 'vazio: o nome do modelo')}
-      ${field('Acompanhar desde', `<input type="month" id="track-since" value="${first}">`, 'os gastos dos documentos entram a partir deste mês')}
+      ${field('Acompanhar desde', `<input type="month" id="track-since" value="">`, `vazio: a partir do primeiro mês com gasto desta aba nos documentos (ou deste mês, se não houver)${first ? `; documentos desde ${monthLabel(first)}` : ''}`)}
     </div>
     <div class="row-actions"><button class="btn primary" data-action="car-track-create">Criar aba</button>${(data.tracks ?? []).length ? '<button class="btn" data-action="car-track-cancel">Cancelar</button>' : ''}</div>
     <p class="note">Tudo pode ser mudado depois: nome, membros (ex.: cada cachorro), custos, valores e o que identifica cada gasto no extrato. As abas só mostram os gastos de outro jeito: nada muda no Painel, nas áreas ou nos orçamentos.</p></section></div>`;
@@ -267,7 +267,10 @@ function body(host: CarHost): string {
   if (!years.includes(ui.year)) ui.year = t.slice(0, 4);
   const ys = carSpan(data, car, `${ui.year}-01`, `${ui.year}-12`, rules);
   const byCost = new Map<string, { label: string; value: number; count: number }>();
+  const yearOne = car.oneOffs.filter((o) => o.date?.startsWith(ui.year) && (!car.kind || !begin || o.date.slice(0, 7) >= begin));
+  const yearOneTotal = sum(yearOne.map((o) => o.amount));
   for (const mm of ys.months) for (const r of mm.rows) if (r.real) byCost.set(r.id, { label: r.id === LOAN_ID ? 'Parcela' : r.id === OTHER_ID ? (isTrack() ? 'Outros' : 'Outros do carro') : r.name, value: (byCost.get(r.id)?.value ?? 0) + r.real, count: (byCost.get(r.id)?.count ?? 0) + 1 });
+  if (yearOneTotal) byCost.set('__one', { label: 'Gastos únicos', value: yearOneTotal, count: yearOne.length });
   const yearCard = `<section class="card"><header><h2>Ano</h2><select data-action="car-year" aria-label="Ano">${years.map((y) => `<option${y === ui.year ? ' selected' : ''}>${y}</option>`).join('')}</select></header>
     <div class="table-wrap"><table class="data"><thead><tr><th>Mês</th><th class="right">Previsto</th><th class="right">Real</th><th class="right">Diferença</th></tr></thead><tbody>
     ${ys.months
@@ -276,12 +279,9 @@ function body(host: CarHost): string {
         return `<tr><td><button class="btn small" data-action="car-month" data-value="${x.period}">${monthLabel(x.period)}</button></td><td class="num right">${x.planned ? brl(x.planned) : '<span class="muted">—</span>'}</td><td class="num right">${has ? brl(x.real) : `<span class="muted" title="${begin && x.period < begin ? `Antes do início ${noun()}` : 'Sem documentos neste mês'}">·</span>`}</td><td class="num right">${has ? totalDiff(x.rows) : ''}</td></tr>`;
       })
       .join('')}
-    </tbody><tfoot><tr><td><b>${ui.year}</b></td><td class="num right"><b>${brl(ys.planned)}</b></td><td class="num right"><b>${brl(ys.real)}</b></td><td class="num right muted small">${plural(ys.monthsWithReal, 'mês com real', 'meses com real')}</td></tr></tfoot></table></div>
+    </tbody><tfoot><tr><td><b>${ui.year}</b></td><td class="num right"><b>${brl(ys.planned)}</b></td><td class="num right"><b>${brl(ys.real)}</b></td><td class="num right muted small">${plural(ys.monthsWithReal, 'mês com real', 'meses com real')}</td></tr>
+    ${yearOne.length ? `<tr><td>Gastos únicos <span class="muted small">(${yearOne.map((o) => esc(o.name)).join(', ')})</span></td><td></td><td class="num right">${brl(yearOneTotal)}</td><td></td></tr><tr><td><b>Total de ${ui.year}</b></td><td></td><td class="num right"><b>${brl(ys.real + yearOneTotal)}</b></td><td class="muted small">meses + gastos únicos</td></tr>` : ''}</tfoot></table></div>
     ${byCost.size ? `<h3>Onde foi o dinheiro ${isTrack() ? 'desta aba' : 'do carro'} em ${ui.year}</h3>${hbars([...byCost.values()].sort((a, b) => b.value - a.value), { total: sum([...byCost.values()].map((b) => b.value)) })}` : ''}
-    ${(() => {
-      const one = car.oneOffs.filter((o) => o.date?.startsWith(ui.year) && (!car.kind || !begin || o.date.slice(0, 7) >= begin));
-      return one.length ? `<p class="note"><b>Gastos únicos em ${ui.year}: ${brl(sum(one.map((o) => o.amount)))}</b> (${one.map((o) => esc(o.name)).join(', ')}): não estão na tabela de meses, mas entram no acumulado.</p>` : '';
-    })()}
     <p class="note">· = mês sem fatura/extrato e sem valor digitado, ou antes do início ${noun()}${begin ? ` (${monthLabel(begin)})` : ''} (não conta no real). Clique num mês para abrir o previsto × real dele.</p></section>`;
 
   // recém-cadastrado ou editando: o cadastro vem primeiro; depois, fica no fim
@@ -347,6 +347,12 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
       const val = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
       const since = val('track-since');
       const t = newTrack(`t:${Date.now().toString(36)}`, val('track-tpl'), /^\d{4}-\d{2}$/.test(since) ? since : undefined, val('track-name'));
+      if (!t.created) {
+        // primeiro mês em que algo dos documentos cai nesta aba; sem nada, o mês de hoje
+        const rl = parseRules(data.rulesText).rules;
+        const hit = monthPeriods(data).sort().find((p) => carMonth(data, t, p, rl).real > 0);
+        t.created = hit ?? todayIso().slice(0, 7);
+      }
       (data.tracks ??= []).push(t);
       ui.mode = 'track';
       ui.track = t.id;
