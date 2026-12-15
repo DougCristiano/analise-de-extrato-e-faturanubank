@@ -170,6 +170,10 @@ test('painel: boleto da parcela “A classificar” vai para Automóvel; conta c
   assert(!isFixed(house, h.tx), 'sem conta, não é fixo');
   house.bills = [{ id: 'c:1', name: 'Financiamento', amount: 215000, keys: [], match: 'volkswagen' }];
   assert(isFixed(house, h.tx), 'pagamento da conta cadastrada é fixo');
+  const streaming = { ...h.tx, key: 'netflix', category: 'Streaming e apps', sub: false };
+  house.bills = [];
+  assert(isFixed(house, streaming), 'categoria fixa conta como fixo');
+  assert(!isFixed(house, streaming, { netflix: false }), 'desmarcado como assinatura: não fica fixo pela categoria');
 });
 
 test('parcela sem número de parcelas fica salva e entra todo mês; IPVA com valor fixo vence a %', () => {

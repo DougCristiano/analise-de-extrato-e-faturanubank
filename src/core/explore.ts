@@ -65,7 +65,8 @@ export interface ExploreResult {
   count: number;
   /** meses (AAAA-MM) com dados dentro do período */
   months: string[];
-  perMonth: number;
+  /** undefined: nenhum mês completo no período (sem documentos ou só mês sem a fatura). */
+  perMonth: number | undefined;
   /** meses do período sem fatura (fora da média por mês) */
   partial: string[];
   biggest?: ExploreRow;
@@ -91,7 +92,7 @@ export function allSpendRows(data: AppData, rules: Rule[] = parseRules(data.rule
         if (!value) continue;
         const area = areaOf(house.areas, t.category).id;
         const item = itemOf(house, area, t);
-        out.push({ tx: t, value, area, fixed: isFixed(house, t), source, ...(item ? { item } : {}) });
+        out.push({ tx: t, value, area, fixed: isFixed(house, t, data.subs), source, ...(item ? { item } : {}) });
       }
     }
   }
@@ -161,7 +162,7 @@ export function explore(data: AppData, f: ExploreFilter, all: ExploreRow[] = all
     total,
     count: rows.length,
     months,
-    perMonth: full.length ? Math.round(fullTotal / full.length) : months.length ? Math.round(total / months.length) : total,
+    perMonth: full.length ? Math.round(fullTotal / full.length) : undefined,
     partial,
     ...(rows.length ? { biggest: rows.reduce((a, b) => (b.value > a.value ? b : a)) } : {}),
     byCategory: bars(rows, (r) => r.tx.category, (k) => k),

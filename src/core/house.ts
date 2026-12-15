@@ -174,11 +174,13 @@ export function billMatches(bill: Bill, t: TxView): boolean {
   return m.length >= 3 && norm(`${t.raw} ${t.desc}`).includes(m);
 }
 
-export function isFixed(house: Household, t: TxView): boolean {
+export function isFixed(house: Household, t: TxView, subs?: Record<string, boolean>): boolean {
   const k = house.fixedKeys?.[t.key];
   if (k !== undefined) return k;
   if (t.sub) return true;
   if ((house.bills ?? []).some((b) => billMatches(b, t))) return true;
+  // desmarcado como assinatura pela pessoa: não vira fixo só pela categoria
+  if (subs?.[t.key] === false) return false;
   return fixedCats(house).includes(t.category);
 }
 
@@ -286,7 +288,7 @@ export function houseView(data: AppData, period: string, rules: Rule[] = parseRu
     const value = t.amount - othersShare(t.amount, t.note);
     if (!value) continue;
     const area = areaOf(house.areas, t.category).id;
-    const fixed = isFixed(house, t);
+    const fixed = isFixed(house, t, data.subs);
     const item = itemOf(house, area, t);
     txs.push({ tx: t, area, value, fixed, ...(item ? { item } : {}) });
     const r = rows.get(area)!;
