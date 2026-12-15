@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Conta marcada “vem no cartão” não soma de novo nas contas do mês (já está na fatura); aviso quando falta dinheiro no mês; total da divisão mostra 100% com a parte sem área.
 - Divisão do salário abre com 4 números do mês (depositar, contas a pagar, cartão × teto, livre) e os avisos do mês; explicações recolhidas em “Como funciona”; tela escondida não reabre pela seção.
 - Menu em 5 seções (Salário, Cartão e extrato, Contas, Guardado e abas, Configurações): só as telas da seção aberta aparecem; nenhuma tela saiu. O app abre na Divisão do salário.
 - Divisão do salário por área e por pessoa: a % de cada área vale para todos e cada pessoa põe esse pedaço da própria renda; tabela área × pessoa com o gasto do mês e a sobra, % editável na própria tabela.

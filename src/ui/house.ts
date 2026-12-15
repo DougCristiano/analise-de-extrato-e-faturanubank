@@ -160,7 +160,7 @@ function billBadge(state: BillState, pre: boolean): string {
 function billsMiniList(b: BillsView, data: AppData): string {
   if (!b.rows.length && !b.cards.length) return '<p class="muted">Nenhuma conta cadastrada. Cadastre aluguel, luz, escola… em Contas da casa.</p>';
   const open = [
-    ...b.rows.filter((r) => r.state !== 'paga').map((r) => ({ name: r.bill.name, value: r.value, state: r.state, due: r.dueDate, pre: !!r.bill.created && b.period < r.bill.created })),
+    ...b.rows.filter((r) => r.state !== 'paga' && !r.bill.onCard).map((r) => ({ name: r.bill.name, value: r.value, state: r.state, due: r.dueDate, pre: !!r.bill.created && b.period < r.bill.created })),
     ...b.cards.filter((c) => c.state !== 'paga').map((c) => ({ name: `Fatura do cartão${cardOwner(data, c.st)}`, value: c.due - c.paid, state: c.state, due: c.dueDate as string | undefined, pre: false })),
   ].sort((x, y) => ((x.due ?? '9999') < (y.due ?? '9999') ? -1 : (x.due ?? '9999') > (y.due ?? '9999') ? 1 : 0));
   return `<p><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta <b class="num">${brl(b.open)}</b>` : ' · tudo pago'}</p>
@@ -230,9 +230,9 @@ function monthNotes(data: AppData, month: string, v: ReturnType<typeof houseView
   for (const r of v.areas.filter((a) => a.level === 'over')) notes.push(callout('bad', `<b>${esc(r.area.name)}</b> passou da meta: ${brl(r.value)} (${rate(r.ofIncome)} da renda); a meta é ${fmtPct(r.area.target!)}% (${brl(Math.round((inc.total * r.area.target!) / 100))}), passou ${brl(r.value - Math.round((inc.total * r.area.target!) / 100))}.${r.area.id === OTHER_AREA && v.unclassified ? ' Parte disso é “A classificar”: classifique para ver em que área cada gasto entra.' : ''}`));
   for (const r of v.areas.filter((a) => a.level === 'warn')) notes.push(callout('warn', `<b>${esc(r.area.name)}</b> já está em ${rate(r.ofIncome)} da renda; a meta é ${fmtPct(r.area.target!)}%.`));
   if (house.saveTarget && inc.total > 0 && v.saved < (inc.total * house.saveTarget) / 100) notes.push(callout('warn', `Guardado no mês: ${brl(v.saved)} (${ofIncome(v.saved, inc.total)}); a meta é guardar ${fmtPct(house.saveTarget)}% da renda (${brl(Math.round((inc.total * house.saveTarget) / 100))}).`));
-  const late = bills.rows.filter((r) => r.state === 'atrasada').length + bills.cards.filter((c) => c.state === 'atrasada').length;
+  const late = bills.rows.filter((r) => r.state === 'atrasada' && !r.bill.onCard).length + bills.cards.filter((c) => c.state === 'atrasada').length;
   if (late) notes.push(callout('bad', `${plural(late, 'conta atrasada', 'contas atrasadas')} em ${monthLabel(month)}. <button class="btn small" data-action="tab" data-value="contas">Ver contas</button>`));
-  const unsure = bills.rows.filter((r) => r.state === 'sem extrato' && !(r.bill.created && month < r.bill.created)).length + bills.cards.filter((c) => c.state === 'sem extrato').length;
+  const unsure = bills.rows.filter((r) => !r.bill.onCard && r.state === 'sem extrato' && !(r.bill.created && month < r.bill.created)).length + bills.cards.filter((c) => c.state === 'sem extrato').length;
   if (unsure) notes.push(callout('warn', `${plural(unsure, 'conta já venceu', 'contas já venceram')} em ${monthLabel(month)} e não dá para confirmar o pagamento: falta o extrato do mês. Importe o extrato ou marque como paga. <button class="btn small" data-action="tab" data-value="contas">Ver contas</button>`));
   return notes;
 }
@@ -457,7 +457,7 @@ export function renderBills(host: HouseHost): string {
       due: r.dueDate ?? '9999',
       html: `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
       <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right" data-label="Previsto">${brl(r.bill.amount)}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
-      <td class="bill-state-cell"><div class="bill-state">${billBadge(r.state, !!r.bill.created && month < r.bill.created)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}</td></tr>`,
+      <td class="bill-state-cell">${r.bill.onCard ? `${badge('muted', 'vem na fatura do cartão')}<div class="muted small">não soma de novo: já está na fatura</div>` : `<div class="bill-state">${billBadge(r.state, !!r.bill.created && month < r.bill.created)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}`}</td></tr>`,
     })),
     ...b.cards.map((c) => ({
       due: c.dueDate,
@@ -512,7 +512,7 @@ export function renderPlan(host: HouseHost): string {
   const head = `<div class="page-head"><div><h1>Divisão do salário</h1><div class="meta">A renda do mês paga as contas, depois separa o guardado, e o resto vira o dinheiro de cada um.</div></div>${month ? host.monthPicker() : ''}</div>`;
   if (!month) return `${head}<div class="stack">${callout('info', 'Importe um documento ou cadastre a renda para planejar o mês.')}</div>`;
   const p = planView(data, month, today(), rules(data));
-  const personalPaid = sum(p.bills.rows.filter((r) => r.bill.payer && r.state === 'paga').map((r) => r.value));
+  const personalPaid = sum(p.bills.rows.filter((r) => r.bill.payer && !r.bill.onCard && r.state === 'paga').map((r) => r.value));
   const step = (label: string, value: number, sub: string, sign = '−') =>
     `<tr><td><b>${label}</b><div class="muted small">${sub}</div></td><td class="num right">${sign} ${brl(value)}</td><td class="num right muted">${ofIncome(value, p.income.total)}</td></tr>`;
   const flow = `<section class="card"><header><h2>${monthLabel(month)}</h2></header>
@@ -520,7 +520,7 @@ export function renderPlan(host: HouseHost): string {
       ${step('Renda do mês', p.income.total, p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'recebida', '')}
       ${step('Contas da casa', p.bills.total - p.personalBills, `${p.bills.paid - personalPaid ? `${brl(p.bills.paid - personalPaid)} já pagos` : 'nada pago ainda'}${p.bills.open - (p.personalBills - personalPaid) > 0 ? ` · ${brl(p.bills.open - (p.personalBills - personalPaid))} a pagar` : ''}${p.personalBills ? ' · sem as contas pessoais (estão no dinheiro pessoal)' : ''}${p.bills.missingCard ? ' · <b class="lvl-text lvl-warn">falta importar a fatura do cartão que vence neste mês: ela ainda não está aqui</b>' : ' · inclui a fatura que vence no mês'}`)}
       ${step('Guardar', p.saveGoal, house.saveTarget ? `meta de ${fmtPct(house.saveTarget)}% da renda · guardado de fato: ${brl(p.saved)}` : 'sem meta de guardar: defina em Guardado')}
-      ${step('Dinheiro pessoal de cada um', p.personalOut + p.personalBills, p.allowances.length ? `${p.personalBills ? `${brl(p.personalBills)} de contas pessoais (${p.bills.rows.filter((r) => r.bill.payer).map((r) => `${esc(r.bill.name)}, de ${esc(personName(data, r.bill.payer!))}`).join('; ')}) · ` : ''}depositar ${brl(p.depositTotal)} (${p.allowances.map((a) => `${esc(a.personName)} ${brl(a.deposit)}`).join(' · ')})${p.personalOut > p.depositTotal ? ` · ${brl(p.personalOut - p.depositTotal)} já saiu da conta da casa (débito/Pix)` : ''}${p.allowances.some((a) => a.inBills) ? ` · ${brl(sum(p.allowances.map((a) => a.inBills)))} já está na fatura do cartão da casa (nas contas)` : ''}` : 'nenhum combinado de dinheiro pessoal')}
+      ${step('Dinheiro pessoal de cada um', p.personalOut + p.personalBills, p.allowances.length ? `${p.personalBills ? `${brl(p.personalBills)} de contas pessoais (${p.bills.rows.filter((r) => r.bill.payer && !r.bill.onCard).map((r) => `${esc(r.bill.name)}, de ${esc(personName(data, r.bill.payer!))}`).join('; ')}) · ` : ''}depositar ${brl(p.depositTotal)} (${p.allowances.map((a) => `${esc(a.personName)} ${brl(a.deposit)}`).join(' · ')})${p.personalOut > p.depositTotal ? ` · ${brl(p.personalOut - p.depositTotal)} já saiu da conta da casa (débito/Pix)` : ''}${p.allowances.some((a) => a.inBills) ? ` · ${brl(sum(p.allowances.map((a) => a.inBills)))} já está na fatura do cartão da casa (nas contas)` : ''}` : 'nenhum combinado de dinheiro pessoal')}
       <tr><td><b>${p.free >= 0 ? 'Livre' : 'Faltou'}</b><div class="muted small">o que sobra de fato no mês: renda − contas − guardar − dinheiro pessoal${p.allowances.length ? '' : ' (as % das áreas não entram aqui: o gasto delas vem nas contas e na fatura)'}</div></td><td class="num right"><b>${brl(p.free)}</b></td><td class="num right">${badge(p.free >= 0 ? 'good' : 'bad', ofIncome(Math.abs(p.free), p.income.total))}</td></tr>
     </tbody></table></div>
     <p class="note">Quanto guardar por mês e a meta da reserva ficam em <button class="btn small" data-action="tab" data-value="guardado">Guardado</button>.</p>
@@ -562,7 +562,7 @@ export function renderPlan(host: HouseHost): string {
     ${
       sv.people.length
         ? `<div class="table-wrap"><table class="data house-split"><thead><tr><th>Área</th><th>%</th>${sv.people.map((p) => `<th class="right">${esc(p.name)}<div class="muted small">${brl(p.income)} <button class="btn small" data-action="tab" data-value="renda" title="Editar a renda">editar</button></div></th>`).join('')}<th class="right">Total<div class="muted small">${brl(sv.income)}</div></th><th class="right">Gasto em ${monthLabel(month)}</th><th class="right">Sobra</th></tr></thead><tbody>${splitRows}</tbody>
-      <tfoot><tr><td><b>Total</b></td><td class="num"><b>${fmtPct(sv.pctTotal)}%</b></td>${sv.people.map((p) => `<td class="num right">${brl(p.income)}</td>`).join('')}<td class="num right">${brl(sv.income)}</td><td colspan="2"></td></tr></tfoot></table></div>`
+      <tfoot><tr><td><b>Total</b>${sv.pctTotal > 0 && sv.pctTotal < 100 ? `<div class="muted small">${fmtPct(sv.pctTotal)}% com área</div>` : ''}</td><td class="num"><b>${fmtPct(Math.max(100, sv.pctTotal))}%</b></td>${sv.people.map((p) => `<td class="num right">${brl(p.income)}</td>`).join('')}<td class="num right">${brl(sv.income)}</td><td colspan="2"></td></tr></tfoot></table></div>`
         : ''
     }
     <p class="note"><button class="btn small" data-action="targets-suggest">Sugerir %</button> <button class="btn small" data-action="tab" data-value="areas">Categorias de cada área</button></p>
@@ -669,6 +669,7 @@ export function renderPlan(host: HouseHost): string {
     .join('');
   // sem o "Primeiros passos" (fica no Painel)
   const alertsTop = monthNotes(data, month, houseView(data, month, rules(data)), p.bills, rules(data)).slice(1).filter(Boolean);
+  if (p.free < 0) alertsTop.unshift(callout('bad', `<b>Faltam ${brl(-p.free)}</b> em ${monthLabel(month)}: contas, guardar e dinheiro pessoal passam da renda do mês. Baixe alguma % na tabela abaixo ou reveja as contas.`));
   const alertsHtml = alertsTop.length > 3 ? `${alertsTop.slice(0, 3).join('')}<details class="how"><summary>Mais ${plural(alertsTop.length - 3, 'aviso', 'avisos')}</summary>${alertsTop.slice(3).join('')}</details>` : alertsTop.join('');
   const depRows = pv.rows.filter((r) => r.allowance !== undefined);
   const strip = `<div class="grid kpis">

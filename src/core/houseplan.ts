@@ -146,8 +146,10 @@ export function billsView(data: AppData, period: string, today: string, rules: R
       const state: BillState = due === 0 || paid >= due - 100 ? 'paga' : today > st.dueDate! ? (hasExtrato || cardPayInFatura > 0 ? 'atrasada' : 'sem extrato') : 'a pagar';
       return { st, due, estimated: !!d?.estimated, paid, state, dueDate: st.dueDate! };
     });
-  const total = sum(rows.map((r) => r.value)) + sum(cards.map((c) => c.due));
-  const paid = sum(rows.filter((r) => r.state === 'paga').map((r) => r.value)) + sum(cards.map((c) => Math.min(c.paid, c.due)));
+  // conta que vem no cartão já está dentro da fatura: não soma de novo
+  const own = rows.filter((r) => !r.bill.onCard);
+  const total = sum(own.map((r) => r.value)) + sum(cards.map((c) => c.due));
+  const paid = sum(own.filter((r) => r.state === 'paga').map((r) => r.value)) + sum(cards.map((c) => Math.min(c.paid, c.due)));
   const faturas = data.statements.filter((s) => s.kind === 'fatura' && s.dueDate);
   const missingCard = !cards.length && faturas.some((s) => s.dueDate!.slice(0, 7) < period) && period <= addMonths(today.slice(0, 7), 1);
   return { period, rows, cards, total, paid, open: total - paid, missingCard };
@@ -238,7 +240,7 @@ export function planView(data: AppData, period: string, today: string, rules: Ru
   const depositTotal = sum(allowances.map((a) => a.deposit));
   // o pessoal no cartão da casa já está na fatura (nas contas); o resto do combinado (depósito + débito/Pix na conta da casa) sai aqui
   const personalOut = sum(allowances.map((a) => a.allowance.amount - a.inBills));
-  const personalBills = sum(bills.rows.filter((r) => r.bill.payer).map((r) => r.value));
+  const personalBills = sum(bills.rows.filter((r) => r.bill.payer && !r.bill.onCard).map((r) => r.value));
   const sv = splitView(data, period, rules);
   const due = sum(bills.cards.map((c) => c.due));
   return {

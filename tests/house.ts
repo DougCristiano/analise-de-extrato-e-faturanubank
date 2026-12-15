@@ -451,4 +451,14 @@ test('divisão por área e pessoa: mesma % para todos, valor pela renda; área d
   assertEq([kept.areas.find((a) => a.id === 'pessoal')!.personal, kept.bills![0].payer, kept.bills![0].onCard, kept.personalOnCard, kept.cardExtra], [true, 'p3', true, ['p2'], 150000]);
 });
 
+test('conta que vem no cartão não soma de novo nas contas do mês (já está na fatura)', () => {
+  const data = twoMonths();
+  const h = data.house!;
+  h.bills = [{ id: 'c1', name: 'Internet', amount: 10000, keys: [], onCard: true }, { id: 'c2', name: 'Aluguel', amount: 180000, keys: [] }];
+  const b = billsView(data, '2026-12', '2026-12-01');
+  const card = b.cards.reduce((s, c) => s + c.due, 0);
+  assertEq(b.total, 180000 + card, 'internet fica de fora do total');
+  assertEq(b.rows.length, 2, 'mas continua na lista');
+});
+
 await done();
