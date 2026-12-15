@@ -14,7 +14,7 @@ import { esc, installTooltip, toast } from './ui/dom.ts';
 import { AREAS_ICON, BILLS_ICON, CASH_TABS, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
-import { CAR_ICON, carAction, carChange, renderCar } from './ui/car.ts';
+import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
 import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
@@ -25,7 +25,7 @@ import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/up
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
-type Tab = 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras';
+type Tab = 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras' | 'aba';
 
 const TAB_LABELS: Record<Tab, string> = {
   casa: 'Painel da casa',
@@ -51,6 +51,7 @@ const TAB_LABELS: Record<Tab, string> = {
   transacoes: 'Transações',
   historico: 'Arquivos importados',
   regras: 'Configurações',
+  aba: 'Aba personalizada',
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -236,6 +237,7 @@ const NAV_ICONS: Record<Tab, string> = {
   ano: YEAR_ICON,
   explorar: EXPLORE_ICON,
   carro: CAR_ICON,
+  aba: TRACK_ICON,
   renda: INCOME_ICON,
   contas: BILLS_ICON,
   plano: PLAN_ICON,
@@ -298,6 +300,7 @@ function render(): void {
     </div>
     <nav class="nav" aria-label="Seções">
       <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('guardado')}${navItem('areas')}${navItem('carro')}${navItem('familia')}${navItem('lancamentos')}</div>
+      <div class="nav-group"><div class="nav-title">Minhas abas</div>${trackNav(data, tab)}</div>
       <div class="nav-group"><div class="nav-title">Análise</div>${navItem('ano')}${navItem('explorar')}${navItem('projecao')}</div>
       ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Fatura ou extrato aberto</div><select class="doc-select" data-action="select-doc" aria-label="Fatura ou extrato aberto">${docOptions}</select>${docNav}</div>` : ''}
       <div class="nav-group"><div class="nav-title">Mais</div>${navItem('historico')}${navItem('regras')}${navItem('inicio')}${navItem('orcamentos')}${navItem('metas')}${navItem('assistente')}</div>
@@ -335,6 +338,7 @@ function renderTab(st: Statement | undefined): string {
   if (tab === 'ano') return renderYear(host);
   if (tab === 'explorar') return renderExplore(host);
   if (tab === 'carro') return renderCar(host);
+  if (tab === 'aba') return renderTrack(host);
   if (tab === 'renda') return renderIncome(host);
   if (tab === 'contas') return renderBills(host);
   if (tab === 'plano') return renderPlan(host);

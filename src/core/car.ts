@@ -132,7 +132,7 @@ export function assignTxs(car: Car, txs: HouseTx[]): Map<string, HouseTx[]> {
     else {
       const c = withMatch.find((x) => matches(text, x.match) && (!x.cats.length || x.cats.includes(cat))) ?? byCat.find((x) => x.cats.includes(cat));
       if (c) push(c.id, h);
-      else if (CAR_CATS.includes(cat)) push(OTHER_ID, h);
+      else if ((car.otherCats ?? (car.kind ? [] : CAR_CATS)).includes(cat) || matches(text, car.otherMatch)) push(OTHER_ID, h);
     }
   }
   return out;
@@ -181,7 +181,7 @@ export function carMonth(data: AppData, car: Car, p: string, rules: Rule[] = par
     rows.push(row(LOAN_ID, 'Parcela do financiamento', lp, lp?.n));
   }
   for (const c of car.costs) rows.push(row(c.id, c.name, costPlanned(car, c, p)));
-  rows.push(row(OTHER_ID, 'Outros do carro (pedágio, estacionamento, oficina…)', undefined));
+  rows.push(row(OTHER_ID, car.kind ? 'Outros' : 'Outros do carro (pedágio, estacionamento, oficina…)', undefined));
   const shown = rows.filter((r) => r.planned || r.real || r.manual !== undefined || r.id !== OTHER_ID);
   return {
     period: p,
@@ -320,7 +320,7 @@ export function missingInfo(car: Car): string[] {
   const out: string[] = [];
   if (car.loan && !car.loan.first) out.push('data da 1ª parcela');
   if (car.loan && !car.loan.count) out.push('número de parcelas');
-  if (!car.pickup) out.push('data de retirada (garantia e revisões)');
+  if (!car.pickup && !car.kind) out.push('data de retirada (garantia e revisões)');
   for (const c of car.costs) {
     if (costAmount(car, c) === undefined) out.push(`valor de ${c.name}`);
     else if (Math.max(1, c.every) > 1 && !costStart(car, c)) out.push(`mês de ${c.name}`);
@@ -393,4 +393,52 @@ export function loanCandidates(data: AppData): LoanCandidate[] {
       }
     }
   return [...out.values()].map(({ periods, ...c }) => ({ ...c, months: periods.size })).sort((a, b) => b.months - a.months || (a.date < b.date ? 1 : -1));
+}
+
+/** Modelos de aba personalizada. */
+export const TRACK_TEMPLATES: Record<string, { label: string; hint: string; name: string; otherCats: string[]; costs: CarCost[] }> = {
+  pets: {
+    label: 'Animais de estimação',
+    hint: 'ração, banho e tosa, veterinário, vacinas, vermífugo e antipulgas',
+    name: 'Cachorros',
+    otherCats: ['Pets e veterinário'],
+    costs: [
+      { id: 'racao', name: 'Ração', every: 1, cats: [], match: 'racao|ração' },
+      { id: 'banho', name: 'Banho e tosa', every: 1, cats: [], match: 'banho|tosa' },
+      { id: 'vet', name: 'Veterinário', every: 1, cats: [], match: 'veterin|clinica vet|hospital vet' },
+      { id: 'vacina', name: 'Vacinas', every: 12, cats: [], match: 'vacina' },
+      { id: 'vermifugo', name: 'Vermífugo', every: 3, cats: [], match: 'vermifug' },
+      { id: 'antipulgas', name: 'Antipulgas', every: 3, cats: [], match: 'antipulga|bravecto|nexgard|simparic|credeli' },
+    ],
+  },
+  blank: { label: 'Em branco', hint: 'você cria os custos', name: 'Nova aba', otherCats: [], costs: [] },
+};
+
+/** Aba personalizada nova a partir de um modelo. Acompanha desde `since` (AAAA-MM). */
+export function newTrack(id: string, template: string, since?: string, name?: string): Car {
+  const t = TRACK_TEMPLATES[template] ?? TRACK_TEMPLATES.blank;
+  return {
+    id,
+    name: (name?.trim() || t.name).slice(0, 60),
+    kind: 'track',
+    ...(since ? { created: since } : {}),
+    costs: t.costs.map((c) => ({ ...c, cats: [...c.cats] })),
+    oneOffs: [],
+    otherCats: [...t.otherCats],
+  };
+}
+
+/** Previsto e real do mês separados por membro (custos sem membro ficam em "Geral"). */
+export function byMember(car: Car, m: CarMonth): { who: string; planned: number; real: number }[] {
+  if (!car.members?.length) return [];
+  const whoOf = new Map(car.costs.map((c) => [c.id, c.who && car.members!.includes(c.who) ? c.who : '']));
+  const out = new Map<string, { who: string; planned: number; real: number }>();
+  for (const r of m.rows) {
+    const w = whoOf.get(r.id) ?? '';
+    const o = out.get(w) ?? { who: w, planned: 0, real: 0 };
+    o.planned += r.planned?.value ?? 0;
+    o.real += r.real ?? 0;
+    out.set(w, o);
+  }
+  return [...car.members.map((w) => out.get(w) ?? { who: w, planned: 0, real: 0 }), ...(out.has('') ? [out.get('')!] : [])];
 }

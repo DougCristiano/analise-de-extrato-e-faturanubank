@@ -113,8 +113,10 @@ export function sanitize(raw: unknown): AppData {
     }))
     .slice(0, 50);
   if (saved.length) base.savedFilters = saved;
-  const cars = sanitizeCars(o.cars);
+  const cars = sanitizeCars(o.cars).filter((c) => !c.kind);
   if (cars.length) base.cars = cars;
+  const tracks = sanitizeCars(o.tracks).map((c) => ({ ...c, kind: 'track' as const }));
+  if (tracks.length) base.tracks = tracks;
   return base;
 }
 
@@ -280,6 +282,7 @@ export function sanitizeCars(raw: unknown): Car[] {
           ...(typeof x.afterPickup === 'number' && Number.isInteger(x.afterPickup) && x.afterPickup >= 0 && x.afterPickup <= 240 ? { afterPickup: x.afterPickup } : {}),
           ...(typeof x.splits === 'number' && Number.isInteger(x.splits) && x.splits >= 1 && x.splits <= 12 ? { splits: x.splits } : {}),
           ...(str(x.match, 120) ? { match: str(x.match, 120) } : {}),
+          ...(str(x.who, 60) ? { who: str(x.who, 60) } : {}),
         }));
       const oneOffs: CarOneOff[] = (Array.isArray(c.oneOffs) ? c.oneOffs : [])
         .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof x.id === 'string' && isCents(x.amount))
@@ -317,6 +320,10 @@ export function sanitizeCars(raw: unknown): Car[] {
         ...(Object.keys(actual).length ? { actual } : {}),
         ...(isCents(c.reserveMin) ? { reserveMin: c.reserveMin } : {}),
         ...(isCents(c.reserveMax) ? { reserveMax: c.reserveMax } : {}),
+        ...(c.kind === 'track' ? { kind: 'track' as const } : {}),
+        ...(Array.isArray(c.otherCats) ? { otherCats: [...new Set(c.otherCats.filter((k): k is string => typeof k === 'string' && !!k.trim()).map((k) => k.trim().slice(0, 80)))].slice(0, 20) } : {}),
+        ...(str(c.otherMatch, 120) ? { otherMatch: str(c.otherMatch, 120) } : {}),
+        ...(Array.isArray(c.members) && c.members.some((k) => typeof k === 'string' && k.trim()) ? { members: [...new Set(c.members.filter((k): k is string => typeof k === 'string' && !!k.trim()).map((k) => k.trim().slice(0, 60)))].slice(0, 20) } : {}),
       };
     });
 }

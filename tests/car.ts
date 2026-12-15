@@ -1,7 +1,7 @@
 // Testes do Meu carro: previsto de cada mês, real vindo do extrato, parcelas, garantia e informações que faltam.
 import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
-import { carAccum, carMonth, carSpan, costPlanned, loanCandidates, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
+import { byMember, carAccum, carMonth, newTrack, carSpan, costPlanned, loanCandidates, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
 import { sanitize } from '../src/ui/storage.ts';
 import { addLoanBill, billsView, loansWithoutBill } from '../src/core/houseplan.ts';
 import { carPlannedMonth, projection } from '../src/core/projection.ts';
@@ -231,6 +231,55 @@ test('conta com “vale de / até”; sugestão de financiamento; parcela nas co
   assert(addLoanBill(d, k.id, '2026-12') !== null, 'inclui a parcela');
   assertEq(loansWithoutBill(d, ensureHouse(d)).length, 0, 'depois de incluir, não sugere de novo');
   assertEq(addLoanBill(d, k.id, '2026-12'), null, 'não duplica');
+});
+
+test('aba personalizada (cachorros): custos por texto, Outros por categoria, membros e salvar', () => {
+  const d = emptyData();
+  d.statements.push(
+    parseCsvBytes(
+      enc(
+        [
+          'Data,Valor,Identificador,Descrição',
+          '03/03/2027,-189.90,p1,Compra no débito - CASA DE RACAO BOM PRECO',
+          '08/03/2027,-90.00,p2,Compra no débito - PET SHOP BANHO E TOSA AMIGO',
+          '12/03/2027,-250.00,p3,Compra no débito - CLINICA VETERINARIA PATA',
+          '15/03/2027,-79.90,p4,Compra no débito - PETZ LOJA 12',
+          '20/03/2027,-300.00,p5,Compra no débito - SUPERMERCADO EXTRA',
+        ].join('\n'),
+      ),
+      'NU_1_01MAR2027_31MAR2027.csv',
+    ),
+  );
+  const t = newTrack('t:1', 'pets', '2027-01');
+  assertEq(t.kind, 'track');
+  t.costs.find((c) => c.id === 'racao')!.amount = 20000;
+  t.costs.find((c) => c.id === 'vacina')!.amount = 36000;
+  t.costs.find((c) => c.id === 'vacina')!.start = '2027-05';
+  t.members = ['Thor', 'Mel'];
+  t.costs.find((c) => c.id === 'vet')!.who = 'Thor';
+  const m = carMonth(d, t, '2027-03');
+  const real = (id: string) => m.rows.find((r) => r.id === id)?.real;
+  assertEq(real('racao'), 18990, 'ração pelo texto');
+  assertEq(real('banho'), 9000, 'banho pelo texto');
+  assertEq(real('vet'), 25000, 'veterinário pelo texto');
+  assertEq(real('outros'), 7990, 'Petz sem custo cai em Outros pela categoria');
+  assertEq(m.real, 18990 + 9000 + 25000 + 7990, 'o mercado não entra');
+  assertEq(m.planned, 20000, 'vacina só em maio');
+  assertEq(carMonth(d, t, '2027-05').planned, 56000);
+  assert(missingInfo(t).every((x) => !x.includes('retirada')), 'aba não pede data de retirada');
+  const bm = byMember(t, m);
+  assertEq(bm.find((x) => x.who === 'Thor')!.real, 25000);
+  assertEq(bm.find((x) => x.who === 'Mel')!.real, 0);
+  assertEq(bm.find((x) => x.who === '')!.real, 18990 + 9000 + 7990);
+  assertEq(carMonth(d, { ...t, created: '2027-04' }, '2027-03').real, 0, 'antes do “acompanhar desde” não conta');
+  d.tracks = [t];
+  const kept = sanitize(JSON.parse(JSON.stringify(d)));
+  assertEq(kept.tracks!.length, 1);
+  assertEq(kept.tracks![0].kind, 'track');
+  assertEq(kept.tracks![0].members, ['Thor', 'Mel']);
+  assertEq(kept.tracks![0].otherCats, ['Pets e veterinário']);
+  assertEq(kept.tracks![0].costs.find((c) => c.id === 'vet')!.who, 'Thor');
+  assertEq(kept.cars, undefined, 'aba não vira carro');
 });
 
 done();

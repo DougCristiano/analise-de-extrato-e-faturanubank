@@ -2,10 +2,10 @@
 import type { AppData, Car, CarCost } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
 import { brl, dateBR, decimalBR, monthLabel, plural } from '../core/format.ts';
-import { beginMonth, carAccum, carMonth, carSpan, costAmount, costStart, LOAN_ID, loanCandidates, loanStatus, missingInfo, newCar, OTHER_ID, upcoming, warranty, type CarRow } from '../core/car.ts';
+import { beginMonth, byMember, carAccum, carMonth, carSpan, costAmount, costStart, LOAN_ID, loanCandidates, loanStatus, missingInfo, newCar, newTrack, OTHER_ID, TRACK_TEMPLATES, upcoming, warranty, type CarRow } from '../core/car.ts';
 import { addMonths, parseMoney, sum } from '../core/text.ts';
 import { columns, hbars } from './charts.ts';
-import { hasPeriod } from '../core/month.ts';
+import { hasPeriod, monthPeriods } from '../core/month.ts';
 import { addLoanBill, loansWithoutBill } from '../core/houseplan.ts';
 import { houseOf } from '../core/house.ts';
 import { esc, toast } from './dom.ts';
@@ -23,7 +23,14 @@ const svg = (d: string) =>
   `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 export const CAR_ICON = svg('<path d="M5 17h14M3 13l2-5a2 2 0 0 1 2-1.3h10A2 2 0 0 1 19 8l2 5v4a1 1 0 0 1-1 1h-1M4 18H3v-5h18"/><circle cx="7.5" cy="16.5" r="1.5"/><circle cx="16.5" cy="16.5" r="1.5"/>');
 
-const ui = { car: '', period: '', year: '', edit: false };
+const ui = { car: '', track: '', mode: 'car' as 'car' | 'track', creating: false, period: '', year: '', edit: false };
+
+export const TRACK_ICON = svg('<path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="2"/>');
+
+/** Lista em uso: carros ou abas personalizadas. */
+const list = (data: AppData): Car[] => (ui.mode === 'track' ? (data.tracks ?? []) : (data.cars ?? []));
+const isTrack = () => ui.mode === 'track';
+const noun = () => (isTrack() ? 'desta aba' : 'deste carro');
 
 const todayIso = () => {
   const d = new Date();
@@ -40,8 +47,9 @@ const EVERY: [number, string][] = [
 const everyLabel = (n: number) => EVERY.find(([k]) => k === n)?.[1] ?? `A cada ${n} meses`;
 
 function selected(data: AppData): Car | undefined {
-  const cars = data.cars ?? [];
-  return cars.find((c) => c.id === ui.car) ?? cars[0];
+  const cars = list(data);
+  const id = isTrack() ? ui.track : ui.car;
+  return cars.find((c) => c.id === id) ?? cars[0];
 }
 
 function plannedCell(r: CarRow): string {
@@ -89,9 +97,9 @@ function costEditor(car: Car, c: CarCost): string {
       ${field('Valor previsto (R$)', moneyIn(`${p}.amount`, c.amount), c.amount === undefined && c.pct && car.price ? `vazio: usando ${c.pct}% do preço (${brl(amt!)})` : c.amount !== undefined && c.pct ? `vale este valor (a % do preço fica de lado)` : '')}
       ${field('Faixa: mínimo', moneyIn(`${p}.min`, c.min))}
       ${field('Faixa: máximo', moneyIn(`${p}.max`, c.max), c.amount === undefined && c.min !== undefined && c.max !== undefined ? 'previsto = meio da faixa' : '')}
-      ${field('% do preço do carro', input('car-set', c.pct ? String(c.pct).replace('.', ',') : '', `data-field="${p}.pct" data-kind="pct" inputmode="decimal" placeholder="ex.: 4"`), 'para IPVA; vence o valor fixo')}
+      ${car.kind ? '' : field('% do preço do carro', input('car-set', c.pct ? String(c.pct).replace('.', ',') : '', `data-field="${p}.pct" data-kind="pct" inputmode="decimal" placeholder="ex.: 4"`), 'para IPVA; vence o valor fixo')}${car.members?.length ? field('De quem', `<select data-action="car-set" data-field="${p}.who"><option value="">Geral (de todos)</option>${car.members.map((w) => `<option${w === c.who ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select>`) : ''}
       ${field('Frequência', `<select data-action="car-set" data-field="${p}.every" data-kind="int">${[...EVERY, ...(EVERY.some(([k]) => k === c.every) ? [] : [[c.every, everyLabel(c.every)] as [number, string]])].map(([k, l]) => `<option value="${k}"${k === c.every ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}
-      ${c.every > 1 ? field('Primeiro vencimento', `<input type="month" data-action="car-set" data-field="${p}.start" value="${esc(c.start ?? '')}">`, c.start ? '' : costStart(car, c) ? `pela retirada: ${monthLabel(costStart(car, c)!)}` : 'sem mês: vira reserva mensal') : ''}
+      ${c.every > 1 ? field('Primeiro vencimento', `<input type="month" data-action="car-set" data-field="${p}.start" value="${esc(c.start ?? '')}">`, c.start ? '' : costStart(car, c) && !car.kind ? `pela retirada: ${monthLabel(costStart(car, c)!)}` : 'sem mês: vira reserva mensal') : ''}
       ${c.every > 1 ? field('Dividir em cotas', `<select data-action="car-set" data-field="${p}.splits" data-kind="int">${[1, 2, 3, 4, 5, 6, 10].map((n) => `<option value="${n}"${(c.splits ?? 1) === n ? ' selected' : ''}>${n === 1 ? 'Cota única' : `${n} cotas mensais`}</option>`).join('')}</select>`) : ''}
       ${field('Categorias que contam como real', input('car-set', c.cats.join(', '), `data-field="${p}.cats" list="car-cats" placeholder="ex.: Seguros"`), 'separe por vírgula')}
       ${field('Texto que identifica o pagamento', input('car-set', c.match ?? '', `data-field="${p}.match" placeholder="ex.: ipva | porto seguro"`), 'use | para alternativas')}
@@ -101,6 +109,7 @@ function costEditor(car: Car, c: CarCost): string {
 function editor(car: Car, host: CarHost): string {
   const cats = host.categories();
   const l = car.loan;
+  if (car.kind) return trackEditor(car, cats);
   return `<details class="card no-print" id="car-edit"${ui.edit ? ' open' : ''}><summary data-action="car-edit-toggle"><h2 style="display:inline">Cadastro do carro</h2> <span class="muted small">tudo é opcional: preencha o que já sabe, o resto depois (clique para abrir ou fechar)</span></summary>
     <datalist id="car-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
     <h3>Carro</h3>
@@ -129,13 +138,66 @@ function editor(car: Car, host: CarHost): string {
   </details>`;
 }
 
-export function renderCar(host: CarHost): string {
+function trackEditor(car: Car, cats: string[]): string {
+  return `<details class="card no-print" id="car-edit"${ui.edit ? ' open' : ''}><summary data-action="car-edit-toggle"><h2 style="display:inline">Configurar esta aba</h2> <span class="muted small">nome, membros, o que entra e os custos previstos (clique para abrir ou fechar)</span></summary>
+    <datalist id="car-cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+    <div class="filters exp-filters">
+      ${field('Nome da aba', input('car-set', car.name, 'data-field="name"'))}
+      ${field('Acompanhar desde', `<input type="month" data-action="car-set" data-field="created" value="${esc(car.created ?? '')}">`, 'gastos antes deste mês não entram')}
+      ${field('Membros', input('car-set', (car.members ?? []).join(', '), 'data-field="members" placeholder="ex.: Thor, Mel"'), 'separe por vírgula; cada custo pode ser de um membro')}
+      ${field('Categorias que entram em “Outros”', input('car-set', (car.otherCats ?? []).join(', '), 'data-field="otherCats" list="car-cats" placeholder="ex.: Pets e veterinário"'), 'gastos destas categorias que não são de nenhum custo abaixo')}
+      ${field('Texto que também entra em “Outros”', input('car-set', car.otherMatch ?? '', 'data-field="otherMatch" placeholder="ex.: petz | cobasi"'), 'use | para alternativas')}
+    </div>
+    <h3>Gastos únicos <span class="muted small">(compra do animal, cama, castração: entram no acumulado, não no mês)</span></h3>
+    ${car.oneOffs.length ? `<table class="data"><thead><tr><th>O quê</th><th>Valor (R$)</th><th>Data</th><th></th></tr></thead><tbody>${car.oneOffs.map((o) => `<tr><td>${input('car-set', o.name, `data-field="one.${o.id}.name" aria-label="Nome"`)}</td><td>${moneyIn(`one.${o.id}.amount`, o.amount)}</td><td><input type="date" data-action="car-set" data-field="one.${o.id}.date" value="${esc(o.date ?? '')}" aria-label="Data"></td><td><button class="btn small" data-action="car-one-del" data-value="${esc(o.id)}" aria-label="Remover">×</button></td></tr>`).join('')}</tbody></table>` : ''}
+    <button class="btn small" data-action="car-one-add">+ Gasto único</button>
+    <h3>Custos previstos</h3>
+    ${car.costs.length ? '' : '<p class="muted">Nenhum custo ainda. Crie um para cada gasto que se repete (todo mês, a cada 3 meses, uma vez por ano…).</p>'}
+    <div class="stack">${car.costs.map((c) => costEditor(car, c)).join('')}</div>
+    <div class="row-actions"><button class="btn small" data-action="car-cost-add">+ Custo</button><button class="btn small danger" data-action="car-del">Excluir esta aba</button></div>
+  </details>`;
+}
+
+/** Abas personalizadas no menu lateral. */
+export function trackNav(data: AppData, activeTab: string): string {
+  return `${(data.tracks ?? []).map((t) => `<button class="nav-item" data-action="car-track-open" data-value="${esc(t.id)}" aria-current="${activeTab === 'aba' && t.id === (ui.track || data.tracks![0].id) && !ui.creating ? 'page' : 'false'}">${TRACK_ICON}<span class="nav-label">${esc(t.name)}</span></button>`).join('')}<button class="nav-item" data-action="car-track-new" aria-current="${activeTab === 'aba' && (ui.creating || !(data.tracks ?? []).length) ? 'page' : 'false'}">${TRACK_ICON}<span class="nav-label">+ Nova aba</span></button>`;
+}
+
+function trackCreate(data: AppData): string {
+  const first = monthPeriods(data).sort()[0] ?? todayIso().slice(0, 7);
+  return `<div class="page-head"><div><h1>Nova aba</h1><div class="meta">Uma aba para acompanhar qualquer coisa com gastos que se repetem: cachorros, escola, casa da praia, um hobby. Cada aba mostra o previsto × real do mês, os próximos vencimentos e o ano.</div></div></div>
+    <div class="stack"><section class="card"><div class="filters exp-filters">
+      ${field('Começar com', `<select id="track-tpl">${Object.entries(TRACK_TEMPLATES).map(([k, t]) => `<option value="${k}">${esc(t.label)} (${esc(t.hint)})</option>`).join('')}</select>`)}
+      ${field('Nome', `<input type="text" id="track-name" maxlength="60" placeholder="ex.: Cachorros">`, 'vazio: o nome do modelo')}
+      ${field('Acompanhar desde', `<input type="month" id="track-since" value="${first}">`, 'os gastos dos documentos entram a partir deste mês')}
+    </div>
+    <div class="row-actions"><button class="btn primary" data-action="car-track-create">Criar aba</button>${(data.tracks ?? []).length ? '<button class="btn" data-action="car-track-cancel">Cancelar</button>' : ''}</div>
+    <p class="note">Tudo pode ser mudado depois: nome, membros (ex.: cada cachorro), custos, valores e o que identifica cada gasto no extrato. As abas só mostram os gastos de outro jeito: nada muda no Painel, nas áreas ou nos orçamentos.</p></section></div>`;
+}
+
+/** Tela de uma aba personalizada (mesmo motor do carro). */
+export function renderTrack(host: CarHost): string {
+  ui.mode = 'track';
   const data = host.data();
-  const cars = data.cars ?? [];
+  if (ui.creating || !(data.tracks ?? []).length) return trackCreate(data);
+  return body(host);
+}
+
+export function renderCar(host: CarHost): string {
+  ui.mode = 'car';
+  return body(host);
+}
+
+function body(host: CarHost): string {
+  const data = host.data();
+  const cars = list(data);
   const car = selected(data);
   const t = todayIso();
   if (!ui.period) ui.period = host.month() && host.month()! > t.slice(0, 7) ? host.month()! : t.slice(0, 7);
-  const head = (right = '') => `<div class="page-head"><div><h1>Meu carro</h1><div class="meta">Quanto o carro custa por mês, previsto e real, e o que vem pela frente.</div></div>${right}</div>`;
+  const head = (right = '') =>
+    isTrack()
+      ? `<div class="page-head"><div><h1>${esc(car?.name ?? 'Aba')}</h1><div class="meta">Quanto custa por mês, previsto e real (das faturas e extratos), e o que vem pela frente.</div></div>${right}</div>`
+      : `<div class="page-head"><div><h1>Meu carro</h1><div class="meta">Quanto o carro custa por mês, previsto e real, e o que vem pela frente.</div></div>${right}</div>`;
   if (!car) {
     const cand = loanCandidates(data)[0];
     const sug = cand
@@ -144,12 +206,13 @@ export function renderCar(host: CarHost): string {
       : '';
     return `${head()}<div class="stack">${sug}<section class="card"><p>Cadastre o carro uma vez; valores, datas e o financiamento podem ser preenchidos depois, quando você souber. O gasto real vem sozinho das faturas e extratos (posto, IPVA, seguro, parcela) e qualquer valor pode ser digitado à mão.</p>${cand ? '' : '<button class="btn primary" data-action="car-add">Cadastrar carro</button>'}</section></div>`;
   }
-  ui.car = car.id;
+  if (isTrack()) ui.track = car.id;
+  else ui.car = car.id;
   const rules = parseRules(data.rulesText).rules;
   const p = ui.period;
-  const nav = `<div class="row-actions no-print">${cars.length > 1 ? `<select data-action="car-pick" aria-label="Carro">${cars.map((c) => `<option value="${esc(c.id)}"${c.id === car.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
+  const nav = `<div class="row-actions no-print">${cars.length > 1 && !isTrack() ? `<select data-action="car-pick" aria-label="Carro">${cars.map((c) => `<option value="${esc(c.id)}"${c.id === car.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
     <div class="month-picker"><button class="btn icon" data-action="car-month" data-value="${addMonths(p, -1)}" aria-label="Mês anterior">‹</button><span class="month-label">${monthLabel(p)}</span><button class="btn icon" data-action="car-month" data-value="${addMonths(p, 1)}" aria-label="Próximo mês">›</button></div>
-    ${p !== t.slice(0, 7) ? `<button class="btn small" data-action="car-month" data-value="${t.slice(0, 7)}">Hoje</button>` : ''}<button class="btn small" data-action="car-add">+ Carro</button></div>`;
+    ${p !== t.slice(0, 7) ? `<button class="btn small" data-action="car-month" data-value="${t.slice(0, 7)}">Hoje</button>` : ''}${isTrack() ? '' : '<button class="btn small" data-action="car-add">+ Carro</button>'}</div>`;
 
   const m = carMonth(data, car, p, rules);
   const loan = loanStatus(data, car, t, rules);
@@ -181,13 +244,13 @@ export function renderCar(host: CarHost): string {
     <div class="table-wrap"><table class="data"><thead><tr><th>Item</th><th class="right">Previsto</th><th class="right">Real</th><th class="right">Diferença</th></tr></thead>
     <tbody>${m.rows.map((r) => rowHtml(r, car, p, m.hasData)).join('')}</tbody>
     <tfoot><tr><td><b>Total</b></td><td class="num right"><b>${brl(m.planned)}</b></td><td class="num right"><b>${m.real || m.hasData ? brl(m.real) : '—'}</b></td><td class="num right">${totalDiff(m.rows)}</td></tr></tfoot></table></div>
-    <p class="note">${m.hasData ? 'O real vem das faturas e extratos deste mês (o número cinza no campo). Digite um valor para substituir; apague para voltar ao automático.' : beforeCar ? `Este mês é antes do início deste carro (${monthLabel(begin!)}: ${car.pickup || car.loan?.first ? 'retirada ou 1ª parcela' : 'mês do cadastro'}), então os gastos com carro dos documentos não entram aqui. Se o carro já era seu antes, preencha a data de retirada no cadastro.` : 'Ainda não há fatura nem extrato deste mês: o real aparece quando você importar, ou digite o valor.'} A diferença do total é o real menos o previsto; embaixo dela aparece quanto veio de itens sem previsto (ex.: combustível sem valor cadastrado) e quanto do previsto ainda não tem real.</p></section>`;
+    <p class="note">${m.hasData ? 'O real vem das faturas e extratos deste mês (o número cinza no campo). Digite um valor para substituir; apague para voltar ao automático.' : beforeCar ? (isTrack() ? `Este mês é antes do “acompanhar desde” desta aba (${monthLabel(begin!)}), então os gastos dos documentos não entram aqui. Para incluir, mude o “acompanhar desde” em Configurar esta aba.` : `Este mês é antes do início deste carro (${monthLabel(begin!)}: ${car.pickup || car.loan?.first ? 'retirada ou 1ª parcela' : 'mês do cadastro'}), então os gastos com carro dos documentos não entram aqui. Se o carro já era seu antes, preencha a data de retirada no cadastro.`) : 'Ainda não há fatura nem extrato deste mês: o real aparece quando você importar, ou digite o valor.'} A diferença do total é o real menos o previsto; embaixo dela aparece quanto veio de itens sem previsto (ex.: ${isTrack() ? '“Outros”' : 'combustível sem valor cadastrado'}) e quanto do previsto ainda não tem real.</p></section>`;
 
   const up = upcoming(car, t, 12);
   const upCard = `<section class="card"><header><h2>Próximos vencimentos</h2><span class="muted small">12 meses</span></header>${
     up.length
       ? `<ul class="bullets">${up.map((u) => `<li><b>${monthLabel(u.period)}</b> — ${esc(u.name)}${u.value ? `: ${brl(u.value)}` : ''}</li>`).join('')}</ul>`
-      : '<p class="muted">Nenhum vencimento com mês definido. Preencha a data da 1ª parcela, o mês do IPVA, do licenciamento e a data de retirada para ver aqui.</p>'
+      : `<p class="muted">Nenhum vencimento com mês definido. ${isTrack() ? 'Preencha o “primeiro vencimento” dos custos que não são todo mês (ex.: vacinas) para ver aqui.' : 'Preencha a data da 1ª parcela, o mês do IPVA, do licenciamento e a data de retirada para ver aqui.'}</p>`
   }</section>`;
 
   const proj = carSpan(data, car, t.slice(0, 7), addMonths(t.slice(0, 7), 11), rules);
@@ -204,24 +267,28 @@ export function renderCar(host: CarHost): string {
   if (!years.includes(ui.year)) ui.year = t.slice(0, 4);
   const ys = carSpan(data, car, `${ui.year}-01`, `${ui.year}-12`, rules);
   const byCost = new Map<string, { label: string; value: number; count: number }>();
-  for (const mm of ys.months) for (const r of mm.rows) if (r.real) byCost.set(r.id, { label: r.id === LOAN_ID ? 'Parcela' : r.id === OTHER_ID ? 'Outros do carro' : r.name, value: (byCost.get(r.id)?.value ?? 0) + r.real, count: (byCost.get(r.id)?.count ?? 0) + 1 });
+  for (const mm of ys.months) for (const r of mm.rows) if (r.real) byCost.set(r.id, { label: r.id === LOAN_ID ? 'Parcela' : r.id === OTHER_ID ? (isTrack() ? 'Outros' : 'Outros do carro') : r.name, value: (byCost.get(r.id)?.value ?? 0) + r.real, count: (byCost.get(r.id)?.count ?? 0) + 1 });
   const yearCard = `<section class="card"><header><h2>Ano</h2><select data-action="car-year" aria-label="Ano">${years.map((y) => `<option${y === ui.year ? ' selected' : ''}>${y}</option>`).join('')}</select></header>
     <div class="table-wrap"><table class="data"><thead><tr><th>Mês</th><th class="right">Previsto</th><th class="right">Real</th><th class="right">Diferença</th></tr></thead><tbody>
     ${ys.months
       .map((x) => {
         const has = x.hasData || Object.keys(car.actual?.[x.period] ?? {}).length > 0;
-        return `<tr><td><button class="btn small" data-action="car-month" data-value="${x.period}">${monthLabel(x.period)}</button></td><td class="num right">${x.planned ? brl(x.planned) : '<span class="muted">—</span>'}</td><td class="num right">${has ? brl(x.real) : `<span class="muted" title="${begin && x.period < begin ? 'Antes do início deste carro' : 'Sem documentos neste mês'}">·</span>`}</td><td class="num right">${has ? totalDiff(x.rows) : ''}</td></tr>`;
+        return `<tr><td><button class="btn small" data-action="car-month" data-value="${x.period}">${monthLabel(x.period)}</button></td><td class="num right">${x.planned ? brl(x.planned) : '<span class="muted">—</span>'}</td><td class="num right">${has ? brl(x.real) : `<span class="muted" title="${begin && x.period < begin ? `Antes do início ${noun()}` : 'Sem documentos neste mês'}">·</span>`}</td><td class="num right">${has ? totalDiff(x.rows) : ''}</td></tr>`;
       })
       .join('')}
     </tbody><tfoot><tr><td><b>${ui.year}</b></td><td class="num right"><b>${brl(ys.planned)}</b></td><td class="num right"><b>${brl(ys.real)}</b></td><td class="num right muted small">${plural(ys.monthsWithReal, 'mês com real', 'meses com real')}</td></tr></tfoot></table></div>
-    ${byCost.size ? `<h3>Onde foi o dinheiro do carro em ${ui.year}</h3>${hbars([...byCost.values()].sort((a, b) => b.value - a.value), { total: sum([...byCost.values()].map((b) => b.value)) })}` : ''}
-    <p class="note">· = mês sem fatura/extrato e sem valor digitado, ou antes do início deste carro${begin ? ` (${monthLabel(begin)})` : ''} (não conta no real). Clique num mês para abrir o previsto × real dele.</p></section>`;
+    ${byCost.size ? `<h3>Onde foi o dinheiro ${isTrack() ? 'desta aba' : 'do carro'} em ${ui.year}</h3>${hbars([...byCost.values()].sort((a, b) => b.value - a.value), { total: sum([...byCost.values()].map((b) => b.value)) })}` : ''}
+    <p class="note">· = mês sem fatura/extrato e sem valor digitado, ou antes do início ${noun()}${begin ? ` (${monthLabel(begin)})` : ''} (não conta no real). Clique num mês para abrir o previsto × real dele.</p></section>`;
 
   // recém-cadastrado ou editando: o cadastro vem primeiro; depois, fica no fim
-  const setupFirst = ui.edit || missing.length >= 4;
+  const setupFirst = ui.edit || (!car.kind && missing.length >= 4);
+  const members = byMember(car, m);
+  const memberCard = members.length
+    ? `<section class="card"><header><h2>Por membro em ${monthLabel(p)}</h2></header><div class="table-wrap"><table class="data"><thead><tr><th>Membro</th><th class="right">Previsto</th><th class="right">Real</th></tr></thead><tbody>${members.map((x) => `<tr><td>${x.who ? esc(x.who) : '<span class="muted">Geral (custos sem membro e Outros)</span>'}</td><td class="num right">${brl(x.planned)}</td><td class="num right">${m.real || m.hasData ? brl(x.real) : '—'}</td></tr>`).join('')}</tbody></table></div><p class="note">Cada custo é de um membro (em Configurar esta aba → custo → De quem). O real de um custo vai para o membro dele.</p></section>`
+    : '';
   if (setupFirst) ui.edit = true;
   const ed = editor(car, host);
-  return `${head(nav)}<div class="stack">${setupFirst ? ed : ''}${kpis}${alertsHtml}${monthCard}${upCard}${projCard}${yearCard}${setupFirst ? '' : ed}</div>`;
+  return `${head(nav)}<div class="stack">${setupFirst ? ed : ''}${kpis}${alertsHtml}${monthCard}${memberCard}${upCard}${projCard}${yearCard}${setupFirst ? '' : ed}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +324,34 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
     case 'car-month':
       if (/^\d{4}-\d{2}$/.test(v)) ui.period = v;
       break;
+    case 'car-track-open':
+      ui.mode = 'track';
+      ui.track = v;
+      ui.creating = false;
+      ui.edit = false;
+      host.go('aba');
+      return true;
+    case 'car-track-new':
+      ui.mode = 'track';
+      ui.creating = true;
+      host.go('aba');
+      return true;
+    case 'car-track-cancel':
+      ui.creating = false;
+      break;
+    case 'car-track-create': {
+      const val = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
+      const since = val('track-since');
+      const t = newTrack(`t:${Date.now().toString(36)}`, val('track-tpl'), /^\d{4}-\d{2}$/.test(since) ? since : undefined, val('track-name'));
+      (data.tracks ??= []).push(t);
+      ui.mode = 'track';
+      ui.track = t.id;
+      ui.creating = false;
+      ui.edit = true;
+      host.persist();
+      toast(`Aba “${t.name}” criada. Preencha os valores previstos quando souber; o real vem sozinho das faturas e extratos.`);
+      break;
+    }
     case 'car-edit-open':
       ui.edit = true;
       host.rerender();
@@ -286,9 +381,10 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
           car.oneOffs = car.oneOffs.filter((o) => o.id !== v);
           break;
         case 'car-cost-add': {
-          const name = prompt('Nome do custo (ex.: Lavagem, Estacionamento mensal):')?.trim();
+          const name = prompt(car.kind ? 'Nome do custo (ex.: Ração, Banho, Mensalidade):' : 'Nome do custo (ex.: Lavagem, Estacionamento mensal):')?.trim();
           if (!name) return true;
           car.costs.push({ id: `c${Date.now().toString(36)}`, name: name.slice(0, 60), every: 1, cats: [] });
+          ui.edit = true;
           break;
         }
         case 'car-cost-del': {
@@ -301,9 +397,15 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
         }
         case 'car-del':
           if (!confirm(`Excluir “${car.name}” e tudo o que foi digitado dele? As faturas e extratos não são afetados.`)) return true;
-          data.cars = (data.cars ?? []).filter((x) => x.id !== car.id);
-          if (!data.cars.length) delete data.cars;
-          ui.car = '';
+          if (car.kind) {
+            data.tracks = (data.tracks ?? []).filter((x) => x.id !== car.id);
+            if (!data.tracks.length) delete data.tracks;
+            ui.track = '';
+          } else {
+            data.cars = (data.cars ?? []).filter((x) => x.id !== car.id);
+            if (!data.cars.length) delete data.cars;
+            ui.car = '';
+          }
           break;
         default:
           return false;
@@ -357,6 +459,15 @@ function setPath(car: Car, path: string, value: number | string | undefined): vo
     else if (key === 'name') o.name = String(value ?? '').slice(0, 60) || o.name;
     else put(o as unknown as Record<string, unknown>, key);
   } else if (head === 'name') car.name = String(value ?? '').slice(0, 60) || car.name;
+  else if (head === 'members' || head === 'otherCats') {
+    const items = [...new Set(String(value ?? '').split(',').map((x) => x.trim().slice(0, head === 'members' ? 60 : 80)).filter(Boolean))].slice(0, 20);
+    if (items.length) car[head] = items;
+    else delete car[head];
+    if (head === 'members') for (const c of car.costs) if (c.who && !items.includes(c.who)) delete c.who;
+  } else if (head === 'created') {
+    if (typeof value === 'string' && /^\d{4}-\d{2}$/.test(value)) car.created = value;
+    else delete car.created;
+  }
   else put(car as unknown as Record<string, unknown>, head);
 }
 

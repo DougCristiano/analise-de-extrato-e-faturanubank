@@ -109,6 +109,8 @@ export interface AppData {
   savedFilters?: SavedFilterData[];
   /** veículos: financiamento, custos previstos e valores reais (tela Meu carro) */
   cars?: Car[];
+  /** abas criadas pelo usuário (cachorros, escola…): custos previstos × real, como o carro */
+  tracks?: Car[];
 }
 
 /** Custo previsto de um veículo (IPVA, seguro, revisão…). Tudo opcional: o que faltar vira estimativa. */
@@ -134,6 +136,8 @@ export interface CarCost {
   cats: string[];
   /** trecho da descrição que identifica o pagamento (ex.: "ipva", nome da seguradora) */
   match?: string;
+  /** de quem é o custo, nas abas com membros (ex.: o nome de cada cachorro) */
+  who?: string;
 }
 
 /** Gasto único (entrada, acessório). */
@@ -174,6 +178,14 @@ export interface Car {
   /** reserva sugerida para depois da garantia (centavos) */
   reserveMin?: number;
   reserveMax?: number;
+  /** 'track' = aba personalizada (sem financiamento, garantia e preço) */
+  kind?: 'track';
+  /** categorias que entram como "outros" desta aba (carro: Automóvel e Combustível) */
+  otherCats?: string[];
+  /** trecho da descrição que também entra como "outros" */
+  otherMatch?: string;
+  /** membros da aba (ex.: os cachorros), para separar o previsto por membro */
+  members?: string[];
 }
 
 /** Filtro salvo do Explorar (ver core/explore.ts). */
