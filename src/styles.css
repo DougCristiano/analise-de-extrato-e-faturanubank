@@ -92,7 +92,8 @@ html, body { height: 100%; }
 .brand { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15.5px; padding: 2px 6px 4px; }
 .brand svg { flex: none; }
 .side-import { justify-content: center; }
-.nav { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+.nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.nav-sub { margin-top: 2px; margin-bottom: 8px; }
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
 .nav-title { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); padding: 0 10px 4px; }
 .nav-item {
@@ -105,6 +106,9 @@ html, body { height: 100%; }
 .nav-item .count { margin-left: auto; font-size: 11px; background: var(--surface-2); border-radius: 10px; padding: 1px 7px; color: var(--text-2); }
 .nav-item[aria-current='page'] .count { background: var(--surface); }
 .doc-select { width: 100%; margin: 0 0 4px; font-size: 13px; }
+.nav-sub { margin-left: 18px; padding-left: 8px; border-left: 2px solid var(--border); }
+.nav-sub .nav-title { padding-top: 6px; }
+.nav-doc { display: flex; flex-direction: column; gap: 2px; }
 .side-foot { display: flex; gap: 6px; align-items: center; color: var(--good); font-size: 12px; font-weight: 600; padding: 6px 8px; }
 .side-foot svg { flex: none; }
 
@@ -128,6 +132,17 @@ main { padding: clamp(16px, 2.2vw, 32px); min-width: 0; container-type: inline-s
   .nav-title, .side-foot { display: none; }
   .nav-item { width: auto; padding: 7px 10px; }
   .doc-select { width: auto; max-width: 180px; margin: 0 4px 0 0; }
+  /* duas linhas: as 5 seções e, embaixo, as telas da seção aberta (cada linha rola para o lado) */
+  .nav { flex-direction: row; flex-wrap: wrap; gap: 2px; overflow: visible; -webkit-mask-image: none; mask-image: none; padding-bottom: 6px; }
+  .nav-sections { order: 1; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+  .nav-section { font-size: 13.5px; padding: 6px 8px; }
+  .nav-sub { order: 2; flex-basis: 100%; margin-top: 4px; margin-bottom: 0; }
+  .nav-group { overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); }
+  .nav-group::-webkit-scrollbar { display: none; }
+  .nav-group + .nav-group { border-left: 0; padding-left: 0; }
+  .nav-sub { margin-left: 0; padding-left: 0; border-left: 0; border-top: 1px solid var(--border); padding-top: 4px; }
+  .nav-sub .nav-item { font-size: 13px; padding: 5px 9px; }
+  .nav-doc { flex-direction: row; align-items: center; flex: none; }
 }
 @media (max-width: 520px) {
   .car-money { width: 84px; }

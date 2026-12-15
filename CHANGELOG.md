@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Menu em 5 seções (Salário, Cartão e extrato, Contas, Guardado e abas, Configurações): só as telas da seção aberta aparecem; nenhuma tela saiu. O app abre na Divisão do salário.
 - Divisão do salário por área e por pessoa: a % de cada área vale para todos e cada pessoa põe esse pedaço da própria renda; tabela área × pessoa com o gasto do mês e a sobra, % editável na própria tabela.
 - Área “dinheiro de cada um”: a parte de cada pessoa, menos as contas pessoais que ela paga, vira o depósito do mês (calculado, sem digitar).
 - Contas com “Quem paga” (conta pessoal sai do dinheiro da pessoa) e “vem no cartão”; teto do cartão da casa comparado com a fatura que vence no mês.

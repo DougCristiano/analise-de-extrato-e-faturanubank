@@ -54,7 +54,7 @@ const TAB_LABELS: Record<Tab, string> = {
   assinaturas: 'Assinaturas',
   transacoes: 'Transações',
   historico: 'Arquivos importados',
-  regras: 'Configurações',
+  regras: 'Dados, backup e regras',
   aba: 'Aba personalizada',
   setup: 'Configurar a casa',
 };
@@ -77,7 +77,7 @@ let data: AppData = vaultDetect() ? emptyData() : loadData();
 const prefs = loadPrefs();
 let selectedId: string | undefined = prefs.selectedId;
 // o painel da casa é a tela inicial (quem parou no antigo Início volta para ele)
-let tab: Tab = (prefs.tab as Tab) in TAB_LABELS && prefs.tab !== 'inicio' && prefs.tab !== 'setup' ? (prefs.tab as Tab) : 'casa';
+let tab: Tab = (prefs.tab as Tab) in TAB_LABELS && prefs.tab !== 'inicio' && prefs.tab !== 'setup' ? (prefs.tab as Tab) : 'plano';
 // casa nova (sem nada): começa pela configuração guiada
 if (!vaultDetect() && shouldSetup(data)) {
   tab = 'setup';
@@ -282,6 +282,19 @@ const NAV_ICONS: Record<Tab, string> = {
 };
 const DOC_TABS: Tab[] = ['resumo', 'parcelas', 'assinaturas', 'transacoes'];
 
+/** As 5 seções do menu: cada tela pertence a uma; só as telas da seção aberta aparecem no menu. */
+type Section = 'salario' | 'gastos' | 'contas' | 'guardado' | 'config';
+const SECTIONS: { id: Section; label: string; icon: string; tabs: Tab[] }[] = [
+  { id: 'salario', label: 'Salário', icon: PLAN_ICON, tabs: ['plano', 'casa', 'renda', 'areas', 'area', 'orcamentos'] },
+  { id: 'gastos', label: 'Cartão e extrato', icon: EXPLORE_ICON, tabs: ['resumo', 'parcelas', 'assinaturas', 'transacoes', 'explorar', 'ano', 'inicio', 'lancamentos'] },
+  { id: 'contas', label: 'Contas', icon: BILLS_ICON, tabs: ['contas', 'projecao'] },
+  { id: 'guardado', label: 'Guardado e abas', icon: SAVE_ICON, tabs: ['guardado', 'metas', 'carro', 'aba'] },
+  { id: 'config', label: 'Configurações', icon: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'), tabs: ['familia', 'regras', 'historico', 'assistente', 'setup'] },
+];
+const sectionOf = (t: Tab): Section => SECTIONS.find((s) => s.tabs.includes(t))?.id ?? 'salario';
+/** última tela aberta em cada seção (voltar à seção abre onde parou) */
+const lastInSection: Partial<Record<Section, Tab>> = {};
+
 /** Telas que a pessoa pode tirar do menu (Configurações → Telas do menu). O carro só aparece se existe ou não foi escondido. */
 const OPTIONAL_TABS: Tab[] = ['guardado', 'carro', 'familia', 'lancamentos', 'ano', 'explorar', 'projecao', 'inicio', 'orcamentos', 'metas', 'assistente'];
 function tabHidden(t: Tab): boolean {
@@ -323,6 +336,18 @@ function render(): void {
         .join('')
     : '';
 
+  const sec = sectionOf(tab);
+  lastInSection[sec] = tab;
+  const subNav =
+    sec === 'salario'
+      ? `${navItem('plano')}${navItem('casa')}${navItem('renda')}${navItem('areas')}${navItem('orcamentos')}`
+      : sec === 'gastos'
+        ? `${st ? `<div class="nav-doc"><div class="nav-title">Fatura ou extrato</div><select class="doc-select" data-action="select-doc" aria-label="Fatura ou extrato aberto">${docOptions}</select>${docNav}</div>` : ''}<div class="nav-title">Todos os documentos</div>${navItem('explorar')}${navItem('ano')}${navItem('inicio')}${navItem('lancamentos')}`
+        : sec === 'contas'
+          ? `${navItem('contas')}${navItem('projecao')}`
+          : sec === 'guardado'
+            ? `${navItem('guardado')}${navItem('metas')}${navItem('carro')}<div class="nav-title">Minhas abas</div>${trackNav(data, tab)}`
+            : `${navItem('familia')}${navItem('regras')}${navItem('historico')}${navItem('assistente')}${navItem('setup')}`;
   const side = `<aside class="sidebar">
     <div class="side-top">
       <div class="brand">${ICON_LOGO}<span>Raio-X da Fatura</span></div>
@@ -330,11 +355,7 @@ function render(): void {
       <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
     </div>
     <nav class="nav" aria-label="Seções">
-      <div class="nav-group"><div class="nav-title">Casa</div>${navItem('casa')}${navItem('renda')}${navItem('contas')}${navItem('plano')}${navItem('guardado')}${navItem('areas')}${navItem('carro')}${navItem('familia')}${navItem('lancamentos')}</div>
-      <div class="nav-group"><div class="nav-title">Minhas abas</div>${trackNav(data, tab)}</div>
-      <div class="nav-group"><div class="nav-title">Análise</div>${navItem('ano')}${navItem('explorar')}${navItem('projecao')}</div>
-      ${st ? `<div class="nav-group nav-doc"><div class="nav-title">Fatura ou extrato aberto</div><select class="doc-select" data-action="select-doc" aria-label="Fatura ou extrato aberto">${docOptions}</select>${docNav}</div>` : ''}
-      <div class="nav-group"><div class="nav-title">Mais</div>${navItem('historico')}${navItem('regras')}${navItem('inicio')}${navItem('orcamentos')}${navItem('metas')}${navItem('assistente')}</div>
+      ${SECTIONS.map((x) => `<div class="nav-group nav-sections"><button class="nav-item nav-section" data-action="section" data-value="${x.id}" aria-current="${x.id === sec ? 'page' : 'false'}">${x.icon}<span class="nav-label">${x.label}</span></button></div>${x.id === sec ? `<div class="nav-group nav-sub" aria-label="${esc(x.label)}">${subNav}</div>` : ''}`).join('')}
     </nav>
     <div class="side-foot">${ICON_LOCK}<span>${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste computador'}</span>${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}</div>
   </aside>`;
@@ -1246,6 +1267,17 @@ app.addEventListener('click', async (e) => {
   if (updaterAction(action, host)) return;
   if (await connectorAction(action, host)) return;
   switch (action) {
+    case 'section': {
+      const x = SECTIONS.find((s) => s.id === value);
+      if (!x) break;
+      const first = x.id === 'gastos' ? (selected() ? 'resumo' : 'explorar') : x.tabs[0];
+      const last = lastInSection[x.id];
+      tab = last && !(DOC_TABS.includes(last) && !selected()) ? last : first;
+      rulesDraft = null;
+      render();
+      window.scrollTo(0, 0);
+      break;
+    }
     case 'tab':
       tab = value as Tab;
       rulesDraft = null;
