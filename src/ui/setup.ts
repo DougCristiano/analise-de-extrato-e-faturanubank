@@ -245,7 +245,10 @@ function savePeople(data: AppData): boolean {
       const p = people.find((x) => x.id === id);
       if (p && name) p.name = name;
     } else if (name) {
-      if (people.some((x) => norm(x.name) === norm(name))) continue;
+      if (people.some((x) => norm(x.name) === norm(name))) {
+        toast(`${name} já está na lista.`, 'info');
+        continue;
+      }
       people.push({ id: newId('p'), name, aliases: [], cards: [] });
     }
   }
@@ -262,6 +265,7 @@ function saveIncome(data: AppData): boolean {
     const raw = amountEl.value.trim();
     const amount = raw ? parseMoney(raw) : null;
     if (raw && (amount === null || amount < 0)) return fail('Valor inválido. Use, por exemplo, 3.500,00.', amountEl);
+    if (amount && amount > 100_000_000) return fail('Valor alto demais: confira (mais de R$ 1 milhão por mês).', amountEl);
     const dayEl = row.querySelector('.si-day') as HTMLInputElement;
     const d = Math.round(Number(dayEl.value));
     if (dayEl.value.trim() && !(d >= 1 && d <= 31)) return fail('Dia inválido: use um dia de 1 a 31.', dayEl);
@@ -306,6 +310,7 @@ function saveBills(data: AppData): boolean {
     const raw = amountEl.value.trim();
     const amount = raw ? parseMoney(raw) : null;
     if (raw && (amount === null || amount < 0)) return fail('Valor inválido. Use, por exemplo, 1.800,00.', amountEl);
+    if (amount && amount > 100_000_000) return fail('Valor alto demais: confira (mais de R$ 1 milhão por mês).', amountEl);
     const dayEl = row.querySelector('.sb-day') as HTMLInputElement;
     const d = Math.round(Number(dayEl.value));
     if (dayEl.value.trim() && !(d >= 1 && d <= 31)) return fail('Dia do vencimento inválido: use um dia de 1 a 31.', dayEl);
@@ -451,9 +456,10 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
     case 'setup-person-del': {
       const p = (data.people ?? []).find((x) => x.id === v);
       if (!p) return true;
+      savePeople(data); // guarda o que foi digitado nos outros campos antes de redesenhar
       const house = houseOf(data);
       const n = house.incomes.filter((x) => x.person === v).length;
-      if (!confirm(`Remover ${p.name}${n ? ` e ${n === 1 ? 'a renda dela' : `as ${n} rendas dela`}` : ''}?`)) return true;
+      if (!confirm(`Remover ${p.name}${n ? ` e ${n === 1 ? 'a renda cadastrada' : `as ${n} rendas cadastradas`}` : ''}?`)) return true;
       data.people = (data.people ?? []).filter((x) => x.id !== v);
       if (!data.people.length) delete data.people;
       if (n) ensureHouse(data).incomes = house.incomes.filter((x) => x.person !== v);
@@ -466,6 +472,7 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       ui.extraBills = 3;
       break;
     case 'setup-bill-del': {
+      if (!saveBills(data)) return true; // guarda o que foi digitado nas outras linhas antes de redesenhar
       const house = ensureHouse(data);
       house.bills = (house.bills ?? []).filter((b) => b.id !== v);
       if (!house.bills.length) delete house.bills;

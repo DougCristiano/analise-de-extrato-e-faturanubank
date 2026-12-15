@@ -298,6 +298,18 @@ test('Próximos meses inclui as contas da casa (com vale de/até); gasto único 
   assertEq(carAccum(d, t, '2027-02-01').from, '2027-01');
 });
 
+test('Próximos meses usa a renda cadastrada (mesma base do Painel), não só a que apareceu no extrato', () => {
+  const d = data();
+  ensureHouse(d).incomes = [
+    { id: 'r:a', person: 'p:a', name: 'Salário', amount: 800000, day: 5 },
+    { id: 'r:j', person: 'p:j', name: 'Salário', amount: 350000, day: 10 },
+  ];
+  const p = projection(d, '2027-01', 1);
+  assertEq(p.income, 1150000);
+  assertEq(p.incomeFrom, 'cadastro');
+  assertEq(p.rows[0].leftover, 1150000 - p.rows[0].total);
+});
+
 test('conta da parcela cadastrada à mão não conta duas vezes em Próximos meses e vence no dia da 1ª parcela', () => {
   const d = data();
   const c = car();

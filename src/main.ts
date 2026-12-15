@@ -536,7 +536,7 @@ function renderHome(): string {
   const next = proj.rows[0];
   const projCard = `<section class="card span-2"><header><h2>Próximos meses</h2><button class="btn small" data-action="tab" data-value="projecao">Detalhes</button></header>
     ${projChart(proj, 140)}
-    <p class="note">Em ${monthLabel(next.period)} já estão comprometidos <b>${brl(next.committed)}</b> (parcelas + assinaturas)${proj.income ? `, ${pct(next.committed, proj.income)} da renda média` : ''}; com o gasto variável de costume, a previsão é <b>${brl(next.total)}</b>.</p>
+    <p class="note">Em ${monthLabel(next.period)} já estão comprometidos <b>${brl(next.committed)}</b> (parcelas + assinaturas)${proj.income ? `, ${pct(next.committed, proj.income)} da renda ${proj.incomeFrom === 'cadastro' ? 'prevista' : 'média'}` : ''}; com o gasto variável de costume, a previsão é <b>${brl(next.total)}</b>.</p>
   </section>`;
 
   const docsCard = `<section class="card"><header><h2>Documentos do mês</h2></header><ul class="list doc-list">${m.docs
@@ -614,7 +614,7 @@ function renderProjection(): string {
     <div class="grid kpis">
       ${kpi(`Comprometido em ${monthLabel(next.period)}`, brl(next.committed), `${brl(next.installments)} parcelas + ${brl(next.subscriptions)} assinaturas${next.car ? ` + ${brl(next.car)} do carro` : ''}${next.bills ? ` + ${brl(next.bills)} de contas da casa` : ''}`)}
       ${kpi(`Previsão para ${monthLabel(next.period)}`, brl(next.total), `inclui ${brl(next.variable)} de gasto variável`)}
-      ${hasIncome ? kpi('Renda média', brl(p.income!), `sobra prevista ${brl(next.leftover!)} em ${monthLabel(next.period)}`) : kpi('Renda média', '—', 'importe o extrato da conta')}
+      ${hasIncome ? kpi(p.incomeFrom === 'cadastro' ? 'Renda prevista' : 'Renda média', brl(p.income!), `sobra prevista ${brl(next.leftover!)} em ${monthLabel(next.period)}`) : kpi('Renda média', '—', 'importe o extrato da conta')}
       ${kpi('Parcelas terminando', brl(freed), ending6.length ? `${plural(ending6.length, 'compra')} nos próximos 6 meses liberam isso por mês` : 'nenhuma nos próximos 6 meses')}
     </div>
     ${card('Previsão mês a mês', projChart(p, 200), 'passe o mouse para ver o detalhe')}
@@ -622,7 +622,7 @@ function renderProjection(): string {
       <thead><tr><th>Mês</th><th class="num">Parcelas</th><th class="num">Assinaturas</th>${hasCar ? '<th class="num">Carro</th>' : ''}${hasBills ? '<th class="num">Contas da casa</th>' : ''}<th class="num">Variável (estimado)</th><th class="num">Total previsto</th>${hasIncome ? '<th class="num">Sobra prevista</th>' : ''}<th>Parcelas que terminam</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    <p class="note">Parcelas e assinaturas vêm da fatura de ${monthLabel(p.ref)}${p.ref !== monthSel ? ` (a última importada; ${monthLabel(monthSel)} ainda não tem fatura)` : ''}; compras novas parceladas que você fizer depois não aparecem. ${hasCar ? ' A coluna Carro vem de Meu carro: a parcela do financiamento e os custos com mês certo (IPVA, licenciamento, revisão).' : ''}${hasBills ? ' A coluna Contas da casa vem de Contas da casa (aluguel, escola…), respeitando o “vale de / até”; a parcela do carro e as contas que já são assinatura ficam nas colunas delas.' : ''} O gasto variável é a média do que não foi parcela${hasCar ? ', carro (categoria Automóvel; combustível, pedágio e estacionamento continuam no variável)' : ''}${hasBills ? ', conta da casa' : ''} nem assinatura em ${p.basis.map(monthLabel).join(', ')}.${hasIncome ? ` A renda média vem ${p.incomeMonths.length === 1 ? `só do extrato de ${monthLabel(p.incomeMonths[0])}: importe mais extratos para uma média melhor` : `dos extratos de ${p.incomeMonths.map(monthLabel).join(', ')}`}.` : ''}</p></section>
+    <p class="note">Parcelas e assinaturas vêm da fatura de ${monthLabel(p.ref)}${p.ref !== monthSel ? ` (a última importada; ${monthLabel(monthSel)} ainda não tem fatura)` : ''}; compras novas parceladas que você fizer depois não aparecem. ${hasCar ? ' A coluna Carro vem de Meu carro: a parcela do financiamento e os custos com mês certo (IPVA, licenciamento, revisão).' : ''}${hasBills ? ' A coluna Contas da casa vem de Contas da casa (aluguel, escola…), respeitando o “vale de / até”; a parcela do carro e as contas que já são assinatura ficam nas colunas delas.' : ''} O gasto variável é a média do que não foi parcela${hasCar ? ', carro (categoria Automóvel; combustível, pedágio e estacionamento continuam no variável)' : ''}${hasBills ? ', conta da casa' : ''} nem assinatura em ${p.basis.map(monthLabel).join(', ')}.${hasIncome && p.incomeFrom === 'cadastro' ? ' A renda é a soma do que está cadastrado em Renda (a mesma do Painel e da Divisão do salário).' : ''}${hasIncome && p.incomeFrom !== 'cadastro' ? ` A renda média vem ${p.incomeMonths.length === 1 ? `só do extrato de ${monthLabel(p.incomeMonths[0])}: importe mais extratos para uma média melhor` : `dos extratos de ${p.incomeMonths.map(monthLabel).join(', ')}`}.` : ''}</p></section>
   </div>`;
 }
 

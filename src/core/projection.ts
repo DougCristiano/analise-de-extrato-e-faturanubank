@@ -56,6 +56,8 @@ export interface Projection {
   ref: string;
   /** meses com extrato usados na renda média */
   incomeMonths: string[];
+  /** de onde veio a renda: o cadastro em Renda (previsto) ou a média dos extratos */
+  incomeFrom?: 'cadastro' | 'extrato';
 }
 
 export function projection(data: AppData, period: string, months = 6, rules: Rule[] = parseRules(data.rulesText).rules): Projection {
@@ -88,7 +90,11 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
   // renda: meses com extrato entre os 3 últimos com dados (com ou sem fatura)
   const incomeMonths = monthPeriods(data).filter((p) => p <= period).slice(0, 3).map(viewOf);
   const withIncome = incomeMonths.filter((v) => v.docs.some((d) => d.st.kind === 'extrato' && d.st.source !== 'manual') && v.income > 0);
-  const income = withIncome.length ? Math.round(sum(withIncome.map((v) => v.income)) / withIncome.length) : undefined;
+  const fromDocs = withIncome.length ? Math.round(sum(withIncome.map((v) => v.income)) / withIncome.length) : undefined;
+  // renda cadastrada (Renda): é a mesma base do Painel, da Divisão e da Visão do ano; o extrato só substitui quando não há cadastro
+  const planned = sum(houseOf(data).incomes.map((x) => x.amount));
+  const income = planned > 0 ? planned : fromDocs;
+  const incomeFrom: 'cadastro' | 'extrato' | undefined = planned > 0 ? 'cadastro' : fromDocs !== undefined ? 'extrato' : undefined;
 
   const rows: ProjectionRow[] = [];
   for (let k = 1; k <= months; k++) {
@@ -113,5 +119,5 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
       ending: insts.filter((i) => i.remainingCount === k),
     });
   }
-  return { from: period, ref, rows, subscriptions, variable, income, incomeMonths: withIncome.map((v) => v.period), basis };
+  return { from: period, ref, rows, subscriptions, variable, income, incomeFrom, incomeMonths: withIncome.map((v) => v.period), basis };
 }
