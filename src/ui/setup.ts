@@ -1,4 +1,5 @@
-// Configuração inicial guiada: pessoas, renda, guardado hoje, contas fixas, "vocês têm…", metas por área e importar.
+// Configuração inicial guiada: pessoas, renda, guardado hoje, "vocês têm…", contas fixas, metas por área e importar.
+// ("Vocês têm…" vem antes das contas: sem filhos a Escola nem aparece; com carro a parcela já está na lista.)
 // Cada passo grava ao avançar; todos podem ser pulados e refeitos depois (Configurações → Refazer a configuração inicial).
 import type { AppData, Bill, Car } from '../core/types.ts';
 import { brl, decimalBR } from '../core/format.ts';
@@ -17,7 +18,9 @@ export interface SetupHost {
 }
 
 export const SETUP_KEY = 'raiox:config:feita';
-const STEPS = ['Pessoas', 'Renda', 'Guardado hoje', 'Contas fixas', 'Vocês têm…', 'Metas por área', 'Documentos'];
+const STEPS = ['Pessoas', 'Renda', 'Guardado hoje', 'Vocês têm…', 'Contas fixas', 'Metas por área', 'Documentos'];
+/** passo em andamento (e as respostas sim/não), para retomar se a página for fechada no meio */
+const STEP_KEY = 'raiox:config:passo';
 const PETS_AREA = 'pets';
 const PETS_CAT = 'Pets e veterinário';
 
@@ -63,6 +66,21 @@ const all = (sel: string) => [...document.querySelectorAll<HTMLInputElement>(sel
 export function shouldSetup(data: AppData): boolean {
   if (lsGet(SETUP_KEY)) return false;
   return !data.statements.length && !(data.people ?? []).length && !houseOf(data).incomes.length && !(data.manual ?? []).length;
+}
+
+/** Configuração deixada no meio (página fechada ou recarregada): volta ao passo em que parou. */
+export function resumeSetup(): boolean {
+  if (lsGet(SETUP_KEY)) return false;
+  try {
+    const j = JSON.parse(lsGet(STEP_KEY) ?? 'null') as { step?: unknown; car?: unknown; pets?: unknown; kids?: unknown } | null;
+    const n = Number(j?.step);
+    if (!j || !Number.isInteger(n) || n < 1 || n >= STEPS.length) return false;
+    const yn = (x: unknown) => (x === 'sim' || x === 'nao' ? x : '');
+    Object.assign(ui, { step: n, car: yn(j.car), pets: yn(j.pets), kids: yn(j.kids) });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function startSetup(): void {
@@ -216,7 +234,8 @@ function stepImport(data: AppData): string {
 
 export function renderSetup(host: SetupHost): string {
   const data = host.data();
-  const body = [stepPeople, stepIncome, stepSaved, stepBills, stepHave, stepTargets, stepImport][ui.step](data);
+  const body = [stepPeople, stepIncome, stepSaved, stepHave, stepBills, stepTargets, stepImport][ui.step](data);
+  saveProgress();
   const last = ui.step === STEPS.length - 1;
   return `<div class="page-head"><div><h1>Configurar a casa</h1><div class="meta">Passo ${ui.step + 1} de ${STEPS.length}: ${STEPS[ui.step]}. Tudo pode ser pulado e mudado depois.</div></div></div>
     <ol class="setup-steps" aria-label="Passos">${STEPS.map((s, i) => `<li class="${i < ui.step ? 'done' : i === ui.step ? 'cur' : ''}"><button class="btn small" data-action="setup-go" data-value="${i}"${i === ui.step ? ' aria-current="step"' : ''}>${i + 1}. ${s}</button></li>`).join('')}</ol>
@@ -304,6 +323,16 @@ function saveSaved(data: AppData): boolean {
 function saveBills(data: AppData): boolean {
   const house = ensureHouse(data);
   const bills: Bill[] = (house.bills ??= []);
+  // dois nomes iguais somariam a mesma conta duas vezes
+  const seen = new Map<string, string>();
+  for (const row of all('.setup-bill')) {
+    const nameEl = row.querySelector('.sb-name') as HTMLInputElement;
+    const amt = (row.querySelector('.sb-amount') as HTMLInputElement).value.trim();
+    const nm = norm(nameEl.value.trim());
+    if (!nm || (!amt && !row.dataset.id)) continue;
+    if (seen.has(nm)) return fail(`Há duas contas “${nameEl.value.trim()}”. Use nomes diferentes (ex.: “${nameEl.value.trim()} 2”) ou remova uma.`, nameEl);
+    seen.set(nm, row.dataset.id ?? '');
+  }
   for (const row of all('.setup-bill')) {
     const name = (row.querySelector('.sb-name') as HTMLInputElement).value.trim().slice(0, 60);
     const amountEl = row.querySelector('.sb-amount') as HTMLInputElement;
@@ -321,7 +350,10 @@ function saveBills(data: AppData): boolean {
     const id = row.dataset.id;
     const cur = id ? bills.find((b) => b.id === id) : undefined;
     if (cur) {
-      if (amount === null) continue;
+      if (amount === null) {
+        toast(`${cur.name}: o valor ficou vazio, então a conta continua com ${brl(cur.amount)}. Para tirar a conta, use o ×.`, 'info');
+        continue;
+      }
       cur.name = name || cur.name;
       cur.amount = amount;
       delete cur.day;
@@ -352,7 +384,9 @@ function saveHave(data: AppData): boolean {
     const loan = loanRaw ? parseMoney(loanRaw) : null;
     if (loanRaw && (loan === null || loan <= 0)) return fail('Parcela inválida. Use, por exemplo, 2.150,00.', document.getElementById('setup-car-loan'));
     const c: Car = newCar(`k:${Date.now().toString(36)}`, val('setup-car-name') || 'Meu carro', thisMonth());
-    const count = Math.round(Number(val('setup-car-count')));
+    const countRaw = val('setup-car-count');
+    const count = Math.round(Number(countRaw));
+    if (countRaw && !(count >= 1 && count <= 120)) return fail('Número de parcelas: use de 1 a 120.', document.getElementById('setup-car-count'));
     const first = val('setup-car-first');
     const match = val('setup-car-match').slice(0, 80);
     if (loan) c.loan = { amount: loan, count: count >= 1 && count <= 120 ? count : 0, ...(/^\d{4}-\d{2}-\d{2}$/.test(first) ? { first } : {}), ...(match ? { match } : {}) };
@@ -376,6 +410,10 @@ function saveHave(data: AppData): boolean {
     const i = house.areas.findIndex((a) => a.id === OTHER_AREA);
     house.areas.splice(i < 0 ? house.areas.length : i, 0, { id: PETS_AREA, name: 'Pets', categories: [PETS_CAT] });
   }
+  if (ui.car === 'nao' && !(data.cars ?? []).length) {
+    const k = house.areas.find((a) => a.id === 'automoveis');
+    if (k) delete k.target;
+  }
   if (ui.kids === 'nao') {
     const k = house.areas.find((a) => a.id === 'criancas');
     if (k) delete k.target;
@@ -385,12 +423,21 @@ function saveHave(data: AppData): boolean {
 
 function saveTargets(data: AppData): boolean {
   const house = ensureHouse(data);
-  const total = all('.setup-pct').reduce((s, x) => s + (Number(x.value.trim().replace(',', '.')) || 0), 0);
-  if (total > 100 && !confirm(`As metas somam ${Math.round(total)}% da renda (mais que 100%). Seguir assim mesmo?`)) return false;
+  const label = (el: HTMLInputElement) => (el.dataset.key === '__save' ? 'Guardar' : (house.areas.find((x) => x.id === el.dataset.key)?.name ?? 'Meta'));
+  // primeiro os valores inválidos (dizendo qual), depois a soma
+  const rounded: string[] = [];
+  for (const el of all('.setup-pct')) {
+    const raw = el.value.trim().replace(',', '.');
+    const x = Number(raw);
+    if (raw && (!Number.isFinite(x) || x < 0 || x > 100)) return fail(`${label(el)}: use uma % de 0 a 100.`, el);
+    if (raw && Math.round(x) !== x) rounded.push(`${label(el)} ${raw.replace('.', ',')}% → ${Math.round(x)}%`);
+  }
+  const total = all('.setup-pct').reduce((s, x) => s + (Math.round(Number(x.value.trim().replace(',', '.'))) || 0), 0);
+  if (total > 100 && !confirm(`As metas somam ${total}% da renda (mais que 100%). Seguir assim mesmo?`)) return false;
+  if (rounded.length) toast(`As metas são em % inteiro: ${rounded.join('; ')}.`, 'info');
   for (const el of all('.setup-pct')) {
     const raw = el.value.trim().replace(',', '.');
     const n = raw ? Math.round(Number(raw)) : undefined;
-    if (raw && (!Number.isFinite(n) || n! < 0 || n! > 100)) return fail('Use uma % de 0 a 100.', el);
     if (el.dataset.key === '__save') {
       if (n) house.saveTarget = n;
       else delete house.saveTarget;
@@ -404,10 +451,19 @@ function saveTargets(data: AppData): boolean {
   return true;
 }
 
-const SAVERS = [savePeople, saveIncome, saveSaved, saveBills, saveHave, saveTargets, () => true];
+const SAVERS = [savePeople, saveIncome, saveSaved, saveHave, saveBills, saveTargets, () => true];
+
+function saveProgress(): void {
+  if (!lsGet(SETUP_KEY)) lsSet(STEP_KEY, JSON.stringify({ step: ui.step, car: ui.car, pets: ui.pets, kids: ui.kids }));
+}
+
+function markDone(): void {
+  lsSet(SETUP_KEY, '1');
+  lsSet(STEP_KEY, null);
+}
 
 function finish(host: SetupHost): void {
-  lsSet(SETUP_KEY, '1');
+  markDone();
   ui.step = 0;
   host.persist();
   host.go('casa');
@@ -422,11 +478,11 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       if (!SAVERS[ui.step](data)) return true;
       host.persist();
       ui.step = Math.min(STEPS.length - 1, ui.step + 1);
-      if (ui.step === STEPS.length - 1) lsSet(SETUP_KEY, '1');
+      if (ui.step === STEPS.length - 1) markDone();
       break;
     case 'setup-skip':
       ui.step = Math.min(STEPS.length - 1, ui.step + 1);
-      if (ui.step === STEPS.length - 1) lsSet(SETUP_KEY, '1');
+      if (ui.step === STEPS.length - 1) markDone();
       break;
     case 'setup-back':
       // voltar também guarda o que já foi digitado neste passo
@@ -487,6 +543,7 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       for (const b of document.querySelectorAll<HTMLElement>(`[data-action="setup-yn"][data-key="${k}"]`)) b.classList.toggle('primary', b.dataset.value === ui[k]);
       const more = document.querySelector<HTMLElement>(`.setup-more[data-key="${k}"]`);
       if (more) more.hidden = ui[k] !== 'sim';
+      saveProgress();
       return true;
     }
     case 'setup-suggest': {
@@ -562,6 +619,6 @@ export function setupInput(el: HTMLInputElement, data: AppData): void {
 /** Importou no 1º passo (antes de configurar): a configuração fica para depois e o app vai para o painel. */
 export function setupImportedEarly(): boolean {
   if (ui.step !== 0) return false;
-  lsSet(SETUP_KEY, '1');
+  markDone();
   return true;
 }

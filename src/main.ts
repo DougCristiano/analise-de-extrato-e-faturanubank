@@ -16,7 +16,7 @@ import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { houseOf } from './core/house.ts';
 import { autoLinkLoans } from './core/car.ts';
-import { renderSetup, setupAction, setupImportedEarly, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
+import { renderSetup, setupAction, setupImportedEarly, resumeSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
@@ -81,6 +81,9 @@ let tab: Tab = (prefs.tab as Tab) in TAB_LABELS && prefs.tab !== 'inicio' && pre
 if (!vaultDetect() && shouldSetup(data)) {
   tab = 'setup';
   startSetup();
+} else if (!vaultDetect() && resumeSetup()) {
+  // configuração deixada no meio: volta ao passo em que parou
+  tab = 'setup';
 }
 let monthSel: string | undefined = prefs.month;
 let histKind: DocKind = 'fatura';

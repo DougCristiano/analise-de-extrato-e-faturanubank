@@ -252,10 +252,15 @@ export function renderHouse(host: HouseHost): string {
     }
   </div>`;
 
+  // área sem gasto agora nem antes e sem meta (ex.: Crianças numa casa sem filhos, Automóveis sem carro) não ocupa linha
+  const quiet = (r: AreaRow) => !r.value && !r.area.target && !cmp.byArea.get(r.area.id)?.prev && !cmp.byArea.get(r.area.id)?.avg;
+  const shownAreas = v.areas.filter((r) => !quiet(r));
+  const quietAreas = v.areas.filter(quiet);
   const areas = `<section class="card"><header><h2>Áreas</h2><button class="btn small" data-action="tab" data-value="areas">Organizar áreas e metas</button></header>
     <div class="table-wrap"><table class="data house-areas"><thead><tr><th>Área</th><th class="right">Gasto</th><th class="right">% da renda</th><th class="right">Meta</th><th class="right">${cmp.prevPeriod ? monthLabel(cmp.prevPeriod) : 'Mês anterior'}</th><th class="right">Média${cmp.periods.length ? ` (${plural(cmp.periods.length, 'mês anterior', 'meses anteriores')})` : ''}</th></tr></thead>
-    <tbody>${v.areas.map((r) => areaRowHtml(r, v, cmp, items, !noFatura && hasPeriod(data, month))).join('')}</tbody>
+    <tbody>${shownAreas.map((r) => areaRowHtml(r, v, cmp, items, !noFatura && hasPeriod(data, month))).join('')}</tbody>
     <tfoot><tr><td><b>Total</b></td><td class="num right"><b>${brl(v.spend)}</b></td><td class="num right"><b>${ofIncome(v.spend, inc.total)}</b></td><td></td><td class="num right muted">${cmp.spend.prev !== undefined ? brl(cmp.spend.prev) : '—'}</td><td class="num right muted">${cmp.spend.avg !== undefined ? brl(cmp.spend.avg) : '—'}</td></tr></tfoot></table></div>
+    ${quietAreas.length ? `<p class="note">Sem gasto e sem meta (fora da lista): ${quietAreas.map((r) => esc(r.area.name)).join(', ')}. Aparecem quando tiverem gasto ou meta.</p>` : ''}
     <p class="note">Clique numa área para ver as categorias; clique numa categoria para ver os lançamentos. Gastos divididos contam só a sua parte. O pagamento da fatura, as transferências entre vocês e o dinheiro guardado não entram como gasto.</p>
   </section>`;
 
