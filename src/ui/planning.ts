@@ -365,7 +365,7 @@ export function renderGoals(host: PlanHost): string {
 // ---------------------------------------------------------------------------
 
 export function homeQuickCard(host: PlanHost): string {
-  return `<section class="card span-2 quick-card"><header><h2>Anotar um gasto</h2><button class="btn small" data-action="tab" data-value="lancamentos">Lançamentos</button></header>${quickForm(host, false)}</section>`;
+  return `<section class="card span-2 quick-card"><header><h2>Anotar um gasto</h2><button class="btn small" data-action="tab" data-value="lancamentos">Ver o que foi anotado</button></header>${quickForm(host, false)}</section>`;
 }
 
 export function homeCards(host: PlanHost, m: MonthView): string {

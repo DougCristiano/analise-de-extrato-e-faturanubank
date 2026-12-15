@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Divisão do salário abre com 4 números do mês (depositar, contas a pagar, cartão × teto, livre) e os avisos do mês; explicações recolhidas em “Como funciona”; tela escondida não reabre pela seção.
 - Menu em 5 seções (Salário, Cartão e extrato, Contas, Guardado e abas, Configurações): só as telas da seção aberta aparecem; nenhuma tela saiu. O app abre na Divisão do salário.
 - Divisão do salário por área e por pessoa: a % de cada área vale para todos e cada pessoa põe esse pedaço da própria renda; tabela área × pessoa com o gasto do mês e a sobra, % editável na própria tabela.
 - Área “dinheiro de cada um”: a parte de cada pessoa, menos as contas pessoais que ela paga, vira o depósito do mês (calculado, sem digitar).

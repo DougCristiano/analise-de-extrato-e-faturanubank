@@ -186,7 +186,7 @@ function firstSteps(data: AppData, unclassified: number | undefined): string {
     [(house.bills ?? []).length > 0, 'Cadastre as contas fixas: aluguel, luz, escola…', '<button class="btn small" data-action="tab" data-value="contas">Contas da casa</button>'],
     [data.statements.length > 0 && unclassified === 0, 'Classifique o que ficou “A classificar”', '<button class="btn small" data-action="go-unclassified">Classificar</button>'],
     [house.saveTarget !== undefined, 'Diga quanto vocês querem guardar por mês', '<button class="btn small" data-action="tab" data-value="guardado">Guardado</button>'],
-    [!!lsGet('raiox:backup:last') || fileConnected(), 'Proteja seus dados: backup ou arquivo de dados', '<button class="btn small" data-action="tab" data-value="regras">Configurações</button>'],
+    [!!lsGet('raiox:backup:last') || fileConnected(), 'Proteja seus dados: backup ou arquivo de dados', '<button class="btn small" data-action="tab" data-value="regras">Dados e backup</button>'],
   ];
   const done = steps.filter(([ok]) => ok).length;
   if (done === steps.length) return '';
@@ -773,7 +773,7 @@ export function renderAreas(host: HouseHost): string {
         `<tr><td>${esc(c)}</td><td><select data-action="cat-area" data-key="${esc(c)}" aria-label="Área de ${esc(c)}">${areaOpts(areaOf(house.areas, c).id)}</select></td><td><input type="checkbox" data-action="fix-cat" data-key="${esc(c)}"${fixed.has(c) ? ' checked' : ''} aria-label="${esc(c)} é gasto fixo"></td></tr>`,
     )
     .join('')}</tbody></table></div>`;
-  return `<div class="page-head"><div><h1>Áreas da casa</h1><div class="meta">Cada categoria pertence a uma área; cada área pode ter uma meta em % da renda.</div></div></div>
+  return `<div class="page-head"><div><h1>Áreas e metas</h1><div class="meta">Cada categoria pertence a uma área; cada área pode ter uma meta em % da renda.</div></div></div>
   <div class="stack"><div class="grid two">
     <section class="card"><header><h2>Áreas e metas</h2></header>${areasTable}
       <h3 class="sub-h">Nova área</h3>

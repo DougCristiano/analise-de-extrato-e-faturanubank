@@ -1196,7 +1196,7 @@ function renderRules(): string {
   const { rules, errors } = parseRules(text);
   const overrides = Object.entries(data.overrides).sort((a, b) => a[0].localeCompare(b[0]));
   const subs = Object.entries(data.subs).sort((a, b) => a[0].localeCompare(b[0]));
-  return `<div class="page-head"><div><h1>Configurações</h1><div class="meta">Seus dados, a senha e como o app escolhe as categorias.</div></div></div>
+  return `<div class="page-head"><div><h1>Dados, backup e regras</h1><div class="meta">Seus dados, a senha e como o app escolhe as categorias.</div></div></div>
   <div class="stack">
     <section class="card"><header><h2>Casa e menu</h2></header>
       <p style="margin-top:0">Pessoas, renda, guardado, contas fixas, carro, animais e metas por área, um passo de cada vez. <button class="btn small" data-action="setup-restart">Refazer a configuração inicial</button></p>
@@ -1272,7 +1272,7 @@ app.addEventListener('click', async (e) => {
       if (!x) break;
       const first = x.id === 'gastos' ? (selected() ? 'resumo' : 'explorar') : x.tabs[0];
       const last = lastInSection[x.id];
-      tab = last && !(DOC_TABS.includes(last) && !selected()) ? last : first;
+      tab = last && !(DOC_TABS.includes(last) && !selected()) && !(data.hiddenTabs ?? []).includes(last) ? last : first;
       rulesDraft = null;
       render();
       window.scrollTo(0, 0);
