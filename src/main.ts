@@ -1120,11 +1120,11 @@ function renderHistory(): string {
       : '';
   const label = (s: Statement) => (s.kind === 'fatura' ? monthLabel(s.period) : `${s.startDate ? dateShort(s.startDate) : ''}–${s.endDate ? dateShort(s.endDate) : ''}`);
   const chart = columns(
-    rows.map((r) => ({ label: label(r.st), value: r.spend, count: r.st.txs.length })),
+    rows.map((r) => ({ label: label(r.st), value: r.spend, count: r.st.txs.length, ...(r.docs > 1 ? { hint: `${r.docs} documentos somados` } : {}) })),
     { tipFn: (b) => `${b.label}\nGasto ${brl(b.value)}`, every: 1 },
   );
   const last = rows.slice(-12);
-  const catHead = last.map((r) => `<th class="num">${esc(label(r.st))}</th>`).join('');
+  const catHead = last.map((r) => `<th class="num">${esc(label(r.st))}${r.docs > 1 ? `<div class="muted small">${r.docs} ${r.st.kind === 'fatura' ? 'cartões' : 'contas'}</div>` : ''}</th>`).join('');
   const catRows = categories
     .map((c) => {
       const cells = last.map((r, i) => {

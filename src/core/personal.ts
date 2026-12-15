@@ -31,12 +31,23 @@ export function isPersonal(house: Household, t: TxView): boolean {
   return personalCats(house).includes(t.category);
 }
 
-/** O documento é dinheiro da casa para este lançamento? */
+/**
+ * O documento é dinheiro da casa? Com as contas da casa marcadas: só os documentos dessas pessoas (e os sem dono).
+ * Sem marcação: todos (não dá para saber).
+ */
+export function isHouseDoc(data: AppData, st: Statement): boolean {
+  const ha = houseOf(data).houseAccounts ?? [];
+  const owner = data.owners?.[st.id] ?? NO_PERSON;
+  return !ha.length || !owner || ha.includes(owner);
+}
+
+/** O gasto desta pessoa neste documento sai do dinheiro da casa? */
 export function paidByHouse(data: AppData, st: Statement, person: string): boolean {
   const owner = data.owners?.[st.id] ?? NO_PERSON;
   if (!owner) return true;
-  if ((houseOf(data).houseAccounts ?? []).includes(owner)) return true;
-  return owner !== person;
+  // sem as contas da casa marcadas: o que foi gasto no documento de outra pessoa (ex.: no cartão de quem paga a casa)
+  if (!(houseOf(data).houseAccounts ?? []).length) return owner !== person;
+  return isHouseDoc(data, st);
 }
 
 export interface PersonalTx {
@@ -74,6 +85,8 @@ export interface PersonalRow {
   spent: number;
   /** parte dele paga pelo dinheiro da casa (cartão/conta da casa, ou de outra pessoa) */
   byHouse: number;
+  /** a parte de byHouse que veio em fatura de cartão (já está nas contas da casa, pela fatura) */
+  byHouseCard: number;
   /** a depositar = combinado − byHouse (nunca negativo) */
   deposit?: number;
   /** combinado − gasto pessoal */
@@ -96,6 +109,8 @@ export interface CardSplit {
   personal: { person: string; name: string; value: number }[];
   /** média do total deste cartão nos meses anteriores */
   avg?: number;
+  /** média só da parte da casa (sem o pessoal) nos meses anteriores */
+  houseAvg?: number;
 }
 
 export interface PersonalView {
@@ -134,6 +149,7 @@ export function personalView(data: AppData, period: string, rules: Rule[] = pars
       const mine = txs.filter((t) => t.personal && t.person === id);
       const spent = sum(mine.map((t) => t.value));
       const byHouse = sum(mine.filter((t) => t.byHouse).map((t) => t.value));
+      const byHouseCard = sum(mine.filter((t) => t.byHouse && t.st.kind === 'fatura').map((t) => t.value));
       const al = allowances.find((a) => a.person === id);
       const hist = prevTxs.map((list) => sum(list.filter((t) => t.personal && t.person === id).map((t) => t.value)));
       const withData = hist.filter((x) => x > 0);
@@ -145,36 +161,33 @@ export function personalView(data: AppData, period: string, rules: Rule[] = pars
         ...(al ? { allowance: al.amount, allowanceId: al.id, deposit: Math.max(0, al.amount - byHouse), left: al.amount - spent } : {}),
         spent,
         byHouse,
+        byHouseCard,
         overOnHouse: al ? Math.max(0, byHouse - al.amount) : 0,
         ...(withData.length ? { avg: Math.round(sum(withData) / withData.length) } : {}),
         avgMonths: withData.length,
         byCategory: [...cats.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value),
       };
-    })
-    .filter((r) => r.allowance !== undefined || r.spent > 0 || r.avg);
+    }); // todos da casa aparecem (quem ainda não tem combinado ganha o botão de combinar)
   const noPerson = sum(txs.filter((t) => t.personal && !t.person).map((t) => t.value));
 
   // cartões e contas da casa: o que é obrigatório e o que é pessoal de cada um
   const houseDocs = new Map<string, Statement>();
-  for (const t of txs) if (t.st.kind === 'fatura' && (houseAccountsSet(data).has(data.owners?.[t.st.id] ?? '') || !data.owners?.[t.st.id])) houseDocs.set(t.st.id, t.st);
+  for (const t of txs) if (isHouseDoc(data, t.st) && (t.st.kind === 'fatura' || t.personal)) houseDocs.set(t.st.id, t.st);
   const cards: CardSplit[] = [...houseDocs.values()].map((st) => {
     const mine = txs.filter((t) => t.st.id === st.id);
     const per = new Map<string, number>();
     for (const t of mine.filter((x) => x.personal)) per.set(t.person, (per.get(t.person) ?? 0) + t.value);
     const key = cardKey(data, st);
     const hist = prevTxs.map((list) => sum(list.filter((t) => cardKey(data, t.st) === key).map((t) => t.value))).filter((x) => x > 0);
+    const houseHist = prevTxs.map((list) => sum(list.filter((t) => cardKey(data, t.st) === key && !t.personal).map((t) => t.value))).filter((x) => x > 0);
     return {
       st,
       total: sum(mine.map((t) => t.value)),
       house: sum(mine.filter((t) => !t.personal).map((t) => t.value)),
       personal: [...per.entries()].map(([person, value]) => ({ person, name: person ? personName(data, person) : 'Sem pessoa definida', value })).sort((a, b) => b.value - a.value),
       ...(hist.length ? { avg: Math.round(sum(hist) / hist.length) } : {}),
+      ...(houseHist.length ? { houseAvg: Math.round(sum(houseHist) / houseHist.length) } : {}),
     };
   });
   return { period, rows, noPerson, depositTotal: sum(rows.map((r) => r.deposit ?? 0)), cards, cats: personalCats(house) };
-}
-
-function houseAccountsSet(data: AppData): Set<string> {
-  const set = new Set(houseOf(data).houseAccounts ?? []);
-  return set;
 }

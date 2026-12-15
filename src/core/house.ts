@@ -131,6 +131,14 @@ export function houseIncome(data: AppData, period: string, m: MonthView): HouseI
     else if (tag && ids.has(tag)) bySource.set(tag, [...(bySource.get(tag) ?? []), t]);
     else others.push(t);
   }
+  // entrada sem dono com o valor exato de uma renda cadastrada que ainda não apareceu (e só uma tem esse valor): é ela
+  for (const t of [...others]) {
+    if (house.incomeKeys[t.key]) continue;
+    const cands = house.incomes.filter((s) => s.amount > 0 && s.amount === -t.amount && !bySource.has(s.id));
+    if (cands.length !== 1 || others.filter((x) => x.amount === t.amount && !house.incomeKeys[x.key]).length !== 1) continue;
+    bySource.set(cands[0].id, [t]);
+    others.splice(others.indexOf(t), 1);
+  }
   const confirmed = others.filter((t) => house.incomeKeys[t.key] === EXTRA_INCOME);
   const loose = others.filter((t) => house.incomeKeys[t.key] !== EXTRA_INCOME);
   const typed = house.received[period] ?? {};

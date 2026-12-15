@@ -646,3 +646,4 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
 .setup-nav { margin-top: 16px; justify-content: flex-end; }
 .menu-toggles { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .menu-toggles label { display: inline-flex; gap: 6px; align-items: center; }
+.deposit-sum{font-size:1.05rem;margin:.25rem 0 .75rem;overflow-wrap:anywhere}

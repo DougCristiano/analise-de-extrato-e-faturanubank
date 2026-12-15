@@ -386,6 +386,8 @@ export interface HistoryRow {
   st: Statement;
   spend: number;
   byCategory: Map<string, number>;
+  /** quantos documentos somados nesta coluna (cartões de pessoas diferentes no mesmo mês) */
+  docs: number;
 }
 
 /** Gasto por documento e categorias mês a mês. */
@@ -397,8 +399,20 @@ export function history(data: AppData, kind: Statement['kind']): { rows: History
     .map((st) => {
       const a = analyze(st, { data, rules });
       const byCategory = new Map(a.byCategory.map((b) => [b.label, b.value]));
-      return { st, spend: a.spend, byCategory };
-    });
+      return { st, spend: a.spend, byCategory, docs: 1 };
+    })
+    // duas faturas do mesmo mês (cartões de pessoas diferentes) viram uma coluna só: o gasto da casa naquele mês
+    .reduce<HistoryRow[]>((acc, r) => {
+      const prev = acc[acc.length - 1];
+      const same = prev && (kind === 'fatura' ? prev.st.period === r.st.period : prev.st.startDate === r.st.startDate && prev.st.endDate === r.st.endDate);
+      if (!same) acc.push(r);
+      else {
+        prev.spend += r.spend;
+        prev.docs++;
+        for (const [k, v] of r.byCategory) prev.byCategory.set(k, (prev.byCategory.get(k) ?? 0) + v);
+      }
+      return acc;
+    }, []);
   const totals = new Map<string, number>();
   for (const r of rows) for (const [k, v] of r.byCategory) totals.set(k, (totals.get(k) ?? 0) + v);
   const categories = [...totals.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);

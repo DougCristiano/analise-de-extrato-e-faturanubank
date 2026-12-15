@@ -311,9 +311,35 @@ test('dinheiro pessoal: pessoal no cartão da casa sai do depósito; no próprio
   assertEq(card.house, 70000 + 15000, 'mercado + jantar da família');
   assertEq(card.personal.map((x) => [x.name, x.value]), [['Tainara', 20000], ['Douglas', 8000]]);
   assert(!v.cards.some((c) => c.st.id === dela.id), 'o cartão dela não é da casa');
+  // a fatura da Tainara (não é da casa) não entra nas contas da casa
+  assertEq(billsView(data, '2026-12', '2026-12-01').cards.map((c) => c.st.id), [casa.id]);
+  // gasto do Douglas no cartão dela: não é pago pela casa (ela paga com o dinheiro dela)
+  data.notes![tx(dela, 'Cinemark')] = { person: 'p1' };
+  const v2 = personalView(data, '2026-11');
+  assertEq(v2.rows.find((r) => r.person === 'p1')!.deposit, 22000, 'depósito do Douglas não cai');
+  delete data.notes![tx(dela, 'Cinemark')];
   const kept = sanitize(JSON.parse(JSON.stringify(data)));
   assertEq(kept.house!.houseAccounts, ['p1']);
   assertEq(kept.notes![tx(casa, 'Outback')].scope, 'casa');
+});
+
+test('pessoal no débito da conta da casa: sai do depósito e do Livre (não está em nenhuma fatura)', () => {
+  const data = emptyData();
+  const ext = parseCsvBytes(enc(['Data,Valor,Identificador,Descrição', '05/11/2026,5000.00,a1,Transferência recebida - EMPRESA EXEMPLO LTDA', '10/11/2026,-210.00,a2,Compra no débito - RESTAURANTE SABOR', '12/11/2026,-80.00,a3,Compra no débito - CINEMARK'].join('\n')), 'NU_1_01NOV2026_30NOV2026.csv');
+  data.statements = [ext];
+  data.people = [{ id: 'p1', name: 'Douglas', aliases: [], cards: [] }];
+  data.owners = { [ext.id]: 'p1' };
+  data.house = emptyHousehold();
+  const h = data.house;
+  h.houseAccounts = ['p1'];
+  h.incomes = [{ id: 'r1', person: 'p1', name: 'Salário', amount: 500000 }];
+  h.allowances = [{ id: 'd1', person: 'p1', amount: 150000, areas: [] }];
+  const p = planView(data, '2026-11', '2026-11-30');
+  assertEq(p.allowances[0].byHouse, 29000);
+  assertEq(p.allowances[0].deposit, 121000);
+  assertEq(p.personalOut, 150000, 'o combinado inteiro sai: 1.210 depositados + 290 já saíram da conta');
+  assertEq(p.free, 500000 - p.bills.total - p.saveGoal - 150000);
+  assert(personalView(data, '2026-11').cards.some((c) => c.st.id === ext.id), 'a conta da casa aparece com o pessoal');
 });
 
 test('fatura de outra pessoa no mesmo mês não apaga a primeira; a mesma fatura exportada de novo substitui', () => {

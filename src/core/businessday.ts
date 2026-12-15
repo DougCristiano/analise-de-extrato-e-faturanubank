@@ -35,6 +35,7 @@ export function holidays(y: number): Set<string> {
   if (hit) return hit;
   const fixed = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '12-25'];
   if (y >= 2024) fixed.push('11-20'); // Consciência Negra, feriado nacional desde 2024
+  fixed.push('12-31'); // último dia do ano: bancos sem expediente ao público
   const set = new Set(fixed.map((md) => `${y}-${md}`));
   const e = easter(y).getTime();
   const DAY = 86_400_000;

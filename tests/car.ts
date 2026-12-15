@@ -300,7 +300,7 @@ test('Próximos meses inclui as contas da casa (com vale de/até); gasto único 
 });
 
 test('dias úteis: último, 5º, feriados móveis e vencimento no fim de semana', () => {
-  assertEq(lastBusinessDay('2026-12'), '2026-12-31', 'qui 31/12');
+  assertEq(lastBusinessDay('2026-12'), '2026-12-30', '31/12 os bancos não abrem ao público');
   assertEq(lastBusinessDay('2027-01'), '2027-01-29', 'sex 29/01 (31 é domingo)');
   assertEq(nthBusinessDay('2027-01', 5), '2027-01-08', '1º é feriado; 4,5,6,7,8');
   assertEq(lastBusinessDay('2027-03'), '2027-03-31');

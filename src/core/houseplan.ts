@@ -14,7 +14,7 @@ import { personName } from './people.ts';
 import { addMonths, norm, pad2, sum } from './text.ts';
 import { loanRange } from './car.ts';
 import { expectedDate } from './businessday.ts';
-import { personalView } from './personal.ts';
+import { isHouseDoc, personalView } from './personal.ts';
 import { billMatches, ensureHouse, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
 
 // ---------------------------------------------------------------------------
@@ -134,7 +134,8 @@ export function billsView(data: AppData, period: string, today: string, rules: R
   const cardPayInFatura = -txs.filter((t) => t.type === 'pagamento').reduce((s, t) => s + t.amount, 0);
   let pool = Math.max(cardPay, cardPayInFatura);
   const cards: CardBillRow[] = data.statements
-    .filter((s) => s.kind === 'fatura' && s.dueDate?.slice(0, 7) === period)
+    // fatura de quem não é dono do dinheiro da casa: paga com o dinheiro da própria pessoa, não é conta da casa
+    .filter((s) => s.kind === 'fatura' && s.dueDate?.slice(0, 7) === period && isHouseDoc(data, s))
     .sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1))
     .map((st) => {
       const d = statementDue(st, data.statements);
@@ -191,6 +192,8 @@ export interface AllowanceRow {
   left: number;
   /** parte do gasto pessoal paga pelo dinheiro da casa (cartão/conta da casa) */
   byHouse: number;
+  /** quanto do combinado já está nas contas, pela fatura do cartão da casa */
+  inBills: number;
   /** a depositar: combinado − pago pela casa */
   deposit: number;
 }
@@ -207,6 +210,8 @@ export interface PlanView {
   allowanceTotal: number;
   /** soma do que depositar (combinado − o que a casa já paga no cartão) */
   depositTotal: number;
+  /** o que sai do Livre pelo dinheiro pessoal: combinado − o que já está na fatura do cartão da casa */
+  personalOut: number;
   /** renda − contas − guardar − depósitos de cada pessoa (o pessoal pago pela casa já está nas contas) */
   free: number;
 }
@@ -221,12 +226,14 @@ export function planView(data: AppData, period: string, today: string, rules: Ru
     const r = pv.rows.find((x) => x.person === a.person);
     const spent = r?.spent ?? 0;
     const byHouse = r?.byHouse ?? 0;
-    return { allowance: a, personName: personName(data, a.person), spent, left: a.amount - spent, byHouse, deposit: Math.max(0, a.amount - byHouse) };
+    const inBills = Math.min(a.amount, r?.byHouseCard ?? 0);
+    return { allowance: a, personName: personName(data, a.person), spent, left: a.amount - spent, byHouse, inBills, deposit: Math.max(0, a.amount - byHouse) };
   });
   const allowanceTotal = sum(allowances.map((a) => a.allowance.amount));
-  // o pessoal pago pela casa já está na fatura (nas contas): do combinado só sai o que é depositado
   const depositTotal = sum(allowances.map((a) => a.deposit));
-  return { period, income: v.income, bills, saveGoal, saved: v.saved, allowances, allowanceTotal, depositTotal, free: v.income.total - bills.total - saveGoal - depositTotal };
+  // o pessoal no cartão da casa já está na fatura (nas contas); o resto do combinado (depósito + débito/Pix na conta da casa) sai aqui
+  const personalOut = sum(allowances.map((a) => a.allowance.amount - a.inBills));
+  return { period, income: v.income, bills, saveGoal, saved: v.saved, allowances, allowanceTotal, depositTotal, personalOut, free: v.income.total - bills.total - saveGoal - personalOut };
 }
 
 // ---------------------------------------------------------------------------
