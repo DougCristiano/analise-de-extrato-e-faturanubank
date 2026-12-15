@@ -101,3 +101,30 @@ export function dateRange(txs: Tx[]): { startDate?: string; endDate?: string } {
   const d = txs.map((t) => t.date).sort();
   return d.length ? { startDate: d[0], endDate: d[d.length - 1] } : {};
 }
+
+/**
+ * Onde entra um documento importado. O id é "banco + mês" (ou o período do extrato), então a fatura de outra
+ * pessoa (outra conta) no mesmo mês teria o mesmo id e apagaria a primeira. Se os lançamentos quase não se
+ * repetem, é outra conta: ganha um id próprio (~2, ~3…). Se a maior parte se repete, é o mesmo documento
+ * atualizado (ex.: fatura aberta exportada de novo) e substitui o anterior.
+ */
+export function placeStatement(existing: Statement[], st: Statement): { st: Statement; replaces?: string } {
+  const sig = (t: Tx) => `${t.date}|${t.amount}|${t.raw}`;
+  const mine = new Set(st.txs.map(sig));
+  const same = existing.filter((s) => s.id === st.id || s.id.startsWith(`${st.id}~`));
+  for (const s of same) {
+    const theirs = s.txs.map(sig);
+    const common = theirs.filter((x) => mine.has(x)).length;
+    const base = Math.min(theirs.length, mine.size);
+    if (!base || common / base >= 0.5) return { st: s.id === st.id ? st : renameStatement(st, s.id), replaces: s.id };
+  }
+  if (!same.length) return { st };
+  let n = 2;
+  while (existing.some((s) => s.id === `${st.id}~${n}`)) n++;
+  return { st: renameStatement(st, `${st.id}~${n}`) };
+}
+
+function renameStatement(st: Statement, id: string): Statement {
+  const old = st.id;
+  return { ...st, id, txs: st.txs.map((t) => ({ ...t, id: t.id.startsWith(old) ? id + t.id.slice(old.length) : t.id })) };
+}

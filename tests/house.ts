@@ -8,6 +8,8 @@ import { sanitize } from '../src/ui/storage.ts';
 import { billsView, houseCompare, planView, reserveView, suggestBills } from '../src/core/houseplan.ts';
 import type { AppData } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
+import { personalView } from '../src/core/personal.ts';
+import { placeStatement } from '../src/core/build.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -268,7 +270,8 @@ test('divisão do salário: renda − contas − guardar − dinheiro de cada um
   h.incomeKeys[houseView(data, '2026-11').month.docs.flatMap((a) => a.txs).find((t) => t.desc.includes('EMPRESA'))!.key] = 'r1';
   h.bills = [{ id: 'c1', name: 'Aluguel', amount: 180000, day: 6, keys: [], match: 'imobiliaria' }];
   h.saveTarget = 10;
-  h.allowances = [{ id: 'd1', person: 'p1', amount: 50000, areas: ['automoveis'] }];
+  h.allowances = [{ id: 'd1', person: 'p1', amount: 50000, areas: [] }];
+  h.personalCats = ['Combustível']; // aqui o posto é gasto pessoal
   const p = planView(data, '2026-11', '2026-11-30');
   assertEq(p.income.total, 500000);
   assertEq(p.bills.total, 180000 + 75590);
@@ -276,6 +279,54 @@ test('divisão do salário: renda − contas − guardar − dinheiro de cada um
   assertEq(p.allowances[0].spent, 40000, 'posto em novembro');
   assertEq(p.allowances[0].left, 10000);
   assertEq(p.free, 500000 - 255590 - 50000 - 50000);
+});
+
+test('dinheiro pessoal: pessoal no cartão da casa sai do depósito; no próprio cartão não; lançamento marcado vence a categoria', () => {
+  const data = emptyData();
+  const fatura = (due: string, rows: string[]) => parseCsvBytes(enc(['date,title,amount', ...rows].join('\n')), `Nubank_${due}.csv`);
+  const casa = fatura('2026-12-07', ['2026-11-03,Supermercado Bom Preço,700.00', '2026-11-05,Cinemark,80.00', '2026-11-06,Outback Steakhouse,150.00', '2026-11-09,Renner,200.00']);
+  const dela = fatura('2026-12-07', ['2026-11-10,Cinemark,60.00']);
+  dela.id = `${dela.id}-t`; // outro cartão (de outra conta) do mesmo mês
+  for (const t of dela.txs) t.id = `${t.id}-t`;
+  data.statements = [casa, dela];
+  data.people = [{ id: 'p1', name: 'Douglas', aliases: [], cards: [] }, { id: 'p2', name: 'Tainara', aliases: [], cards: [] }];
+  data.owners = { [casa.id]: 'p1', [dela.id]: 'p2' };
+  data.house = emptyHousehold();
+  const h = data.house;
+  h.houseAccounts = ['p1'];
+  h.allowances = [{ id: 'd1', person: 'p1', amount: 30000, areas: [] }, { id: 'd2', person: 'p2', amount: 40000, areas: [] }];
+  // a Renner no cartão da casa foi da Tainara; o Outback foi jantar da família (da casa)
+  const tx = (st: typeof casa, d: string) => st.txs.find((t) => t.desc.includes(d))!.id;
+  data.notes = { [tx(casa, 'Renner')]: { person: 'p2' }, [tx(casa, 'Outback')]: { scope: 'casa' } };
+  const v = personalView(data, '2026-11');
+  const d = v.rows.find((r) => r.person === 'p1')!;
+  const t = v.rows.find((r) => r.person === 'p2')!;
+  assertEq([d.spent, d.byHouse, d.deposit], [8000, 8000, 22000], 'Douglas: cinema no cartão da casa');
+  assertEq([t.spent, t.byHouse, t.deposit, t.left], [26000, 20000, 20000, 14000], 'Tainara: Renner no cartão da casa sai do depósito; cinema no dela não');
+  assertEq(v.depositTotal, 42000);
+  const card = v.cards.find((c) => c.st.id === casa.id)!;
+  assertEq(card.house, 70000 + 15000, 'mercado + jantar da família');
+  assertEq(card.personal.map((x) => [x.name, x.value]), [['Tainara', 20000], ['Douglas', 8000]]);
+  assert(!v.cards.some((c) => c.st.id === dela.id), 'o cartão dela não é da casa');
+  const kept = sanitize(JSON.parse(JSON.stringify(data)));
+  assertEq(kept.house!.houseAccounts, ['p1']);
+  assertEq(kept.notes![tx(casa, 'Outback')].scope, 'casa');
+});
+
+test('fatura de outra pessoa no mesmo mês não apaga a primeira; a mesma fatura exportada de novo substitui', () => {
+  const fatura = (rows: string[]) => parseCsvBytes(enc(['date,title,amount', ...rows].join('\n')), 'Nubank_2026-12-07.csv');
+  const dele = fatura(['2026-11-03,Supermercado Bom Preço,700.00', '2026-11-05,Cinemark,80.00']);
+  const dela = fatura(['2026-11-10,Renner,60.00', '2026-11-12,Padaria Pão Bom,20.00']);
+  const a = placeStatement([dele], dela);
+  assertEq(a.replaces, undefined);
+  assertEq(a.st.id, `${dele.id}~2`);
+  assert(a.st.txs.every((t) => t.id.startsWith(`${dele.id}~2#`)), 'lançamentos com id próprio');
+  const all = [dele, a.st];
+  const deNovo = fatura(['2026-11-03,Supermercado Bom Preço,700.00', '2026-11-05,Cinemark,80.00', '2026-11-20,Posto Shell,100.00']);
+  assertEq(placeStatement(all, deNovo).replaces, dele.id, 'a dele atualizada');
+  const delaDeNovo = fatura(['2026-11-10,Renner,60.00', '2026-11-12,Padaria Pão Bom,20.00', '2026-11-25,Cinemark,30.00']);
+  const b = placeStatement(all, delaDeNovo);
+  assertEq([b.replaces, b.st.id], [`${dele.id}~2`, `${dele.id}~2`], 'a dela atualizada, com o id dela');
 });
 
 test('itens da área: carro pelo estabelecimento e por lançamento', () => {

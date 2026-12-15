@@ -13,6 +13,8 @@ import { hbars } from './charts.ts';
 import { personOf } from '../core/people.ts';
 import { personOptions } from './people.ts';
 import { esc, toast } from './dom.ts';
+import { houseOf } from '../core/house.ts';
+import { personalCats } from '../core/personal.ts';
 
 export interface PlanHost {
   data(): AppData;
@@ -446,6 +448,12 @@ export function openNoteDialog(host: PlanHost, id: string): void {
     ${tags.length ? `<div class="chips">${tags.slice(0, 12).map((x) => `<button type="button" class="chip" data-tag="${esc(x)}">#${esc(x)}</button>`).join('')}</div>` : ''}
     ${catSel}
     ${data.people?.length ? `<label>Pessoa da família<select id="n-person">${personOptions(data, base.person, t.autoPerson)}</select></label>` : ''}
+    ${(() => {
+      const catNow = base.category ?? t.merchantCat ?? '';
+      const auto = personalCats(houseOf(data)).includes(catNow) ? 'pessoal' : 'da casa';
+      const o = (v: string, label: string) => `<option value="${v}"${(base.scope ?? '') === v ? ' selected' : ''}>${label}</option>`;
+      return `<label>Gasto da casa ou pessoal<select id="n-scope">${o('', `Como a categoria (${auto})`)}${o('casa', 'Da casa (mercado, contas…)')}${o('pessoal', 'Pessoal (sai do dinheiro da pessoa)')}</select></label>`;
+    })()}
     <label>Nota<textarea id="n-note" rows="2" maxlength="500" placeholder="Opcional">${esc(base.note ?? '')}</textarea></label>
     ${
       canSplit
@@ -512,6 +520,9 @@ export function openNoteDialog(host: PlanHost, id: string): void {
     if (cat) note.category = cat;
     const person = q<HTMLSelectElement>('#n-person')?.value;
     if (person) note.person = person;
+    const scope = q<HTMLSelectElement>('#n-scope')?.value;
+    if (scope === 'casa' || scope === 'pessoal') note.scope = scope;
+    if (base.item !== undefined) note.item = base.item;
     if (canSplit && q<HTMLInputElement>('#n-split')!.checked) {
       const who = q<HTMLInputElement>('#n-with')!.value.trim();
       const mine = parseAmount(q<HTMLInputElement>('#n-mine')!.value);

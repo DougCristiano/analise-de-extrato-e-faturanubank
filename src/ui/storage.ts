@@ -84,6 +84,7 @@ export function sanitize(raw: unknown): AppData {
     }
     if (typeof x.person === 'string' && x.person) out.person = x.person.slice(0, 40);
     if (typeof x.item === 'string' && x.item) out.item = x.item.slice(0, 40);
+    if (x.scope === 'casa' || x.scope === 'pessoal') out.scope = x.scope;
     if (Object.keys(out).length) base.notes[id] = out;
   }
   base.goals = (Array.isArray(o.goals) ? o.goals : [])
@@ -162,6 +163,11 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
   const pct = (v: unknown): v is number => isInt(v) && v > 0 && v <= 100;
+  if (Array.isArray(h.personalCats)) out.personalCats = [...new Set(h.personalCats.filter((c): c is string => typeof c === 'string' && !!c).map((c) => c.slice(0, 80)))];
+  if (Array.isArray(h.houseAccounts)) {
+    const ha = [...new Set(h.houseAccounts.filter((c): c is string => typeof c === 'string' && people.has(c)))];
+    if (ha.length) out.houseAccounts = ha;
+  }
   if (Array.isArray(h.fixedCats)) out.fixedCats = [...new Set(h.fixedCats.filter((c): c is string => typeof c === 'string' && !!c).map((c) => c.slice(0, 80)))];
   const fixedKeys = Object.fromEntries(Object.entries(obj(h.fixedKeys)).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean>;
   if (Object.keys(fixedKeys).length) out.fixedKeys = fixedKeys;

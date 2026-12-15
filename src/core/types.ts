@@ -238,8 +238,12 @@ export interface Household {
   bills?: Bill[];
   /** mês de pagamento AAAA-MM -> id da conta -> paga à mão (true) ou "não paga" (false) */
   billPaid?: Record<string, Record<string, boolean>>;
-  /** quanto cada pessoa pode gastar por mês, e com quais áreas */
+  /** quanto cada pessoa pode gastar por mês com gastos pessoais (o combinado / depósito) */
   allowances?: Allowance[];
+  /** categorias que são gasto pessoal (lazer, restaurante, roupa…); sem a lista, vale a padrão */
+  personalCats?: string[];
+  /** pessoas cujos cartões e contas são o dinheiro da casa (pagam mercado e contas) */
+  houseAccounts?: string[];
   /** meta de guardar por mês, em % da renda (inteiro, 0–100) */
   saveTarget?: number;
   /** reserva: saldo acumulado do que foi guardado */
@@ -349,6 +353,8 @@ export interface TxNote {
   person?: string;
   /** item da área (carro, criança…) deste lançamento; "" = nenhum (vence o estabelecimento) */
   item?: string;
+  /** gasto da casa ou pessoal (vence a categoria) */
+  scope?: 'casa' | 'pessoal';
 }
 
 export interface GoalDeposit {

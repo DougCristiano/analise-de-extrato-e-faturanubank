@@ -14,6 +14,7 @@ import { personName } from './people.ts';
 import { addMonths, norm, pad2, sum } from './text.ts';
 import { loanRange } from './car.ts';
 import { expectedDate } from './businessday.ts';
+import { personalView } from './personal.ts';
 import { billMatches, ensureHouse, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
 
 // ---------------------------------------------------------------------------
@@ -185,10 +186,13 @@ export function suggestBills(data: AppData, v: HouseView): BillSuggestion[] {
 export interface AllowanceRow {
   allowance: Allowance;
   personName: string;
-  areaNames: string[];
-  /** gasto da pessoa nas áreas do combinado, no mês do gasto */
+  /** gasto pessoal da pessoa no mês (mês da compra), em qualquer cartão ou conta */
   spent: number;
   left: number;
+  /** parte do gasto pessoal paga pelo dinheiro da casa (cartão/conta da casa) */
+  byHouse: number;
+  /** a depositar: combinado − pago pela casa */
+  deposit: number;
 }
 
 export interface PlanView {
@@ -210,16 +214,12 @@ export function planView(data: AppData, period: string, today: string, rules: Ru
   const v = houseView(data, period, rules);
   const bills = billsView(data, period, today, rules);
   const saveGoal = Math.round((v.income.total * (house.saveTarget ?? 0)) / 100);
+  const pv = personalView(data, period, rules);
   const allowances = (house.allowances ?? []).map((a) => {
-    const areas = new Set(a.areas);
-    const spent = sum(v.txs.filter((h) => h.tx.person === a.person && (!areas.size || areas.has(h.area))).map((h) => h.value));
-    return {
-      allowance: a,
-      personName: personName(data, a.person),
-      areaNames: house.areas.filter((x) => areas.has(x.id)).map((x) => x.name),
-      spent,
-      left: a.amount - spent,
-    };
+    const r = pv.rows.find((x) => x.person === a.person);
+    const spent = r?.spent ?? 0;
+    const byHouse = r?.byHouse ?? 0;
+    return { allowance: a, personName: personName(data, a.person), spent, left: a.amount - spent, byHouse, deposit: Math.max(0, a.amount - byHouse) };
   });
   const allowanceTotal = sum(allowances.map((a) => a.allowance.amount));
   return { period, income: v.income, bills, saveGoal, saved: v.saved, allowances, allowanceTotal, free: v.income.total - bills.total - saveGoal - allowanceTotal };

@@ -16,6 +16,7 @@ import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { houseOf } from './core/house.ts';
 import { autoLinkLoans } from './core/car.ts';
+import { placeStatement } from './core/build.ts';
 import { renderSetup, setupAction, setupImportedEarly, resumeSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
@@ -182,9 +183,11 @@ async function importFiles(files: File[]): Promise<void> {
       overlay.textContent = `Lendo ${i + 1} de ${plural(files.length, 'arquivo')}…`;
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
-        const st = await importBytes(bytes, f.name, pdfjs);
-        const replaced = data.statements.some((s) => s.id === st.id);
-        data.statements = data.statements.filter((s) => s.id !== st.id).concat(st);
+        // a fatura de outra pessoa no mesmo mês é outro documento (não substitui a primeira)
+        const placed = placeStatement(data.statements, await importBytes(bytes, f.name, pdfjs));
+        const st = placed.st;
+        const replaced = !!placed.replaces;
+        data.statements = data.statements.filter((s) => s.id !== placed.replaces).concat(st);
         lastId = st.id;
         months.add(st.period);
         if (replaced) updated++;
