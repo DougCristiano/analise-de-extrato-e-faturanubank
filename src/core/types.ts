@@ -246,6 +246,14 @@ export interface Household {
   houseAccounts?: string[];
   /** meta de guardar por mês, em % da renda (inteiro, 0–100) */
   saveTarget?: number;
+  /** divisão do salário de cada pessoa (casa / pessoal / investir / imprevistos), em % — vale para todos */
+  split?: SalarySplit;
+  /** exceções da divisão por pessoa (id da pessoa -> divisão própria) */
+  splitPeople?: Record<string, SalarySplit>;
+  /** pessoas cujo dinheiro pessoal é gasto no cartão da casa (entra no teto do cartão); as outras recebem depósito */
+  personalOnCard?: string[];
+  /** outros gastos da casa que vêm no cartão (mercado, farmácia…), por mês, em centavos: entra no teto do cartão */
+  cardExtra?: number;
   /** reserva: saldo acumulado do que foi guardado */
   reserve?: Reserve;
   /** itens de uma área para separar o gasto (cada carro, cada criança) */
@@ -254,9 +262,24 @@ export interface Household {
   itemKeys?: Record<string, string>;
 }
 
+/** Divisão do salário em % (inteiros que somam 100). */
+export interface SalarySplit {
+  /** parte da casa: contas, aluguel, mercado */
+  casa: number;
+  /** dinheiro pessoal: lazer, comer fora, roupa, transporte pessoal e as contas pessoais da pessoa */
+  pessoal: number;
+  investir: number;
+  /** despesas aleatórias / imprevistos */
+  aleatorio: number;
+}
+
 export interface Bill {
   id: string; // "c:…"
   name: string;
+  /** conta pessoal: sai do dinheiro pessoal desta pessoa (academia, plano), não da parte da casa */
+  payer?: string;
+  /** a conta vem na fatura do cartão da casa (entra no teto do cartão) */
+  onCard?: boolean;
   /** valor previsto, em centavos */
   amount: number;
   /** dia do vencimento (dia fixo cai para o próximo dia útil); com dayRule "util", é o N do "N-ésimo dia útil" */

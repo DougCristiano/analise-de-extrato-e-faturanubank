@@ -17,6 +17,7 @@ import { basePeriods, monthView } from './month.ts';
 import { NO_PERSON, personName } from './people.ts';
 import { othersShare } from './planning.ts';
 import { addMonths, sum } from './text.ts';
+import { effectiveAllowances } from './split.ts';
 
 /** Categorias que começam como pessoais (cada casa ajusta em Divisão do salário). */
 export const DEFAULT_PERSONAL_CATS = ['Restaurantes e delivery', 'Lazer', 'Vestuário', 'Beleza', 'Games', 'Transporte'];
@@ -142,7 +143,7 @@ export function personalView(data: AppData, period: string, rules: Rule[] = pars
   const prev = prevPeriods(data, period, 3);
   const prevTxs = prev.map((p) => personalTxs(data, p, rules));
   const people = data.people ?? [];
-  const allowances = house.allowances ?? [];
+  const allowances = effectiveAllowances(data, period);
   const ids = [...new Set([...people.map((p) => p.id)])];
   const rows: PersonalRow[] = ids
     .map((id) => {
