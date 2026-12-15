@@ -71,7 +71,8 @@ export function columns(bars: Bar[], opt: ColOptions = {}): string {
     const label = opt.labelFn ? opt.labelFn(b) : b.label;
     const tip = opt.tipFn ? opt.tipFn(b) : `${label}\n${brl(b.value)}`;
     const h = Math.max(0, (b.value / yMax) * 100);
-    const showLabel = i % every === 0 || i === bars.length - 1;
+    // o último mês ganha rótulo só se não ficar colado no anterior
+    const showLabel = i % every === 0 || (i === bars.length - 1 && i % every > every / 2);
     return `<div class="col" data-tip="${esc(tip)}">
       <div class="col-plot">${i === maxIdx ? `<span class="vlabel num" style="bottom:${h.toFixed(2)}%">${compact(b.value)}</span>` : ''}${b.value > 0 ? `<span class="colbar" style="height:${h.toFixed(2)}%"></span>` : ''}</div>
       <div class="xlabel">${showLabel ? esc(label) : ''}</div>

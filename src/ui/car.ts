@@ -25,6 +25,17 @@ export const CAR_ICON = svg('<path d="M5 17h14M3 13l2-5a2 2 0 0 1 2-1.3h10A2 2 0
 
 const ui = { car: '', track: '', mode: 'car' as 'car' | 'track', creating: false, period: '', year: '', edit: false };
 
+// lembra se o cadastro está aberto pelo próprio evento do <details> (o clique pode chegar depois do abre/fecha)
+if (typeof document !== 'undefined')
+  document.addEventListener(
+    'toggle',
+    (e) => {
+      const t = e.target as HTMLDetailsElement;
+      if (t?.id === 'car-edit') ui.edit = t.open;
+    },
+    true,
+  );
+
 export const TRACK_ICON = svg('<path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="2"/>');
 
 /** Lista em uso: carros ou abas personalizadas. */
@@ -167,7 +178,7 @@ function trackCreate(data: AppData): string {
   const first = monthPeriods(data).sort()[0] ?? todayIso().slice(0, 7);
   return `<div class="page-head"><div><h1>Nova aba</h1><div class="meta">Uma aba para acompanhar qualquer coisa com gastos que se repetem: cachorros, escola, casa da praia, um hobby. Cada aba mostra o previsto × real do mês, os próximos vencimentos e o ano.</div></div></div>
     <div class="stack"><section class="card"><div class="filters exp-filters">
-      ${field('Começar com', `<select id="track-tpl">${Object.entries(TRACK_TEMPLATES).map(([k, t]) => `<option value="${k}">${esc(t.label)} (${esc(t.hint)})</option>`).join('')}</select>`)}
+      ${field('Começar com', `<select id="track-tpl" style="max-width:100%">${Object.entries(TRACK_TEMPLATES).map(([k, t]) => `<option value="${k}" title="${esc(t.hint)}">${esc(t.label)}</option>`).join('')}</select>`, `animais já vem com ${TRACK_TEMPLATES.pets.hint}`)}
       ${field('Nome', `<input type="text" id="track-name" maxlength="60" placeholder="ex.: Cachorros">`, 'vazio: o nome do modelo')}
       ${field('Acompanhar desde', `<input type="month" id="track-since" value="">`, `vazio: a partir do primeiro mês com gasto desta aba nos documentos (ou deste mês, se não houver)${first ? `; documentos desde ${monthLabel(first)}` : ''}`)}
     </div>
@@ -353,6 +364,12 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
         const hit = monthPeriods(data).sort().find((p) => carMonth(data, t, p, rl).real > 0);
         t.created = hit ?? todayIso().slice(0, 7);
       }
+      const names = new Set((data.tracks ?? []).map((x) => x.name.toLowerCase()));
+      if (names.has(t.name.toLowerCase())) {
+        let n = 2;
+        while (names.has(`${t.name} ${n}`.toLowerCase())) n++;
+        t.name = `${t.name} ${n}`.slice(0, 60);
+      }
       (data.tracks ??= []).push(t);
       ui.mode = 'track';
       ui.track = t.id;
@@ -368,8 +385,7 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
       document.getElementById('car-edit')?.scrollIntoView({ behavior: 'smooth' });
       return true;
     case 'car-edit-toggle':
-      // o <details> abre/fecha sozinho; só lembra o estado
-      ui.edit = !(el.parentElement as HTMLDetailsElement).open;
+      // o <details> abre/fecha sozinho; o estado é lembrado pelo evento toggle (abaixo)
       return true;
     case 'car-loan-bill': {
       if (!car) return true;
