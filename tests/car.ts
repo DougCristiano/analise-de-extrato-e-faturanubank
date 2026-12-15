@@ -298,4 +298,18 @@ test('Próximos meses inclui as contas da casa (com vale de/até); gasto único 
   assertEq(carAccum(d, t, '2027-02-01').from, '2027-01');
 });
 
+test('conta da parcela cadastrada à mão não conta duas vezes em Próximos meses e vence no dia da 1ª parcela', () => {
+  const d = data();
+  const c = car();
+  d.cars = [c];
+  const house = ensureHouse(d);
+  house.bills = [{ id: 'c:vw', name: 'Financ VW', amount: 215000, keys: [], match: 'volkswagen' }, { id: 'c:a', name: 'Aluguel', amount: 180000, keys: [], day: 5 }];
+  const p = projection(d, '2027-01', 2);
+  assertEq(p.rows[0].bills, 180000, 'só o aluguel na coluna de contas');
+  assertEq(p.rows[0].car, 215000 + 147986, 'a parcela (e a cota do IPVA) só na coluna do carro');
+  assertEq(billsView(d, '2026-12', '2026-12-15').rows.map((r) => r.bill.name), ['Aluguel'], 'antes da 1ª parcela a conta manual da parcela também não vale');
+  const r = billsView(d, '2027-02', '2027-02-15').rows.find((x) => x.bill.id === 'c:vw')!;
+  assertEq(r.dueDate, '2027-02-10', 'dia da 1ª parcela');
+});
+
 done();

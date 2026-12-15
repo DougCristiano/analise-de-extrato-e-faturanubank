@@ -5,7 +5,7 @@
 // - mês do GASTO (competência): a fatura que vence em dezembro tem compras de novembro → gasto de novembro;
 // - mês do PAGAMENTO (caixa): o salário de dezembro paga as contas que vencem em dezembro, inclusive essa fatura.
 // Contas da casa e divisão do salário usam o mês do pagamento.
-import type { Allowance, AppData, Bill, Household, Reserve, Rule, Statement } from './types.ts';
+import type { Allowance, AppData, Bill, Car, Household, Reserve, Rule, Statement } from './types.ts';
 import type { TxView } from './analysis.ts';
 import { statementDue } from './analysis.ts';
 import { parseRules } from './categories.ts';
@@ -83,10 +83,23 @@ export function txsDatedIn(data: AppData, period: string, rules: Rule[]): TxView
 export { billMatches };
 
 /** A conta vale neste mês? Respeita o “de/até” da conta; a parcela do carro só vale da 1ª à última. */
+const loanWords = (s?: string) => (s ?? '').split('|').map((x) => norm(x).trim()).filter((x) => x.length >= 3);
+
+/** Conta que é a parcela de um carro: ligada pelo botão ou pelo texto/valor (conta cadastrada à mão antes do carro). */
+export function billCar(data: AppData, b: Bill): Car | undefined {
+  const cars = (data.cars ?? []).filter((c) => c.loan?.amount);
+  if (b.car) return data.cars?.find((c) => c.id === b.car);
+  const bw = [...loanWords(b.match), norm(b.name)];
+  return cars.find((c) => {
+    const lw = loanWords(c.loan!.match);
+    return lw.some((w) => bw.some((x) => x.includes(w) || w.includes(x))) || (!lw.length && b.amount === c.loan!.amount);
+  });
+}
+
 export function billActive(data: AppData, b: Bill, period: string): boolean {
   if ((b.from && period < b.from) || (b.until && period > b.until)) return false;
-  if (!b.car) return true;
-  const car = data.cars?.find((c) => c.id === b.car);
+  const car = billCar(data, b);
+  if (!car) return true;
   if (!car?.loan) return true;
   const r = loanRange(car);
   return (!r.from || period >= r.from) && (!r.until || period <= r.until);
@@ -102,7 +115,9 @@ export function billsView(data: AppData, period: string, today: string, rules: R
     const found = txs.filter((t) => !used.has(t.id) && billMatches(bill, t));
     for (const t of found) used.add(t.id);
     const paid = sum(found.map((t) => t.amount));
-    const dueDate = dueDateOf(period, bill.day);
+    // parcela do carro sem dia: vence no dia da 1ª parcela
+    const loanFirst = bill.day ? undefined : billCar(data, bill)?.loan?.first;
+    const dueDate = dueDateOf(period, bill.day ?? (loanFirst ? Number(loanFirst.slice(8, 10)) : undefined));
     const mark = marks[bill.id];
     let state: BillState;
     if (mark === true || (mark !== false && found.length)) state = 'paga';
@@ -331,16 +346,9 @@ export function houseHistory(data: AppData, upTo: string, n = 6, rules: Rule[] =
 
 /** Parcelas de carro cadastradas que não estão nas Contas da casa (não saem do Livre na Divisão). */
 export function loansWithoutBill(data: AppData, house: Household): { carId: string; name: string; amount: number; match?: string; day?: number }[] {
-  const words = (s?: string) => (s ?? '').split('|').map((x) => norm(x).trim()).filter((x) => x.length >= 3);
   return (data.cars ?? [])
     .filter((c) => c.loan?.amount)
-    .filter((c) => {
-      const lw = words(c.loan!.match);
-      return !(house.bills ?? []).some((b) => {
-        const bw = [...words(b.match), norm(b.name)];
-        return b.car === c.id || lw.some((w) => bw.some((x) => x.includes(w) || w.includes(x))) || (!lw.length && b.amount === c.loan!.amount);
-      });
-    })
+    .filter((c) => !(house.bills ?? []).some((b) => billCar(data, b)?.id === c.id))
     .map((c) => ({ carId: c.id, name: `Parcela do carro${c.name ? ` (${c.name})` : ''}`, amount: c.loan!.amount, ...(c.loan!.match ? { match: c.loan!.match } : {}), ...(c.loan!.first ? { day: Number(c.loan!.first.slice(8, 10)) } : {}) }));
 }
 

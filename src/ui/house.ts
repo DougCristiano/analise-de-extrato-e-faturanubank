@@ -141,14 +141,19 @@ function billsMini(b: BillsView): string {
   return miss + billsMiniList(b);
 }
 
+/** Situação da conta; antes do cadastro dela, “sem extrato” fica neutro (ela ainda não existia no app). */
+function billBadge(state: BillState, pre: boolean): string {
+  return state === 'sem extrato' && pre ? badge('muted', 'sem extrato do mês') : badge(STATE_BADGE[state], STATE_TEXT_BILL[state]);
+}
+
 function billsMiniList(b: BillsView): string {
   if (!b.rows.length && !b.cards.length) return '<p class="muted">Nenhuma conta cadastrada. Cadastre aluguel, luz, escola… em Contas da casa.</p>';
   const open = [
-    ...b.rows.filter((r) => r.state !== 'paga').map((r) => ({ name: r.bill.name, value: r.value, state: r.state, due: r.dueDate })),
-    ...b.cards.filter((c) => c.state !== 'paga').map((c) => ({ name: 'Fatura do cartão', value: c.due - c.paid, state: c.state, due: c.dueDate as string | undefined })),
-  ];
+    ...b.rows.filter((r) => r.state !== 'paga').map((r) => ({ name: r.bill.name, value: r.value, state: r.state, due: r.dueDate, pre: !!r.bill.created && b.period < r.bill.created })),
+    ...b.cards.filter((c) => c.state !== 'paga').map((c) => ({ name: 'Fatura do cartão', value: c.due - c.paid, state: c.state, due: c.dueDate as string | undefined, pre: false })),
+  ].sort((x, y) => ((x.due ?? '9999') < (y.due ?? '9999') ? -1 : (x.due ?? '9999') > (y.due ?? '9999') ? 1 : 0));
   return `<p><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta <b class="num">${brl(b.open)}</b>` : ' · tudo pago'}</p>
-    ${open.length ? `<ul class="list">${open.map((o) => `<li class="rcv-person"><span>${esc(o.name)}${o.due ? ` <span class="muted">· vence ${dateShort(o.due)}</span>` : ''}</span><span>${badge(STATE_BADGE[o.state], STATE_TEXT_BILL[o.state])} <span class="num">${brl(o.value)}</span></span></li>`).join('')}</ul>` : ''}`;
+    ${open.length ? `<ul class="list">${open.map((o) => `<li class="rcv-person"><span>${esc(o.name)}${o.due ? ` <span class="muted">· vence ${dateShort(o.due)}</span>` : ''}</span><span>${billBadge(o.state, o.pre)} <span class="num">${brl(o.value)}</span></span></li>`).join('')}</ul>` : ''}`;
 }
 
 const ONBOARD_KEY = 'raiox:passos:fechado';
@@ -382,7 +387,7 @@ export function renderBills(host: HouseHost): string {
         <td><input type="text" data-action="bill-edit" data-field="name" data-key="${esc(b.id)}" value="${esc(b.name)}" maxlength="60" aria-label="Nome da conta"></td>
         <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="bill-edit" data-field="amount" data-key="${esc(b.id)}" value="${money(b.amount)}" aria-label="Valor de ${esc(b.name)}"></td>
         <td><input type="number" min="1" max="31" data-action="bill-edit" data-field="day" data-key="${esc(b.id)}" value="${b.day ?? ''}" style="width:5em" aria-label="Dia do vencimento"></td>
-        <td><span class="row-actions"><input type="month" data-action="bill-edit" data-field="from" data-key="${esc(b.id)}" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"${b.car ? ' title="Parcela do carro: já vale só da 1ª à última parcela"' : ''}><input type="month" data-action="bill-edit" data-field="until" data-key="${esc(b.id)}" value="${esc(b.until ?? '')}" aria-label="Vale até"></span></td>
+        <td><span class="row-actions"><span class="muted small">de</span><input type="month" data-action="bill-edit" data-field="from" data-key="${esc(b.id)}" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"${b.car ? ' title="Parcela do carro: já vale só da 1ª à última parcela"' : ''}><span class="muted small">até</span><input type="month" data-action="bill-edit" data-field="until" data-key="${esc(b.id)}" value="${esc(b.until ?? '')}" aria-label="Vale até"></span></td>
         <td><input type="text" data-action="bill-edit" data-field="match" data-key="${esc(b.id)}" value="${esc(b.match ?? '')}" placeholder="${b.keys.length ? `reconhecida pela loja` : 'ex.: ENEL'}" maxlength="80" aria-label="Trecho da descrição"></td>
         <td class="right"><button class="btn small danger" data-action="bill-del" data-value="${esc(b.id)}">Remover</button></td></tr>`,
         )
@@ -411,7 +416,7 @@ export function renderBills(host: HouseHost): string {
       due: r.dueDate ?? '9999',
       html: `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
       <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right" data-label="Previsto">${brl(r.bill.amount)}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
-      <td class="bill-state-cell"><div class="bill-state">${r.state === 'sem extrato' && r.bill.created && month < r.bill.created ? badge('muted', 'sem extrato do mês') : badge(STATE_BADGE[r.state], STATE_TEXT_BILL[r.state])}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}</td></tr>`,
+      <td class="bill-state-cell"><div class="bill-state">${billBadge(r.state, !!r.bill.created && month < r.bill.created)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}</td></tr>`,
     })),
     ...b.cards.map((c) => ({
       due: c.dueDate,

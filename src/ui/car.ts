@@ -85,7 +85,8 @@ function rowHtml(r: CarRow, car: Car, period: string, hasData: boolean): string 
 function totalDiff(rows: CarRow[]): string {
   const real = sum(rows.map((r) => r.real ?? 0));
   const planned = sum(rows.map((r) => r.planned?.value ?? 0));
-  if (!real && !planned) return '<span class="muted">—</span>';
+  // sem nenhum real (mês futuro ou sem documentos): não há diferença, só previsto
+  if ((!real && !planned) || rows.every((r) => r.real === undefined)) return '<span class="muted">—</span>';
   const d = real - planned;
   const extra = sum(rows.filter((r) => r.real && !r.planned).map((r) => r.real!));
   const pending = sum(rows.filter((r) => r.planned && r.real === undefined).map((r) => r.planned!.value));
@@ -536,7 +537,15 @@ export function carChange(action: string, el: HTMLInputElement | HTMLSelectEleme
         toast('Valor inválido.', 'error');
         return true;
       }
+      const hadWho = car.costs.filter((c) => c.who).length;
       setPath(car, path, value);
+      if (car.kind && path === 'created' && !car.created) {
+        const rl = parseRules(data.rulesText).rules;
+        car.created = monthPeriods(data).sort().find((p) => carMonth(data, car, p, rl).real > 0) ?? todayIso().slice(0, 7);
+        toast(`Sem data, a aba acompanha desde o primeiro mês com gasto dela: ${monthLabel(car.created)}.`, 'info');
+      }
+      const lostWho = hadWho - car.costs.filter((c) => c.who).length;
+      if (lostWho > 0) toast(`${plural(lostWho, 'custo voltou', 'custos voltaram')} para “Geral” porque o membro saiu da lista.`, 'info');
       host.persist();
       toast('Salvo.', 'ok', 1500);
       break;
