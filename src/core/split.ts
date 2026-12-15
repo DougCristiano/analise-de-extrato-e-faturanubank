@@ -111,9 +111,10 @@ export function splitView(data: AppData, period: string, rules: Rule[] = parseRu
     lines.push({ id: 'guardar', name: 'Guardar', pct, personal: false, values, total: sum(values), ...(hasData ? { real: Math.max(0, v.saved), realBy: people.map((p) => Math.round(Math.max(0, v.saved) * p.share)) } : {}) });
   }
   const pctTotal = sum(lines.map((l) => l.pct));
-  if (pctTotal < 100 && pctTotal > 0) {
-    const values = people.map((p) => part(p.income, 100 - pctTotal));
-    lines.push({ id: 'sem-destino', name: 'Sem destino', pct: 100 - pctTotal, personal: false, values, total: sum(values) });
+  if (pctTotal !== 100 && pctTotal > 0) {
+    const rest = 100 - pctTotal;
+    const values = people.map((p) => part(p.income, rest));
+    lines.push({ id: 'sem-destino', name: rest < 0 ? 'Passou de 100%' : 'Sem área', pct: rest, personal: false, values, total: sum(values) });
   }
 
   const ceilingItems: CeilingItem[] = [];

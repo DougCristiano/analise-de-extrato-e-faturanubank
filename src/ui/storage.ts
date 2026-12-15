@@ -134,7 +134,7 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
       id: a.id.slice(0, 40),
       name: a.name.trim().slice(0, 60) || 'Área',
       categories: [...new Set((Array.isArray(a.categories) ? a.categories : []).filter((c): c is string => typeof c === 'string' && !!c).map((c) => c.slice(0, 80)))],
-      ...(isInt(a.target) && a.target > 0 && a.target <= 100 ? { target: a.target } : {}),
+      ...(typeof a.target === 'number' && a.target > 0 && a.target <= 100 ? { target: Math.round(a.target) } : {}),
       ...(a.personal === true ? { personal: true } : {}),
     }));
   // "Outros" sempre existe: recebe as categorias sem área
@@ -163,7 +163,6 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
   const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
   const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-  const pct = (v: unknown): v is number => isInt(v) && v > 0 && v <= 100;
   if (Array.isArray(h.personalCats)) out.personalCats = [...new Set(h.personalCats.filter((c): c is string => typeof c === 'string' && !!c).map((c) => c.slice(0, 80)))];
   if (Array.isArray(h.houseAccounts)) {
     const ha = [...new Set(h.houseAccounts.filter((c): c is string => typeof c === 'string' && people.has(c)))];
@@ -203,7 +202,7 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
     .filter((a): a is Allowance => !!a && typeof a === 'object' && typeof a.id === 'string' && typeof a.person === 'string' && people.has(a.person) && isInt(a.amount) && a.amount >= 0)
     .map((a) => ({ id: a.id.slice(0, 40), person: a.person, amount: a.amount, areas: (Array.isArray(a.areas) ? a.areas : []).filter((x): x is string => typeof x === 'string' && areaIds.has(x)) }));
   if (allowances.length) out.allowances = allowances;
-  if (pct(h.saveTarget)) out.saveTarget = h.saveTarget;
+  if (typeof h.saveTarget === 'number' && h.saveTarget > 0 && h.saveTarget <= 100) out.saveTarget = Math.round(h.saveTarget);
   if (Array.isArray(h.personalOnCard)) {
     const oc = [...new Set(h.personalOnCard.filter((c): c is string => typeof c === 'string' && people.has(c)))];
     if (oc.length) out.personalOnCard = oc;
