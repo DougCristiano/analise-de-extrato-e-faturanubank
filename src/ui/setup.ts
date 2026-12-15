@@ -415,6 +415,14 @@ function saveHave(data: AppData): boolean {
     if (k) delete k.target;
   }
   if (ui.kids === 'nao') {
+    // sem filhos: a Escola digitada antes (com "sim") sai das contas
+    const kidBills = BILL_PRESETS.filter((x) => x.kids).map((x) => norm(x.name));
+    const gone = (house.bills ?? []).filter((b) => kidBills.includes(norm(b.name)));
+    if (gone.length) {
+      house.bills = (house.bills ?? []).filter((b) => !gone.includes(b));
+      if (!house.bills.length) delete house.bills;
+      toast(`Sem filhos: ${gone.map((b) => b.name).join(', ')} saiu das contas da casa.`, 'info');
+    }
     const k = house.areas.find((a) => a.id === 'criancas');
     if (k) delete k.target;
   }

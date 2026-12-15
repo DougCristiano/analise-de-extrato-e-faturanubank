@@ -210,7 +210,7 @@ export function renderHouse(host: HouseHost): string {
   if (lateInc.length) notes.push(callout('warn', `${lateInc.map((r) => `<b>${esc(r.source.name)}</b> de ${esc(r.personName)}`).join(', ')}: ${lateInc.length === 1 ? 'ainda não caiu' : 'ainda não caíram'} no extrato (${lateInc.map((r) => `era ${dateShort(iw.get(r.source.id)!.date)}`).join(', ')}). Se já caiu, ligue a entrada à renda em <button class="btn small" data-action="tab" data-value="renda">Renda</button>.`));
   if ((house.allowances ?? []).length) {
     for (const r of personalView(data, month, rl).rows.filter((x) => x.allowance !== undefined && (x.left ?? 0) < 0))
-      notes.push(callout(r.overOnHouse ? 'bad' : 'warn', `<b>${esc(r.name)}</b> passou do dinheiro pessoal combinado: gastou ${brl(r.spent)} de ${brl(r.allowance!)}.${r.overOnHouse ? ` ${brl(r.overOnHouse)} disso veio no cartão ou na conta da casa (a fatura vem mais alta).` : ''} <button class="btn small" data-action="tab" data-value="plano">Ver na Divisão</button>`));
+      notes.push(callout(r.overOnHouse ? 'bad' : 'warn', `<b>${esc(r.name)}</b> passou do dinheiro pessoal combinado: gastou ${brl(r.spent)} de ${brl(r.allowance!)}.${r.byHouse ? ` ${brl(r.byHouse)} disso veio no cartão ou na conta da casa${r.overOnHouse ? ` (${brl(r.overOnHouse)} além do combinado vêm a mais na fatura)` : ''}.` : ''} <button class="btn small" data-action="tab" data-value="plano">Ver na Divisão</button>`));
   }
   if (noFatura) notes.push(callout('warn', `Falta a fatura do cartão com as compras de ${monthLabel(month)}${month >= today().slice(0, 7) ? ' (ela ainda vai fechar)' : ''}: o gasto no cartão deste mês ainda não aparece, então o gasto está menor e a sobra maior do que vão ser.`));
   const noDocs = !hasPeriod(data, month);
@@ -496,7 +496,7 @@ export function renderPlan(host: HouseHost): string {
       ${step('Renda do mês', p.income.total, p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'recebida', '')}
       ${step('Contas da casa', p.bills.total, `${p.bills.paid ? `${brl(p.bills.paid)} já pagos` : 'nada pago ainda'}${p.bills.open > 0 ? ` · ${brl(p.bills.open)} a pagar` : ''}${p.bills.missingCard ? ' · <b class="lvl-text lvl-warn">falta importar a fatura do cartão que vence neste mês: ela ainda não está aqui</b>' : ' · inclui a fatura que vence no mês'}`)}
       ${step('Guardar', p.saveGoal, house.saveTarget ? `meta de ${house.saveTarget}% da renda · guardado de fato: ${brl(p.saved)}` : 'sem meta de guardar: defina em Guardado')}
-      ${step('Dinheiro pessoal de cada um', p.allowanceTotal, p.allowances.length ? `${p.allowances.map((a) => `${esc(a.personName)} ${brl(a.allowance.amount)}`).join(' · ')}${p.allowances.some((a) => a.byHouse) ? ` · a depositar ${brl(sum(p.allowances.map((a) => a.deposit)))} (o resto já veio no cartão da casa)` : ''}` : 'nenhum combinado')}
+      ${step('Depositar para cada um', p.depositTotal, p.allowances.length ? `${p.allowances.map((a) => `${esc(a.personName)} ${brl(a.deposit)}${a.deposit !== a.allowance.amount ? ` (combinado ${brl(a.allowance.amount)})` : ''}`).join(' · ')}${p.allowances.some((a) => a.byHouse) ? ' · o resto do combinado já veio no cartão da casa, que entra nas contas' : ''}` : 'nenhum combinado de dinheiro pessoal')}
       <tr><td><b>${p.free >= 0 ? 'Livre' : 'Faltou'}</b><div class="muted small">o que ainda não tem destino</div></td><td class="num right"><b>${brl(p.free)}</b></td><td class="num right">${badge(p.free >= 0 ? 'good' : 'bad', ofIncome(Math.abs(p.free), p.income.total))}</td></tr>
     </tbody></table></div>
     <p class="note">Quanto guardar por mês e a meta da reserva ficam em <button class="btn small" data-action="tab" data-value="guardado">Guardado</button>.</p>
@@ -525,7 +525,7 @@ export function renderPlan(host: HouseHost): string {
     : '<p class="muted">Ainda não há gasto pessoal neste mês nem combinado.</p>';
   const overs = rowsP.filter((r) => r.allowance !== undefined && (r.left ?? 0) < 0);
   const alerts = [
-    ...overs.map((r) => callout(r.overOnHouse ? 'bad' : 'warn', `<b>${esc(r.name)}</b> passou do combinado: gasto pessoal ${brl(r.spent)}, combinado ${brl(r.allowance!)}.${r.overOnHouse ? ` ${brl(r.overOnHouse)} disso está no cartão/conta da casa e vem a mais na fatura.` : ''}`)),
+    ...overs.map((r) => callout(r.overOnHouse ? 'bad' : 'warn', `<b>${esc(r.name)}</b> passou do combinado: gasto pessoal ${brl(r.spent)}, combinado ${brl(r.allowance!)}.${r.byHouse ? ` ${brl(r.byHouse)} disso veio no cartão ou na conta da casa${r.overOnHouse ? ` (${brl(r.overOnHouse)} além do combinado vêm a mais na fatura)` : ''}.` : ''}`)),
     ...(pv.noPerson ? [callout('info', `${brl(pv.noPerson)} de gasto pessoal sem pessoa definida: diga de quem é no lançamento (Transações → anotar) ou em <button class="btn small" data-action="tab" data-value="familia">Família</button>.`)] : []),
   ].join('');
   const accounts = people.length
@@ -556,7 +556,7 @@ export function renderPlan(host: HouseHost): string {
     ${cardsHtml}
     <details class="setup-more-d" id="plan-config"${planCfgOpen || (!ha.size && people.length > 1) ? ' open' : ''}><summary>Configurar: de quem é o dinheiro da casa e o que é pessoal</summary>
       <h3 class="sub-h">Cartões e contas da casa</h3><p class="muted small">De quem são o cartão e a conta que pagam o mercado e as contas. Gasto pessoal nesses documentos é “pago pela casa”.</p>${accounts}
-      <h3 class="sub-h">Categorias pessoais</h3><p class="muted small">O que entra no dinheiro de cada um. O resto é gasto da casa.</p>${catBoxes}
+      <h3 class="sub-h">Categorias pessoais</h3><p class="muted small">O que entra no dinheiro de cada um. O resto é gasto da casa. Gasto pessoal feito no cartão ou na conta da casa é descontado do depósito da pessoa (a casa já paga na fatura).</p>${catBoxes}
     </details>
   </section>`;
   const loanNote = loansWithoutBill(data, house)
@@ -884,7 +884,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       const house = ensureHouse(data);
       if ((house.allowances ?? []).some((a) => a.person === person)) return fail('Essa pessoa já tem um combinado: mude o valor na tabela.');
       (house.allowances ??= []).push({ id: newId('d'), person, amount, areas: [] });
-      toast(`Combinado criado. Marque abaixo em quais áreas o gasto conta (começa em ${house.areas.find((x) => x.id === 'pessoal')?.name ?? 'nenhuma'}).`, 'info');
+      toast(`Combinado criado. Conta o gasto nas categorias pessoais (em “Configurar”, no cartão da casa).`, 'info');
       return done(host);
     }
     case 'allow-quick': {

@@ -152,8 +152,12 @@ function selected(): Statement | undefined {
 
 function docTitle(s: Statement): string {
   // a fatura leva o mês das compras; o vencimento é no mês seguinte
-  if (s.kind === 'fatura') return `Fatura de ${monthLabel(s.period)}${s.dueDate ? ` (vence ${dateShort(s.dueDate)})` : ''}`;
-  return `Extrato ${s.startDate ? dateShort(s.startDate) : ''} – ${s.endDate ? dateBR(s.endDate) : ''}`;
+  const base = s.kind === 'fatura' ? `Fatura de ${monthLabel(s.period)}${s.dueDate ? ` (vence ${dateShort(s.dueDate)})` : ''}` : `Extrato ${s.startDate ? dateShort(s.startDate) : ''} – ${s.endDate ? dateBR(s.endDate) : ''}`;
+  // dois documentos iguais no nome (cartões de pessoas diferentes no mesmo mês): diz de quem é, ou quantos lançamentos tem
+  const twin = data.statements.some((x) => x.id !== s.id && x.kind === s.kind && x.period === s.period && x.bank === s.bank);
+  if (!twin) return base;
+  const owner = data.owners?.[s.id];
+  return `${base} · ${owner ? (data.people ?? []).find((p) => p.id === owner)?.name ?? '' : plural(s.txs.length, 'lançamento')}`;
 }
 
 function bankLabel(s: Statement): string {

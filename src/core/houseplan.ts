@@ -205,7 +205,9 @@ export interface PlanView {
   saved: number;
   allowances: AllowanceRow[];
   allowanceTotal: number;
-  /** renda − contas − guardar − combinados de cada pessoa */
+  /** soma do que depositar (combinado − o que a casa já paga no cartão) */
+  depositTotal: number;
+  /** renda − contas − guardar − depósitos de cada pessoa (o pessoal pago pela casa já está nas contas) */
   free: number;
 }
 
@@ -222,7 +224,9 @@ export function planView(data: AppData, period: string, today: string, rules: Ru
     return { allowance: a, personName: personName(data, a.person), spent, left: a.amount - spent, byHouse, deposit: Math.max(0, a.amount - byHouse) };
   });
   const allowanceTotal = sum(allowances.map((a) => a.allowance.amount));
-  return { period, income: v.income, bills, saveGoal, saved: v.saved, allowances, allowanceTotal, free: v.income.total - bills.total - saveGoal - allowanceTotal };
+  // o pessoal pago pela casa já está na fatura (nas contas): do combinado só sai o que é depositado
+  const depositTotal = sum(allowances.map((a) => a.deposit));
+  return { period, income: v.income, bills, saveGoal, saved: v.saved, allowances, allowanceTotal, depositTotal, free: v.income.total - bills.total - saveGoal - depositTotal };
 }
 
 // ---------------------------------------------------------------------------

@@ -304,6 +304,9 @@ test('dinheiro pessoal: pessoal no cartão da casa sai do depósito; no próprio
   assertEq([d.spent, d.byHouse, d.deposit], [8000, 8000, 22000], 'Douglas: cinema no cartão da casa');
   assertEq([t.spent, t.byHouse, t.deposit, t.left], [26000, 20000, 20000, 14000], 'Tainara: Renner no cartão da casa sai do depósito; cinema no dela não');
   assertEq(v.depositTotal, 42000);
+  const plan = planView(data, '2026-11', '2026-11-30');
+  assertEq(plan.depositTotal, 42000);
+  assertEq(plan.free, plan.income.total - plan.bills.total - plan.saveGoal - 42000, 'o Livre desconta o depósito, não o combinado (o resto já está na fatura)');
   const card = v.cards.find((c) => c.st.id === casa.id)!;
   assertEq(card.house, 70000 + 15000, 'mercado + jantar da família');
   assertEq(card.personal.map((x) => [x.name, x.value]), [['Tainara', 20000], ['Douglas', 8000]]);
