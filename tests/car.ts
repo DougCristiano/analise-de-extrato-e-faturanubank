@@ -1,9 +1,9 @@
 // Testes do Meu carro: previsto de cada mês, real vindo do extrato, parcelas, garantia e informações que faltam.
 import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
-import { carAccum, carMonth, carSpan, costPlanned, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
+import { carAccum, carMonth, carSpan, costPlanned, loanCandidates, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
 import { sanitize } from '../src/ui/storage.ts';
-import { billsView } from '../src/core/houseplan.ts';
+import { addLoanBill, billsView, loansWithoutBill } from '../src/core/houseplan.ts';
 import { carPlannedMonth, projection } from '../src/core/projection.ts';
 import { ensureHouse, houseView, isFixed } from '../src/core/house.ts';
 import type { AppData, Car } from '../src/core/types.ts';
@@ -207,6 +207,30 @@ test('conta da parcela do carro só vale da 1ª à última; previsão dos próxi
   const p = projection(d, '2027-01', 2);
   assertEq(p.rows[0].car, 215000 + 147986);
   assert(p.rows[0].committed >= p.rows[0].car, 'carro entra no comprometido');
+});
+
+test('conta com “vale de / até”; sugestão de financiamento; parcela nas contas pela tela do carro', () => {
+  const d = data();
+  const house = ensureHouse(d);
+  house.bills = [{ id: 'c:2', name: 'Escola', amount: 90000, keys: [], from: '2027-02', until: '2027-11' }];
+  assertEq(billsView(d, '2027-01', '2027-01-15').rows.length, 0, 'antes do “de”');
+  assertEq(billsView(d, '2027-02', '2027-02-15').rows.length, 1);
+  assertEq(billsView(d, '2027-12', '2027-12-15').rows.length, 0, 'depois do “até”');
+  const kept = sanitize(JSON.parse(JSON.stringify(d)));
+  assertEq(kept.house!.bills![0].from, '2027-02', 'de/até sobrevivem ao salvar');
+  assertEq(kept.house!.bills![0].until, '2027-11');
+
+  const c = loanCandidates(d);
+  assertEq(c.length, 1, 'acha o boleto do banco da montadora');
+  assertEq(c[0].match, 'banco volkswagen');
+  assertEq(c[0].amount, 215000);
+
+  const k = car();
+  d.cars = [k];
+  assertEq(loansWithoutBill(d, ensureHouse(d)).length, 1);
+  assert(addLoanBill(d, k.id, '2026-12') !== null, 'inclui a parcela');
+  assertEq(loansWithoutBill(d, ensureHouse(d)).length, 0, 'depois de incluir, não sugere de novo');
+  assertEq(addLoanBill(d, k.id, '2026-12'), null, 'não duplica');
 });
 
 done();

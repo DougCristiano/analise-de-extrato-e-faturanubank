@@ -617,3 +617,15 @@ input[type='password'] { border: 1px solid var(--border); background: var(--surf
 /* o atributo hidden sempre esconde, mesmo com display definido por classe */
 [hidden] { display: none !important; }
 .note-btn .note-lbl { font-size: 12px; margin-left: 3px; }
+.bill-state { margin-bottom: 4px; }
+/* Contas do mês no celular: cada conta vira um cartão, com a situação e o botão à vista */
+@media (max-width: 600px) {
+  .house-bills thead { display: none; }
+  .house-bills, .house-bills tbody { display: block; }
+  .house-bills tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .house-bills td { display: block; padding: 0; border: 0; text-align: left; }
+  .house-bills td:first-child, .house-bills td.bill-state-cell { grid-column: 1 / -1; }
+  .house-bills td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--text-2); }
+  .house-bills td.bill-state-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .house-bills td.bill-state-cell .bill-state { margin: 0; }
+}

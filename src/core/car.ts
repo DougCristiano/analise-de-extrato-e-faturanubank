@@ -353,3 +353,44 @@ export function carAccum(data: AppData, car: Car, today: string, rules?: Rule[])
   if (!from || from > tm) return { oneOffs, ...(from ? { from } : {}) };
   return { from, span: carSpan(data, car, from, tm, rules), oneOffs };
 }
+
+const LOAN_HINTS: [RegExp, string][] = [
+  [/\bbanco (volkswagen|toyota|honda|gm|fiat|rci|psa|stellantis|bmw|mercedes[- ]benz|hyundai|yamaha)\b/, ''],
+  [/\bbv financeira\b|\bbanco votorantim\b/, 'bv financeira'],
+  [/\baymore\b/, 'aymore'],
+  [/\b(financiamento|financ) (de )?(veiculo|auto|carro)\b/, ''],
+];
+
+export interface LoanCandidate {
+  /** trecho para reconhecer o pagamento (ex.: "banco volkswagen") */
+  match: string;
+  /** descrição como aparece no extrato */
+  desc: string;
+  /** valor do pagamento mais recente (centavos) */
+  amount: number;
+  /** data do pagamento mais recente */
+  date: string;
+  /** em quantos meses apareceu */
+  months: number;
+}
+
+/** Pagamentos que parecem parcela de financiamento de carro (para sugerir ao cadastrar o carro). */
+export function loanCandidates(data: AppData): LoanCandidate[] {
+  const out = new Map<string, LoanCandidate & { periods: Set<string> }>();
+  for (const st of data.statements)
+    for (const t of st.txs) {
+      if (t.amount <= 0) continue;
+      const d = norm(t.desc || t.raw).toLowerCase();
+      for (const [re, fixed] of LOAN_HINTS) {
+        const m = re.exec(d);
+        if (!m) continue;
+        const match = fixed || m[0];
+        const c = out.get(match) ?? { match, desc: t.desc, amount: t.amount, date: t.date, months: 0, periods: new Set<string>() };
+        c.periods.add(t.date.slice(0, 7));
+        if (t.date >= c.date) Object.assign(c, { desc: t.desc, amount: t.amount, date: t.date });
+        out.set(match, c);
+        break;
+      }
+    }
+  return [...out.values()].map(({ periods, ...c }) => ({ ...c, months: periods.size })).sort((a, b) => b.months - a.months || (a.date < b.date ? 1 : -1));
+}

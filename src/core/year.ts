@@ -75,6 +75,8 @@ export interface YearView {
   partial: boolean[];
   /** renda, gasto, guardado por mês (undefined = sem dados) */
   income: (number | undefined)[];
+  /** quanto da renda do mês ainda é só o previsto (não achado no extrato nem digitado) */
+  incomePending: number[];
   spend: (number | undefined)[];
   saved: (number | undefined)[];
   areas: YearRow[];
@@ -259,6 +261,7 @@ export function yearView(data: AppData, year: string, rules: Rule[] = parseRules
     periods,
     coverage,
     income: views.map((v) => v?.income.total),
+    incomePending: views.map((v) => v?.income.pending ?? 0),
     spend: views.map((v) => v?.spend),
     saved: views.map((v) => v?.saved),
     areas,

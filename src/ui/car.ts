@@ -2,10 +2,12 @@
 import type { AppData, Car, CarCost } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
 import { brl, dateBR, decimalBR, monthLabel, plural } from '../core/format.ts';
-import { beginMonth, carAccum, carMonth, carSpan, costAmount, costStart, LOAN_ID, loanStatus, missingInfo, newCar, OTHER_ID, upcoming, warranty, type CarRow } from '../core/car.ts';
+import { beginMonth, carAccum, carMonth, carSpan, costAmount, costStart, LOAN_ID, loanCandidates, loanStatus, missingInfo, newCar, OTHER_ID, upcoming, warranty, type CarRow } from '../core/car.ts';
 import { addMonths, parseMoney, sum } from '../core/text.ts';
 import { columns, hbars } from './charts.ts';
 import { hasPeriod } from '../core/month.ts';
+import { addLoanBill, loansWithoutBill } from '../core/houseplan.ts';
+import { houseOf } from '../core/house.ts';
 import { esc, toast } from './dom.ts';
 
 export interface CarHost {
@@ -134,8 +136,14 @@ export function renderCar(host: CarHost): string {
   const t = todayIso();
   if (!ui.period) ui.period = host.month() && host.month()! > t.slice(0, 7) ? host.month()! : t.slice(0, 7);
   const head = (right = '') => `<div class="page-head"><div><h1>Meu carro</h1><div class="meta">Quanto o carro custa por mês, previsto e real, e o que vem pela frente.</div></div>${right}</div>`;
-  if (!car)
-    return `${head()}<div class="stack"><section class="card"><p>Cadastre o carro uma vez; valores, datas e o financiamento podem ser preenchidos depois, quando você souber. O gasto real vem sozinho das faturas e extratos (posto, IPVA, seguro, parcela) e qualquer valor pode ser digitado à mão.</p><button class="btn primary" data-action="car-add">Cadastrar carro</button></section></div>`;
+  if (!car) {
+    const cand = loanCandidates(data)[0];
+    const sug = cand
+      ? `<section class="card"><header><h2>Parece um financiamento</h2></header><p><b>${esc(cand.desc)}</b>: ${brl(cand.amount)} em ${dateBR(cand.date)}${cand.months > 1 ? ` (aparece em ${plural(cand.months, 'mês', 'meses')})` : ''}. Se for a parcela do carro, cadastre já com ela: o valor e o texto que identifica o pagamento ficam preenchidos; o número de parcelas e a data da 1ª você completa depois.</p>
+        <div class="row-actions"><button class="btn primary" data-action="car-add" data-value="loan">Cadastrar carro com esta parcela</button><button class="btn" data-action="car-add">Cadastrar sem financiamento</button></div></section>`
+      : '';
+    return `${head()}<div class="stack">${sug}<section class="card"><p>Cadastre o carro uma vez; valores, datas e o financiamento podem ser preenchidos depois, quando você souber. O gasto real vem sozinho das faturas e extratos (posto, IPVA, seguro, parcela) e qualquer valor pode ser digitado à mão.</p>${cand ? '' : '<button class="btn primary" data-action="car-add">Cadastrar carro</button>'}</section></div>`;
+  }
   ui.car = car.id;
   const rules = parseRules(data.rulesText).rules;
   const p = ui.period;
@@ -162,7 +170,9 @@ export function renderCar(host: CarHost): string {
     const reserve = car.reserveMin || car.reserveMax ? ` Reserva sugerida: ${car.reserveMin && car.reserveMax ? `${brl(car.reserveMin)} a ${brl(car.reserveMax)}` : brl((car.reserveMin || car.reserveMax)!)}.` : '';
     alerts.push(`A garantia acaba em ${dateBR(w.end)}: as últimas ${w.loanAfter} parcelas (${monthLabel(w.afterFrom!)} a ${monthLabel(w.afterTo!)}) ficam sem garantia de fábrica.${reserve} <button class="btn small" data-action="car-go-reserve">Ver Guardado</button>`);
   } else if (w && w.monthsLeft > 0 && w.monthsLeft <= 6) alerts.push(`A garantia acaba em ${dateBR(w.end)} (faltam ${plural(w.monthsLeft, 'mês', 'meses')}): bom momento para uma revisão completa.`);
-  if (loan?.missing.length) alerts.push(`Parcela sem pagamento encontrado em ${loan.missing.map(monthLabel).join(', ')}. Se foi paga por outro banco, digite o valor real no mês; se aparece no extrato com outro nome, ajuste o texto que identifica a parcela.`);
+  if (car.loan?.amount && loansWithoutBill(data, houseOf(data)).some((l) => l.carId === car.id))
+    alerts.push(`A parcela (${brl(car.loan.amount)}) não está nas Contas da casa, então a Divisão do salário não a desconta do Livre. <button class="btn small" data-action="car-loan-bill">Incluir nas contas da casa</button>`);
+    if (loan?.missing.length) alerts.push(`Parcela sem pagamento encontrado em ${loan.missing.map(monthLabel).join(', ')}. Se foi paga por outro banco, digite o valor real no mês; se aparece no extrato com outro nome, ajuste o texto que identifica a parcela.`);
   const alertsHtml = alerts.length ? `<section class="card"><header><h2>Avisos</h2></header><ul class="bullets">${alerts.map((a) => `<li>${a}</li>`).join('')}</ul></section>` : '';
 
   const begin = beginMonth(car);
@@ -226,7 +236,18 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
   switch (action) {
     case 'car-add': {
       const n = (data.cars ?? []).length;
+      // "+ Carro" com o carro atual ainda em branco: provavelmente clique repetido
+      if (car && v !== 'loan' && missingInfo(car).length >= 4 && !car.loan && !confirm(`O carro “${car.name}” ainda está em branco. Cadastrar outro carro mesmo assim?`)) {
+        ui.edit = true;
+        host.rerender();
+        return true;
+      }
       const c = newCar(`k:${Date.now().toString(36)}`, n ? `Carro ${n + 1}` : 'Meu carro', todayIso().slice(0, 7));
+      const cand = v === 'loan' ? loanCandidates(data)[0] : undefined;
+      if (cand) {
+        c.loan = { amount: cand.amount, count: 0, match: cand.match };
+        toast(`Carro cadastrado com a parcela de ${brl(cand.amount)}. Complete o número de parcelas e a data da 1ª.`);
+      }
       (data.cars ??= []).push(c);
       ui.car = c.id;
       ui.edit = true;
@@ -245,6 +266,13 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
       // o <details> abre/fecha sozinho; só lembra o estado
       ui.edit = !(el.parentElement as HTMLDetailsElement).open;
       return true;
+    case 'car-loan-bill': {
+      if (!car) return true;
+      const name = addLoanBill(data, car.id, todayIso().slice(0, 7));
+      if (name) toast(`“${name}” entrou nas contas da casa.`);
+      host.persist();
+      break;
+    }
     case 'car-go-reserve':
       host.go('guardado');
       return true;

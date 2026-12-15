@@ -245,6 +245,10 @@ export interface Bill {
   match?: string;
   /** id do carro cuja parcela esta conta paga: a conta só vale da 1ª à última parcela */
   car?: string;
+  /** AAAA-MM: a conta só vale a partir deste mês (ex.: escola que começa em fevereiro) */
+  from?: string;
+  /** AAAA-MM: último mês da conta (ex.: contrato que acaba) */
+  until?: string;
   /** mês AAAA-MM em que a conta foi cadastrada: nesse mês não acusa "atrasada" (pode ter sido paga antes) */
   created?: string;
 }

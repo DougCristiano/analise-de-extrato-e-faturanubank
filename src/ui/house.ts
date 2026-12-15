@@ -22,7 +22,7 @@ import {
   type IncomeGroup,
   type IncomeRow,
 } from '../core/house.ts';
-import { billsView, emptyReserve, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
+import { addLoanBill, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
 import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
@@ -54,8 +54,8 @@ export const CASH_TABS = ['contas', 'plano'];
 const ui = { area: '' };
 
 const STATUS_TEXT: Record<string, string> = { digitado: 'recebido (digitado)', extrato: 'recebido (extrato)', previsto: 'previsto' };
-const STATE_BADGE: Record<BillState, string> = { paga: 'good', 'a pagar': 'muted', atrasada: 'bad', 'sem extrato': 'muted' };
-const STATE_TEXT_BILL: Record<BillState, string> = { paga: 'paga', 'a pagar': 'a pagar', atrasada: 'atrasada', 'sem extrato': 'sem extrato do mês' };
+const STATE_BADGE: Record<BillState, string> = { paga: 'good', 'a pagar': 'muted', atrasada: 'bad', 'sem extrato': 'warn' };
+const STATE_TEXT_BILL: Record<BillState, string> = { paga: 'paga', 'a pagar': 'a pagar', atrasada: 'atrasada', 'sem extrato': 'venceu · confira (sem extrato do mês)' };
 const LEVEL_BADGE: Record<string, [string, string]> = { ok: ['good', 'dentro da meta'], warn: ['warn', 'perto da meta'], over: ['bad', 'passou da meta'] };
 
 export function today(): string {
@@ -117,7 +117,7 @@ function areaRowHtml(r: AreaRow, v: HouseView, cmp: ReturnType<typeof houseCompa
     )
     .join('');
   const its = r.items.length ? `<p class="small"><b>Por item:</b> ${r.items.map((b) => `${esc(b.label ? (items.get(b.label) ?? b.label) : 'sem item')} ${brl(b.value)}`).join(' · ')}</p>` : '';
-  const target = r.area.target ? `${r.area.target}%${r.value <= 0 ? ` ${badge('', 'sem gasto')}` : r.level ? ` ${badge(LEVEL_BADGE[r.level][0], LEVEL_BADGE[r.level][1])}` : ''}` : '<span class="muted">—</span>';
+  const target = r.area.target ? `${r.area.target}%${r.value <= 0 ? ` ${badge('', 'nada gasto')}` : r.level ? ` ${badge(LEVEL_BADGE[r.level][0], LEVEL_BADGE[r.level][1])}` : ''}` : '<span class="muted">—</span>';
   return `<tr class="area-row">
     <td><details><summary><b>${esc(r.area.name)}</b>${r.fixed ? ` <span class="muted small">fixo ${brl(r.fixed)}</span>` : ''}</summary>
       ${cats ? `<ul class="list">${cats}</ul>` : '<p class="muted small">Nada neste mês.</p>'}${its}
@@ -215,6 +215,8 @@ export function renderHouse(host: HouseHost): string {
   if (house.saveTarget && inc.total > 0 && v.saved < (inc.total * house.saveTarget) / 100) notes.push(callout('warn', `Guardado no mês: ${brl(v.saved)} (${ofIncome(v.saved, inc.total)}); a meta é guardar ${house.saveTarget}% da renda (${brl(Math.round((inc.total * house.saveTarget) / 100))}).`));
   const late = bills.rows.filter((r) => r.state === 'atrasada').length + bills.cards.filter((c) => c.state === 'atrasada').length;
   if (late) notes.push(callout('bad', `${plural(late, 'conta atrasada', 'contas atrasadas')} em ${monthLabel(month)}. <button class="btn small" data-action="tab" data-value="contas">Ver contas</button>`));
+  const unsure = bills.rows.filter((r) => r.state === 'sem extrato' && !(r.bill.created && month < r.bill.created)).length + bills.cards.filter((c) => c.state === 'sem extrato').length;
+  if (unsure) notes.push(callout('warn', `${plural(unsure, 'conta já venceu', 'contas já venceram')} em ${monthLabel(month)} e não dá para confirmar o pagamento: falta o extrato do mês. Importe o extrato ou marque como paga. <button class="btn small" data-action="tab" data-value="contas">Ver contas</button>`));
 
   const savedRate = inc.total > 0 ? v.saved / inc.total : undefined;
   const manualOut = sum(bills.rows.filter((r) => r.manual && r.state === 'paga' && !r.txs.length).map((r) => r.value));
@@ -374,12 +376,13 @@ export function renderBills(host: HouseHost): string {
   const head = `<div class="page-head"><div><h1>Contas da casa</h1><div class="meta">O que precisa ser pago em cada mês, pelo vencimento. A conta fica “paga” sozinha quando o pagamento aparece no extrato ou na fatura.</div></div>${month ? host.monthPicker() : ''}</div>`;
   const rl = rules(data);
   const list = (house.bills ?? []).length
-    ? `<div class="table-wrap"><table class="data house-bill-list"><thead><tr><th>Conta</th><th class="right">Valor previsto</th><th>Dia</th><th>Trecho no extrato</th><th></th></tr></thead><tbody>${house
+    ? `<div class="table-wrap"><table class="data house-bill-list"><thead><tr><th>Conta</th><th class="right">Valor previsto</th><th>Dia</th><th>Vale de / até <span class="muted small">(opcional)</span></th><th>Trecho no extrato</th><th></th></tr></thead><tbody>${house
         .bills!.map(
           (b) => `<tr>
         <td><input type="text" data-action="bill-edit" data-field="name" data-key="${esc(b.id)}" value="${esc(b.name)}" maxlength="60" aria-label="Nome da conta"></td>
         <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="bill-edit" data-field="amount" data-key="${esc(b.id)}" value="${money(b.amount)}" aria-label="Valor de ${esc(b.name)}"></td>
         <td><input type="number" min="1" max="31" data-action="bill-edit" data-field="day" data-key="${esc(b.id)}" value="${b.day ?? ''}" style="width:5em" aria-label="Dia do vencimento"></td>
+        <td><span class="row-actions"><input type="month" data-action="bill-edit" data-field="from" data-key="${esc(b.id)}" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"${b.car ? ' title="Parcela do carro: já vale só da 1ª à última parcela"' : ''}><input type="month" data-action="bill-edit" data-field="until" data-key="${esc(b.id)}" value="${esc(b.until ?? '')}" aria-label="Vale até"></span></td>
         <td><input type="text" data-action="bill-edit" data-field="match" data-key="${esc(b.id)}" value="${esc(b.match ?? '')}" placeholder="${b.keys.length ? `reconhecida pela loja` : 'ex.: ENEL'}" maxlength="80" aria-label="Trecho da descrição"></td>
         <td class="right"><button class="btn small danger" data-action="bill-del" data-value="${esc(b.id)}">Remover</button></td></tr>`,
         )
@@ -391,23 +394,33 @@ export function renderBills(host: HouseHost): string {
     <label>Trecho no extrato<input type="text" id="bill-match" placeholder="ex.: ENEL" maxlength="80"></label>
     <div class="row-actions"><button class="btn primary" data-action="bill-add">Adicionar</button></div></div>`;
   const setup = `<section class="card"><header><h2>Contas cadastradas</h2></header>${list}<h3 class="sub-h">Nova conta</h3>${form}
-    <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja.</p></section>`;
+    <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.</p></section>`;
   if (!month) return `${head}<div class="stack">${setup}</div>`;
   const b = billsView(data, month, today(), rl);
+  const markBtn = (r: (typeof b.rows)[number]) =>
+    r.manual
+      ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="auto" title="Desfaz a marcação à mão: volta a valer o que o extrato mostra">Desfazer marcação</button>`
+      : r.state === 'paga'
+        ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>`
+        : `<button class="btn small${r.state === 'atrasada' || (r.state === 'sem extrato' && !(r.bill.created && month < r.bill.created)) ? ' primary' : ''}" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`;
+  // tudo pelo vencimento; sem dia vai para o fim
   const rows = [
-    ...b.rows.map(
-      (r) => `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
-      <td>${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right">${brl(r.bill.amount)}</td><td class="num right">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
-      <td>${badge(STATE_BADGE[r.state], STATE_TEXT_BILL[r.state])}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</td>
-      <td class="right">${r.manual ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="auto" title="Desfaz a marcação à mão: volta a valer o que o extrato mostra">Desfazer marcação</button>` : r.state === 'paga' ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>` : `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`}</td></tr>`,
-    ),
-    ...b.cards.map(
-      (c) => `<tr><td><div class="desc">Fatura do cartão</div><div class="muted small">compras de ${monthLabel(c.st.period)}${c.estimated ? ' · valor estimado' : ''}</div></td>
-      <td>${dateBR(c.dueDate)}</td><td class="num right">${brl(c.due)}</td><td class="num right">${c.paid ? brl(c.paid) : '—'}</td><td>${badge(STATE_BADGE[c.state], STATE_TEXT_BILL[c.state])}</td><td></td></tr>`,
-    ),
-  ];
+    ...b.rows.map((r) => ({
+      due: r.dueDate ?? '9999',
+      html: `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
+      <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right" data-label="Previsto">${brl(r.bill.amount)}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
+      <td class="bill-state-cell"><div class="bill-state">${r.state === 'sem extrato' && r.bill.created && month < r.bill.created ? badge('muted', 'sem extrato do mês') : badge(STATE_BADGE[r.state], STATE_TEXT_BILL[r.state])}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}</td></tr>`,
+    })),
+    ...b.cards.map((c) => ({
+      due: c.dueDate,
+      html: `<tr><td><div class="desc">Fatura do cartão</div><div class="muted small">compras de ${monthLabel(c.st.period)}${c.estimated ? ' · valor estimado' : ''}</div></td>
+      <td data-label="Vence">${dateBR(c.dueDate)}</td><td class="num right" data-label="Previsto">${brl(c.due)}</td><td class="num right" data-label="Pago">${c.paid ? brl(c.paid) : '—'}</td><td class="bill-state-cell">${badge(STATE_BADGE[c.state], STATE_TEXT_BILL[c.state])}</td></tr>`,
+    })),
+  ]
+    .sort((x, y) => (x.due < y.due ? -1 : x.due > y.due ? 1 : 0))
+    .map((x) => x.html);
   const monthCard = `<section class="card"><header><h2>Vencem em ${monthLabel(month)}</h2><span class="sub"><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta ${brl(b.open)}` : ''}</span></header>
-    ${rows.length ? `<div class="table-wrap"><table class="data house-bills"><thead><tr><th>Conta</th><th>Vence</th><th class="right">Previsto</th><th class="right">Pago</th><th>Situação</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="muted">Nada vence neste mês.</p>'}
+    ${rows.length ? `<div class="table-wrap"><table class="data house-bills"><thead><tr><th>Conta</th><th>Vence</th><th class="right">Previsto</th><th class="right">Pago</th><th>Situação</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="muted">Nada vence neste mês.</p>'}
     ${b.missingCard ? callout('warn', `A fatura do cartão que vence em ${monthLabel(month)} (compras de ${monthLabel(addMonths(month, -1))}) ainda não foi importada, por isso não está nas contas deste mês. <button class="btn small primary" data-action="import">Importar</button>`) : ''}
     <p class="note">A fatura do cartão entra no mês em que vence: as compras de um mês saem do salário do mês seguinte.</p></section>`;
   const sug = suggestBills(data, houseView(data, month, rl)).slice(0, 12);
@@ -424,21 +437,6 @@ export function renderBills(host: HouseHost): string {
 // ---------------------------------------------------------------------------
 // Divisão do salário
 // ---------------------------------------------------------------------------
-
-/** Parcelas de carro cadastradas que não estão nas Contas da casa (não saem do Livre na Divisão). */
-function loansWithoutBill(data: AppData, house: Household): { carId: string; name: string; amount: number; match?: string; day?: number }[] {
-  const words = (s?: string) => (s ?? '').split('|').map((x) => norm(x).trim()).filter((x) => x.length >= 3);
-  return (data.cars ?? [])
-    .filter((c) => c.loan?.amount)
-    .filter((c) => {
-      const lw = words(c.loan!.match);
-      return !(house.bills ?? []).some((b) => {
-        const bw = [...words(b.match), norm(b.name)];
-        return b.car === c.id || lw.some((w) => bw.some((x) => x.includes(w) || w.includes(x))) || (!lw.length && b.amount === c.loan!.amount);
-      });
-    })
-    .map((c) => ({ carId: c.id, name: `Parcela do carro${c.name ? ` (${c.name})` : ''}`, amount: c.loan!.amount, ...(c.loan!.match ? { match: c.loan!.match } : {}), ...(c.loan!.first ? { day: Number(c.loan!.first.slice(8, 10)) } : {}) }));
-}
 
 export function renderPlan(host: HouseHost): string {
   const data = host.data();
@@ -752,11 +750,8 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       return done(host);
     }
     case 'bill-from-loan': {
-      const house = ensureHouse(data);
-      const l = loansWithoutBill(data, house).find((x) => x.carId === el.dataset.key);
-      if (!l) return true;
-      (house.bills ??= []).push({ id: newId('c'), name: l.name.slice(0, 60), amount: l.amount, keys: [], created: today().slice(0, 7), car: l.carId, ...(l.day && l.day >= 1 && l.day <= 31 ? { day: l.day } : {}), ...(l.match ? { match: l.match.slice(0, 80) } : {}) });
-      toast(`“${l.name}” entrou nas contas da casa.`);
+      const name = addLoanBill(data, el.dataset.key ?? '', today().slice(0, 7));
+      if (name) toast(`“${name}” entrou nas contas da casa.`);
       return done(host);
     }
     case 'bill-from': {
@@ -930,6 +925,11 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
         const d = Math.round(Number(el.value));
         if (d >= 1 && d <= 31) b.day = d;
         else delete b.day;
+      } else if (f === 'from' || f === 'until') {
+        const m = el.value.trim();
+        if (/^\d{4}-\d{2}$/.test(m)) b[f] = m;
+        else delete b[f];
+        if (b.from && b.until && b.from > b.until) toast('O “até” ficou antes do “de”: a conta não vale em nenhum mês.', 'error');
       } else if (f === 'match') {
         const m = el.value.trim().slice(0, 80);
         if (m) b.match = m;

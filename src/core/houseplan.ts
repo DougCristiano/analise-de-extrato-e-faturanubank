@@ -5,15 +5,15 @@
 // - mês do GASTO (competência): a fatura que vence em dezembro tem compras de novembro → gasto de novembro;
 // - mês do PAGAMENTO (caixa): o salário de dezembro paga as contas que vencem em dezembro, inclusive essa fatura.
 // Contas da casa e divisão do salário usam o mês do pagamento.
-import type { Allowance, AppData, Bill, Reserve, Rule, Statement } from './types.ts';
+import type { Allowance, AppData, Bill, Household, Reserve, Rule, Statement } from './types.ts';
 import type { TxView } from './analysis.ts';
 import { statementDue } from './analysis.ts';
 import { parseRules } from './categories.ts';
 import { avgSinceFirst, basePeriods, hasPeriod, monthPeriods, monthView } from './month.ts';
 import { personName } from './people.ts';
-import { addMonths, pad2, sum } from './text.ts';
+import { addMonths, norm, pad2, sum } from './text.ts';
 import { loanRange } from './car.ts';
-import { billMatches, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
+import { billMatches, ensureHouse, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
 
 // ---------------------------------------------------------------------------
 // Contas da casa
@@ -82,8 +82,9 @@ export function txsDatedIn(data: AppData, period: string, rules: Rule[]): TxView
 
 export { billMatches };
 
-/** A conta vale neste mês? A parcela do carro só vale da 1ª à última. */
+/** A conta vale neste mês? Respeita o “de/até” da conta; a parcela do carro só vale da 1ª à última. */
 export function billActive(data: AppData, b: Bill, period: string): boolean {
+  if ((b.from && period < b.from) || (b.until && period > b.until)) return false;
   if (!b.car) return true;
   const car = data.cars?.find((c) => c.id === b.car);
   if (!car?.loan) return true;
@@ -326,4 +327,28 @@ export function houseHistory(data: AppData, upTo: string, n = 6, rules: Rule[] =
     }),
   }));
   return { periods, empty, rows, totals: views.map((v) => ({ income: v.income.total, spend: v.spend, saved: v.saved })) };
+}
+
+/** Parcelas de carro cadastradas que não estão nas Contas da casa (não saem do Livre na Divisão). */
+export function loansWithoutBill(data: AppData, house: Household): { carId: string; name: string; amount: number; match?: string; day?: number }[] {
+  const words = (s?: string) => (s ?? '').split('|').map((x) => norm(x).trim()).filter((x) => x.length >= 3);
+  return (data.cars ?? [])
+    .filter((c) => c.loan?.amount)
+    .filter((c) => {
+      const lw = words(c.loan!.match);
+      return !(house.bills ?? []).some((b) => {
+        const bw = [...words(b.match), norm(b.name)];
+        return b.car === c.id || lw.some((w) => bw.some((x) => x.includes(w) || w.includes(x))) || (!lw.length && b.amount === c.loan!.amount);
+      });
+    })
+    .map((c) => ({ carId: c.id, name: `Parcela do carro${c.name ? ` (${c.name})` : ''}`, amount: c.loan!.amount, ...(c.loan!.match ? { match: c.loan!.match } : {}), ...(c.loan!.first ? { day: Number(c.loan!.first.slice(8, 10)) } : {}) }));
+}
+
+/** Põe a parcela do carro nas Contas da casa; devolve o nome da conta (ou null se já estava). */
+export function addLoanBill(data: AppData, carId: string, created: string): string | null {
+  const house = ensureHouse(data);
+  const l = loansWithoutBill(data, house).find((x) => x.carId === carId);
+  if (!l) return null;
+  (house.bills ??= []).push({ id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: l.name.slice(0, 60), amount: l.amount, keys: [], created, car: l.carId, ...(l.day && l.day >= 1 && l.day <= 31 ? { day: l.day } : {}), ...(l.match ? { match: l.match.slice(0, 80) } : {}) });
+  return l.name;
 }

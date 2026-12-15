@@ -170,6 +170,8 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
       ...(isInt(b.day) && b.day >= 1 && b.day <= 31 ? { day: b.day } : {}),
       ...(str(b.match, 80) ? { match: str(b.match, 80) } : {}),
       ...(str(b.car, 40) ? { car: str(b.car, 40) } : {}),
+      ...(typeof b.from === 'string' && /^\d{4}-\d{2}$/.test(b.from) ? { from: b.from } : {}),
+      ...(typeof b.until === 'string' && /^\d{4}-\d{2}$/.test(b.until) ? { until: b.until } : {}),
       ...(typeof b.created === 'string' && /^\d{4}-\d{2}$/.test(b.created) ? { created: b.created } : {}),
     }));
   if (bills.length) out.bills = bills;
