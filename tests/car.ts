@@ -282,4 +282,20 @@ test('aba personalizada (cachorros): custos por texto, Outros por categoria, mem
   assertEq(kept.cars, undefined, 'aba não vira carro');
 });
 
+test('Próximos meses inclui as contas da casa (com vale de/até); gasto único antes do “acompanhar desde” não conta', () => {
+  const d = data();
+  const house = ensureHouse(d);
+  house.bills = [
+    { id: 'c:a', name: 'Aluguel', amount: 180000, keys: [], day: 5 },
+    { id: 'c:e', name: 'Escola', amount: 90000, keys: [], from: '2027-03', until: '2027-04' },
+  ];
+  const p = projection(d, '2027-01', 4);
+  assertEq(p.rows.map((r) => r.bills), [180000, 270000, 270000, 180000]);
+  assert(p.rows.every((r) => r.committed >= r.bills), 'contas no comprometido');
+  const t = newTrack('t:2', 'blank', '2027-01');
+  t.oneOffs = [{ id: 'o1', name: 'Cama', amount: 30000, date: '2026-12-10' }, { id: 'o2', name: 'Coleira', amount: 5000, date: '2027-01-10' }];
+  assertEq(carAccum(d, t, '2027-02-01').oneOffs, 5000, 'só o que é a partir de jan/2027');
+  assertEq(carAccum(d, t, '2027-02-01').from, '2027-01');
+});
+
 done();

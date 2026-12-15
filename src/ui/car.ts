@@ -130,7 +130,7 @@ function editor(car: Car, host: CarHost): string {
       ${field('Texto que identifica a parcela no extrato', input('car-set', l?.match ?? '', 'data-field="loan.match" placeholder="ex.: volkswagen | banco vw"'), 'nome do banco no boleto ou débito')}
     </div>
     <h3>Gastos únicos <span class="muted small">(entrada, acessórios: entram no acumulado, não no mês)</span></h3>
-    ${car.oneOffs.length ? `<table class="data"><thead><tr><th>O quê</th><th>Valor (R$)</th><th>Data</th><th></th></tr></thead><tbody>${car.oneOffs.map((o) => `<tr><td>${input('car-set', o.name, `data-field="one.${o.id}.name" aria-label="Nome"`)}</td><td>${moneyIn(`one.${o.id}.amount`, o.amount)}</td><td><input type="date" data-action="car-set" data-field="one.${o.id}.date" value="${esc(o.date ?? '')}" aria-label="Data"></td><td><button class="btn small" data-action="car-one-del" data-value="${esc(o.id)}" aria-label="Remover">×</button></td></tr>`).join('')}</tbody></table>` : ''}
+    ${car.oneOffs.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>O quê</th><th>Valor (R$)</th><th>Data</th><th></th></tr></thead><tbody>${car.oneOffs.map((o) => `<tr><td>${input('car-set', o.name, `data-field="one.${o.id}.name" aria-label="Nome"`)}</td><td>${moneyIn(`one.${o.id}.amount`, o.amount)}</td><td><input type="date" data-action="car-set" data-field="one.${o.id}.date" value="${esc(o.date ?? '')}" aria-label="Data"></td><td><button class="btn small" data-action="car-one-del" data-value="${esc(o.id)}" aria-label="Remover">×</button></td></tr>`).join('')}</tbody></table></div>` : ''}
     <button class="btn small" data-action="car-one-add">+ Gasto único</button>
     <h3>Custos previstos</h3>
     <div class="stack">${car.costs.map((c) => costEditor(car, c)).join('')}</div>
@@ -149,7 +149,7 @@ function trackEditor(car: Car, cats: string[]): string {
       ${field('Texto que também entra em “Outros”', input('car-set', car.otherMatch ?? '', 'data-field="otherMatch" placeholder="ex.: petz | cobasi"'), 'use | para alternativas')}
     </div>
     <h3>Gastos únicos <span class="muted small">(compra do animal, cama, castração: entram no acumulado, não no mês)</span></h3>
-    ${car.oneOffs.length ? `<table class="data"><thead><tr><th>O quê</th><th>Valor (R$)</th><th>Data</th><th></th></tr></thead><tbody>${car.oneOffs.map((o) => `<tr><td>${input('car-set', o.name, `data-field="one.${o.id}.name" aria-label="Nome"`)}</td><td>${moneyIn(`one.${o.id}.amount`, o.amount)}</td><td><input type="date" data-action="car-set" data-field="one.${o.id}.date" value="${esc(o.date ?? '')}" aria-label="Data"></td><td><button class="btn small" data-action="car-one-del" data-value="${esc(o.id)}" aria-label="Remover">×</button></td></tr>`).join('')}</tbody></table>` : ''}
+    ${car.oneOffs.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>O quê</th><th>Valor (R$)</th><th>Data</th><th></th></tr></thead><tbody>${car.oneOffs.map((o) => `<tr><td>${input('car-set', o.name, `data-field="one.${o.id}.name" aria-label="Nome"`)}</td><td>${moneyIn(`one.${o.id}.amount`, o.amount)}</td><td><input type="date" data-action="car-set" data-field="one.${o.id}.date" value="${esc(o.date ?? '')}" aria-label="Data"></td><td><button class="btn small" data-action="car-one-del" data-value="${esc(o.id)}" aria-label="Remover">×</button></td></tr>`).join('')}</tbody></table></div>` : ''}
     <button class="btn small" data-action="car-one-add">+ Gasto único</button>
     <h3>Custos previstos</h3>
     ${car.costs.length ? '' : '<p class="muted">Nenhum custo ainda. Crie um para cada gasto que se repete (todo mês, a cada 3 meses, uma vez por ano…).</p>'}
@@ -278,6 +278,10 @@ function body(host: CarHost): string {
       .join('')}
     </tbody><tfoot><tr><td><b>${ui.year}</b></td><td class="num right"><b>${brl(ys.planned)}</b></td><td class="num right"><b>${brl(ys.real)}</b></td><td class="num right muted small">${plural(ys.monthsWithReal, 'mês com real', 'meses com real')}</td></tr></tfoot></table></div>
     ${byCost.size ? `<h3>Onde foi o dinheiro ${isTrack() ? 'desta aba' : 'do carro'} em ${ui.year}</h3>${hbars([...byCost.values()].sort((a, b) => b.value - a.value), { total: sum([...byCost.values()].map((b) => b.value)) })}` : ''}
+    ${(() => {
+      const one = car.oneOffs.filter((o) => o.date?.startsWith(ui.year) && (!car.kind || !begin || o.date.slice(0, 7) >= begin));
+      return one.length ? `<p class="note"><b>Gastos únicos em ${ui.year}: ${brl(sum(one.map((o) => o.amount)))}</b> (${one.map((o) => esc(o.name)).join(', ')}): não estão na tabela de meses, mas entram no acumulado.</p>` : '';
+    })()}
     <p class="note">· = mês sem fatura/extrato e sem valor digitado, ou antes do início ${noun()}${begin ? ` (${monthLabel(begin)})` : ''} (não conta no real). Clique num mês para abrir o previsto × real dele.</p></section>`;
 
   // recém-cadastrado ou editando: o cadastro vem primeiro; depois, fica no fim

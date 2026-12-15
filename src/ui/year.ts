@@ -85,7 +85,7 @@ export function renderYear(host: YearHost): string {
     </tbody></table></div>`;
 
   const kpis = `<div class="grid kpis">
-    <div class="card kpi"><div class="kpi-label">Renda em ${y.year}</div><div class="kpi-value num">${brl(t.income)}</div><div class="kpi-sub">${t.incomeMonths ? `${plural(t.incomeMonths, 'mês com renda', 'meses com renda')} · média ${brl(Math.round(t.income / t.incomeMonths))}` : 'nenhum mês com renda: cadastre em Renda'}</div></div>
+    <div class="card kpi"><div class="kpi-label">Renda em ${y.year}</div><div class="kpi-value num">${brl(t.income)}</div><div class="kpi-sub">${t.incomeMonths ? `${plural(t.incomeMonths, 'mês com renda', 'meses com renda')} · média ${brl(Math.round(t.income / t.incomeMonths))}` : 'nenhum mês com renda: cadastre em Renda'}${y.incomePending.some(Boolean) ? `<br><span class="lvl-text lvl-warn">inclui ${brl(y.incomePending.reduce((a, b) => a + b, 0))} só previsto (†): renda cadastrada que não apareceu no extrato</span>` : ''}</div></div>
     <div class="card kpi"><div class="kpi-label">Gasto em ${y.year}</div><div class="kpi-value num">${brl(t.spend)}</div><div class="kpi-sub">média ${t.avgSpend ? brl(Math.round(t.avgSpend)) : '—'}/mês${t.avgIncome ? ` · ${rate(t.avgSpend / t.avgIncome)} da renda média` : ''}${partial.some(Boolean) ? ' (sem os meses sem fatura)' : ''}</div>
       ${y.prev?.totals.months ? `<div class="kpi-sub">em ${y.prev.year}: média ${brl(Math.round(y.prev.totals.spend / y.prev.totals.months))}/mês</div>` : ''}</div>
     <div class="card kpi"><div class="kpi-label">Guardado em ${y.year}</div><div class="kpi-value num">${brl(t.saved)}</div><div class="kpi-sub">${t.income ? `${pct(t.savedWithIncome, t.income, 1)} da renda` : ''}</div></div>

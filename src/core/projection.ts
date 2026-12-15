@@ -6,6 +6,8 @@ import { parseRules } from './categories.ts';
 import { monthPeriods, monthView } from './month.ts';
 import { addMonths, sum } from './text.ts';
 import { costPlanned, loanPlanned } from './car.ts';
+import { billMatches, houseOf } from './house.ts';
+import { billActive } from './houseplan.ts';
 
 /** Categorias que o previsto do carro cobre (saem do variável para não contar duas vezes). */
 const CAR_CATS = ['Automóvel'];
@@ -32,6 +34,8 @@ export interface ProjectionRow {
   variable: number;
   /** carro: parcela do financiamento e custos com mês (IPVA, licenciamento, revisão) */
   car: number;
+  /** Contas da casa que valem no mês (aluguel, escola…), fora a parcela do carro e as que já são assinatura */
+  bills: number;
   committed: number;
   total: number;
   /** renda média estimada − total previsto (só se houver extrato) */
@@ -76,7 +80,11 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
   const views = basis.map(viewOf);
   const hasCar = (data.cars ?? []).some((c) => c.loan?.amount || c.costs.some((x) => x.every > 1));
   const carHist = (v: ReturnType<typeof monthView>) => (hasCar ? sum(v.byCategory.filter((b) => CAR_CATS.includes(b.label)).map((b) => b.value)) : 0);
-  const variable = Math.max(0, Math.round(sum(views.map((v) => v.spend - v.instTotal - v.subsMonthly - carHist(v))) / views.length));
+  // Contas da casa: o previsto de cada uma entra no comprometido; o que elas já pagaram nas faturas/extratos sai do variável
+  const subTxs = cur.docs.flatMap((a) => a.spendTxs).filter((t) => t.sub);
+  const bills = (houseOf(data).bills ?? []).filter((b) => !b.car && !subTxs.some((t) => billMatches(b, t)));
+  const billHist = (v: ReturnType<typeof monthView>) => sum(v.docs.flatMap((a) => a.spendTxs).filter((t) => !t.sub && bills.some((b) => billMatches(b, t))).map((t) => t.amount));
+  const variable = Math.max(0, Math.round(sum(views.map((v) => v.spend - v.instTotal - v.subsMonthly - carHist(v) - billHist(v))) / views.length));
   // renda: meses com extrato entre os 3 últimos com dados (com ou sem fatura)
   const incomeMonths = monthPeriods(data).filter((p) => p <= period).slice(0, 3).map(viewOf);
   const withIncome = incomeMonths.filter((v) => v.docs.some((d) => d.st.kind === 'extrato' && d.st.source !== 'manual') && v.income > 0);
@@ -88,11 +96,13 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
     const installments = sum(active.map((i) => i.value));
     const p = addMonths(period, k);
     const car = carPlannedMonth(data, p);
-    const committed = installments + subscriptions + car;
+    const billsP = sum(bills.filter((b) => billActive(data, b, p)).map((b) => b.amount));
+    const committed = installments + subscriptions + car + billsP;
     const total = committed + variable;
     rows.push({
       period: p,
       car,
+      bills: billsP,
       installments,
       instCount: active.length,
       subscriptions,

@@ -347,8 +347,11 @@ export function carSpan(data: AppData, car: Car, from: string, to: string, rules
 
 /** Acumulado desde o início do carro até o mês de hoje (+ gastos únicos). */
 export function carAccum(data: AppData, car: Car, today: string, rules?: Rule[]): { from?: string; span?: CarSpan; oneOffs: number } {
-  const oneOffs = sum(car.oneOffs.map((o) => o.amount));
-  const from = carStart(car);
+  // numa aba, “acompanhar desde” vale também para os gastos únicos
+  const begin = beginMonth(car);
+  const ones = car.kind && begin ? car.oneOffs.filter((o) => !o.date || o.date.slice(0, 7) >= begin) : car.oneOffs;
+  const oneOffs = sum(ones.map((o) => o.amount));
+  const from = car.kind ? begin : carStart(car);
   const tm = today.slice(0, 7);
   if (!from || from > tm) return { oneOffs, ...(from ? { from } : {}) };
   return { from, span: carSpan(data, car, from, tm, rules), oneOffs };
