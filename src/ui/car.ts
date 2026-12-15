@@ -365,7 +365,8 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
         t.created = hit ?? todayIso().slice(0, 7);
       }
       const names = new Set((data.tracks ?? []).map((x) => x.name.toLowerCase()));
-      if (names.has(t.name.toLowerCase())) {
+      const dup = names.has(t.name.toLowerCase()) ? t.name : '';
+      if (dup) {
         let n = 2;
         while (names.has(`${t.name} ${n}`.toLowerCase())) n++;
         t.name = `${t.name} ${n}`.slice(0, 60);
@@ -376,7 +377,7 @@ export function carAction(action: string, el: HTMLElement, host: CarHost): boole
       ui.creating = false;
       ui.edit = true;
       host.persist();
-      toast(`Aba “${t.name}” criada. Preencha os valores previstos quando souber; o real vem sozinho das faturas e extratos.`);
+      toast(`Aba “${t.name}” criada${dup ? ` (já existia uma “${dup}”)` : ''}. Preencha os valores previstos quando souber; o real vem sozinho das faturas e extratos.`);
       break;
     }
     case 'car-edit-open':

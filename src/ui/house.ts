@@ -392,6 +392,8 @@ export function renderBills(host: HouseHost): string {
     <label>Valor<input type="text" id="bill-amount" inputmode="decimal" placeholder="0,00"></label>
     <label>Dia<input type="number" id="bill-day" min="1" max="31" placeholder="10" style="width:5em"></label>
     <label>Trecho no extrato<input type="text" id="bill-match" placeholder="ex.: ENEL" maxlength="80"></label>
+    <label>Vale de <span class="muted small">(opcional)</span><input type="month" id="bill-from"></label>
+    <label>Até <span class="muted small">(opcional)</span><input type="month" id="bill-until"></label>
     <div class="row-actions"><button class="btn primary" data-action="bill-add">Adicionar</button></div></div>`;
   const setup = `<section class="card"><header><h2>Contas cadastradas</h2></header>${list}<h3 class="sub-h">Nova conta</h3>${form}
     <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. Sem trecho (nem loja), a conta não fica “paga” sozinha: use “Marcar paga”. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.</p></section>`;
@@ -746,7 +748,11 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       if (amount === null || amount < 0) return fail('Digite o valor previsto (ex.: 1.800,00).');
       const day = Math.round(Number(val('bill-day')));
       const match = val('bill-match').trim().slice(0, 80);
-      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...(day >= 1 && day <= 31 ? { day } : {}), ...(match ? { match } : {}) });
+      const from = /^\d{4}-\d{2}$/.test(val('bill-from')) ? val('bill-from') : '';
+      const until = /^\d{4}-\d{2}$/.test(val('bill-until')) ? val('bill-until') : '';
+      if (from && until && from > until) return fail('O “até” está antes do “vale de”.');
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...(day >= 1 && day <= 31 ? { day } : {}), ...(match ? { match } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}) });
+      toast(`Conta “${name}” adicionada${from || until ? ` (vale ${from ? `de ${monthLabel(from)}` : ''}${until ? ` até ${monthLabel(until)}` : ''})` : ''}.`);
       return done(host);
     }
     case 'bill-from-loan': {

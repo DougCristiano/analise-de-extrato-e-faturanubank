@@ -585,7 +585,7 @@ function renderProjection(): string {
     </tr>`,
     )
     .join('');
-  return `<div class="page-head"><div><h1>Próximos meses</h1><div class="meta">Projeção a partir de ${monthLabel(monthSel)}: parcelas que continuam, assinaturas e o gasto variável médio de ${plural(p.basis.length, 'mês', 'meses')}.</div></div>${monthPicker()}</div>
+  return `<div class="page-head"><div><h1>Próximos meses</h1><div class="meta">Projeção a partir de ${monthLabel(monthSel)}: parcelas que continuam, assinaturas, carro, contas da casa e o gasto variável médio de ${plural(p.basis.length, 'mês', 'meses')}.</div></div>${monthPicker()}</div>
   <div class="stack">
     <div class="grid kpis">
       ${kpi(`Comprometido em ${monthLabel(next.period)}`, brl(next.committed), `${brl(next.installments)} parcelas + ${brl(next.subscriptions)} assinaturas${next.car ? ` + ${brl(next.car)} do carro` : ''}${next.bills ? ` + ${brl(next.bills)} de contas da casa` : ''}`)}
