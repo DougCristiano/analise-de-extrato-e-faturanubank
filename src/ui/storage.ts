@@ -169,6 +169,7 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
       keys: [...new Set((Array.isArray(b.keys) ? b.keys : []).filter((k): k is string => typeof k === 'string' && !!k).map((k) => k.slice(0, 120)))].slice(0, 20),
       ...(isInt(b.day) && b.day >= 1 && b.day <= 31 ? { day: b.day } : {}),
       ...(str(b.match, 80) ? { match: str(b.match, 80) } : {}),
+      ...(str(b.car, 40) ? { car: str(b.car, 40) } : {}),
       ...(typeof b.created === 'string' && /^\d{4}-\d{2}$/.test(b.created) ? { created: b.created } : {}),
     }));
   if (bills.length) out.bills = bills;

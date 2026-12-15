@@ -434,7 +434,7 @@ function loansWithoutBill(data: AppData, house: Household): { carId: string; nam
       const lw = words(c.loan!.match);
       return !(house.bills ?? []).some((b) => {
         const bw = [...words(b.match), norm(b.name)];
-        return lw.some((w) => bw.some((x) => x.includes(w) || w.includes(x))) || (!lw.length && b.amount === c.loan!.amount);
+        return b.car === c.id || lw.some((w) => bw.some((x) => x.includes(w) || w.includes(x))) || (!lw.length && b.amount === c.loan!.amount);
       });
     })
     .map((c) => ({ carId: c.id, name: `Parcela do carro${c.name ? ` (${c.name})` : ''}`, amount: c.loan!.amount, ...(c.loan!.match ? { match: c.loan!.match } : {}), ...(c.loan!.first ? { day: Number(c.loan!.first.slice(8, 10)) } : {}) }));
@@ -684,7 +684,10 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
           person = p.id;
         }
       }
-      if (!person) return fail('Escolha a pessoa.');
+      if (!person) {
+        document.getElementById('inc-person')?.focus();
+        return fail('Escolha quem recebe (ou “+ Outra pessoa…” e o nome).');
+      }
       if (amount === null || amount < 0) {
         document.getElementById('inc-amount')?.focus();
         return fail('Digite o valor por mês (ex.: 3.500,00).');
@@ -752,7 +755,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       const house = ensureHouse(data);
       const l = loansWithoutBill(data, house).find((x) => x.carId === el.dataset.key);
       if (!l) return true;
-      (house.bills ??= []).push({ id: newId('c'), name: l.name.slice(0, 60), amount: l.amount, keys: [], created: today().slice(0, 7), ...(l.day && l.day >= 1 && l.day <= 31 ? { day: l.day } : {}), ...(l.match ? { match: l.match.slice(0, 80) } : {}) });
+      (house.bills ??= []).push({ id: newId('c'), name: l.name.slice(0, 60), amount: l.amount, keys: [], created: today().slice(0, 7), car: l.carId, ...(l.day && l.day >= 1 && l.day <= 31 ? { day: l.day } : {}), ...(l.match ? { match: l.match.slice(0, 80) } : {}) });
       toast(`“${l.name}” entrou nas contas da casa.`);
       return done(host);
     }

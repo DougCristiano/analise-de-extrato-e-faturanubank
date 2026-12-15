@@ -126,4 +126,11 @@ test('backup: campos novos são validados', () => {
   assertEq(d.goals!.map((g) => g.deposits.length), [1]);
 });
 
+test('gasto rápido: reembolso não é renda e o "+" solto não vai para a descrição', () => {
+  const r = parseQuick('+ 100 reembolso do João pix', '2026-12-15')!;
+  assertEq([r.amount, r.desc, r.category, r.method], [-10000, 'Reembolso do João', 'Estornos e reembolsos', 'Pix']);
+  assertEq(parseQuick('+100 reembolso', '2026-12-15')!.desc, 'Reembolso');
+  assertEq(parseQuick('recebi 50 do pedro', '2026-12-15')!.category, 'Entradas');
+});
+
 done();

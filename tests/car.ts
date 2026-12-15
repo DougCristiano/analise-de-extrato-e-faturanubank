@@ -3,6 +3,8 @@ import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
 import { carAccum, carMonth, carSpan, costPlanned, loanStatus, missingInfo, newCar, upcoming, warranty } from '../src/core/car.ts';
 import { sanitize } from '../src/ui/storage.ts';
+import { billsView } from '../src/core/houseplan.ts';
+import { carPlannedMonth, projection } from '../src/core/projection.ts';
 import { ensureHouse, houseView, isFixed } from '../src/core/house.ts';
 import type { AppData, Car } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
@@ -190,6 +192,21 @@ test('parcela sem número de parcelas fica salva e entra todo mês; IPVA com val
   assertEq(costPlanned(c, ipva, '2027-01')?.value, 150000, 'valor fixo, não 4% do preço');
   c.loan = { amount: 215000, count: 0, first: '2027-01-10' };
   assert(upcoming(c, '2027-03-01').some((u) => u.name.startsWith('Parcela 4 (todo mês')), 'com 1ª e sem número: Parcela n');
+});
+
+test('conta da parcela do carro só vale da 1ª à última; previsão dos próximos meses inclui o carro', () => {
+  const d = data();
+  const c = car();
+  d.cars = [c];
+  const house = ensureHouse(d);
+  house.bills = [{ id: 'c:1', name: 'Parcela do carro', amount: 215000, keys: [], match: 'volkswagen', car: c.id }];
+  assertEq(billsView(d, '2026-11', '2026-12-15').rows.length, 0, 'antes da 1ª parcela não há conta');
+  assertEq(billsView(d, '2027-01', '2027-01-15').rows.length, 1);
+  assertEq(billsView(d, '2031-01', '2031-01-15').rows.length, 0, 'depois da 48ª não há conta');
+  assertEq(carPlannedMonth(d, '2027-02'), 215000 + 147986, 'parcela + cota do IPVA');
+  const p = projection(d, '2027-01', 2);
+  assertEq(p.rows[0].car, 215000 + 147986);
+  assert(p.rows[0].committed >= p.rows[0].car, 'carro entra no comprometido');
 });
 
 done();

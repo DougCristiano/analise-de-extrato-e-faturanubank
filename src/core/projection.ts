@@ -5,6 +5,24 @@ import type { InstRow } from './analysis.ts';
 import { parseRules } from './categories.ts';
 import { monthPeriods, monthView } from './month.ts';
 import { addMonths, sum } from './text.ts';
+import { costPlanned, loanPlanned } from './car.ts';
+
+/** Categorias que o previsto do carro cobre (saem do variável para não contar duas vezes). */
+const CAR_CATS = ['Automóvel'];
+
+/** Previsto do carro no mês: parcela + custos de mês certo que não são do dia a dia (IPVA, licenciamento, revisão). */
+export function carPlannedMonth(data: AppData, p: string): number {
+  let v = 0;
+  for (const car of data.cars ?? []) {
+    v += loanPlanned(car, p)?.value ?? 0;
+    for (const c of car.costs) {
+      if (c.every <= 1) continue;
+      const pl = costPlanned(car, c, p);
+      if (pl && !pl.provision) v += pl.value;
+    }
+  }
+  return v;
+}
 
 export interface ProjectionRow {
   period: string;
@@ -12,6 +30,8 @@ export interface ProjectionRow {
   instCount: number;
   subscriptions: number;
   variable: number;
+  /** carro: parcela do financiamento e custos com mês (IPVA, licenciamento, revisão) */
+  car: number;
   committed: number;
   total: number;
   /** renda média estimada − total previsto (só se houver extrato) */
@@ -54,7 +74,9 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
   const allViews = new Map<string, ReturnType<typeof monthView>>([[ref, cur]]);
   const viewOf = (p: string) => allViews.get(p) ?? allViews.set(p, monthView(data, p, rules)).get(p)!;
   const views = basis.map(viewOf);
-  const variable = Math.max(0, Math.round(sum(views.map((v) => v.spend - v.instTotal - v.subsMonthly)) / views.length));
+  const hasCar = (data.cars ?? []).some((c) => c.loan?.amount || c.costs.some((x) => x.every > 1));
+  const carHist = (v: ReturnType<typeof monthView>) => (hasCar ? sum(v.byCategory.filter((b) => CAR_CATS.includes(b.label)).map((b) => b.value)) : 0);
+  const variable = Math.max(0, Math.round(sum(views.map((v) => v.spend - v.instTotal - v.subsMonthly - carHist(v))) / views.length));
   // renda: meses com extrato entre os 3 últimos com dados (com ou sem fatura)
   const incomeMonths = monthPeriods(data).filter((p) => p <= period).slice(0, 3).map(viewOf);
   const withIncome = incomeMonths.filter((v) => v.docs.some((d) => d.st.kind === 'extrato' && d.st.source !== 'manual') && v.income > 0);
@@ -64,10 +86,13 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
   for (let k = 1; k <= months; k++) {
     const active = insts.filter((i) => i.remainingCount >= k);
     const installments = sum(active.map((i) => i.value));
-    const committed = installments + subscriptions;
+    const p = addMonths(period, k);
+    const car = carPlannedMonth(data, p);
+    const committed = installments + subscriptions + car;
     const total = committed + variable;
     rows.push({
-      period: addMonths(period, k),
+      period: p,
+      car,
       installments,
       instCount: active.length,
       subscriptions,

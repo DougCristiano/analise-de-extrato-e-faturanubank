@@ -43,6 +43,14 @@ export function beginMonth(car: Car): string | undefined {
   return [pickupMonth(car), car.loan?.first?.slice(0, 7)].filter((x): x is string => !!x).sort()[0] ?? car.created;
 }
 
+/** Meses em que a parcela do financiamento vale: da 1ª (ou do início do carro) até a última, se souber o número. */
+export function loanRange(car: Car): { from?: string; until?: string } {
+  const l = car.loan;
+  if (!l) return {};
+  const from = l.first?.slice(0, 7) ?? beginMonth(car);
+  return { ...(from ? { from } : {}), ...(l.first && l.count ? { until: addMonths(l.first.slice(0, 7), l.count - 1) } : {}) };
+}
+
 /** Valor de uma ocorrência do custo (undefined = ainda sem valor). */
 export function costAmount(car: Car, c: CarCost): number | undefined {
   // o valor fixo digitado vence a % do preço

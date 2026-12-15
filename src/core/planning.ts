@@ -1,7 +1,7 @@
 // Lançamentos manuais, conciliação com o que foi importado, anotações (etiquetas, nota,
 // categoria do lançamento, divisão) e o "a receber" das divisões.
 import type { AppData, ManualTx, Statement, Tx, TxNote } from './types.ts';
-import { categorize, INCOME_CAT, UNCLASSIFIED, type CategoryContext } from './categories.ts';
+import { categorize, INCOME_CAT, REFUND_CAT, UNCLASSIFIED, type CategoryContext } from './categories.ts';
 import { isoDate, merchantKey, norm, parseMoney, periodOf, sum, titleCase } from './text.ts';
 
 export const CASH = 'Dinheiro';
@@ -154,7 +154,10 @@ export interface QuickEntry {
 }
 
 const DAY_WORDS: Record<string, number> = { hoje: 0, ontem: -1, anteontem: -2 };
-const INCOME_WORDS = /^(recebi|receb\w*|entrada|ganhei|salario|reembolso)$/;
+const INCOME_WORDS = /^(recebi|receb\w*|entrada|ganhei)$/;
+/** Ficam na descrição e marcam entrada; reembolso/estorno não é renda (abate o gasto). */
+const INCOME_DESC_WORDS = /^(salario)$/;
+const REFUND_WORDS = /^(reembolso|estorno|devolucao)$/;
 const METHOD_WORDS: [RegExp, string][] = [
   [/^(dinheiro|especie|cash)$/, CASH],
   [/^pix$/, 'Pix'],
@@ -175,9 +178,16 @@ export function parseQuick(text: string, today: string, ctx?: CategoryContext): 
   let income = false;
   let date = today;
   let method: string | undefined;
+  let refund = false;
   const rest: string[] = [];
   for (const w of words) {
     const n = norm(w).replace(/[.,;:!]+$/, '');
+    if (w === '+' || w === '-') {
+      if (w === '+') income = true;
+      continue;
+    }
+    if (REFUND_WORDS.test(n)) refund = income = true;
+    else if (INCOME_DESC_WORDS.test(n)) income = true;
     if (amount === null && /^[+-]?(r\$)?\d[\d.]*(,\d{1,2})?$|^[+-]?(r\$)?\d+(\.\d{1,2})$/i.test(w)) {
       let s = w.replace(/^r\$/i, '');
       if (s.startsWith('+')) {
@@ -227,7 +237,7 @@ export function parseQuick(text: string, today: string, ctx?: CategoryContext): 
   const descRaw = rest.join(' ');
   const desc = descRaw ? descRaw.charAt(0).toUpperCase() + descRaw.slice(1) : income ? 'Entrada' : 'Gasto';
   const signed = income ? -amount : amount;
-  let category = income ? INCOME_CAT : UNCLASSIFIED;
+  let category = refund ? REFUND_CAT : income ? INCOME_CAT : UNCLASSIFIED;
   if (ctx && !income && descRaw) {
     const c = categorize(manualToTx({ id: '', date, desc, amount: signed, category: '', createdAt: '' }), ctx);
     category = c;

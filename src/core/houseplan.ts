@@ -12,6 +12,7 @@ import { parseRules } from './categories.ts';
 import { avgSinceFirst, basePeriods, hasPeriod, monthPeriods, monthView } from './month.ts';
 import { personName } from './people.ts';
 import { addMonths, pad2, sum } from './text.ts';
+import { loanRange } from './car.ts';
 import { billMatches, houseOf, houseView, type HouseIncome, type HouseView } from './house.ts';
 
 // ---------------------------------------------------------------------------
@@ -81,13 +82,22 @@ export function txsDatedIn(data: AppData, period: string, rules: Rule[]): TxView
 
 export { billMatches };
 
+/** A conta vale neste mês? A parcela do carro só vale da 1ª à última. */
+export function billActive(data: AppData, b: Bill, period: string): boolean {
+  if (!b.car) return true;
+  const car = data.cars?.find((c) => c.id === b.car);
+  if (!car?.loan) return true;
+  const r = loanRange(car);
+  return (!r.from || period >= r.from) && (!r.until || period <= r.until);
+}
+
 export function billsView(data: AppData, period: string, today: string, rules: Rule[] = parseRules(data.rulesText).rules): BillsView {
   const house = houseOf(data);
   const txs = txsDatedIn(data, period, rules);
   const hasExtrato = data.statements.some((s) => s.kind === 'extrato' && s.period === period);
   const marks = house.billPaid?.[period] ?? {};
   const used = new Set<string>();
-  const rows: BillRow[] = (house.bills ?? []).map((bill) => {
+  const rows: BillRow[] = (house.bills ?? []).filter((b) => billActive(data, b, period)).map((bill) => {
     const found = txs.filter((t) => !used.has(t.id) && billMatches(bill, t));
     for (const t of found) used.add(t.id);
     const paid = sum(found.map((t) => t.amount));
