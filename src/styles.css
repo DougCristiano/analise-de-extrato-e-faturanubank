@@ -978,3 +978,11 @@ table.year-table th:first-child, table.year-table td:first-child { position: sti
 .top-sub { position: relative; }
 @media (max-width: 600px) { .pb-val { font-size: 10.5px; } }
 table.house-split td:first-child label.check { display: flex; margin-top: 3px; font-weight: 400; }
+/* orçamentos: tabela do tamanho do conteúdo (não estica em tela larga) */
+@media (min-width: 601px) {
+  table.budgets { width: auto; min-width: min(100%, 760px); }
+  table.budgets th, table.budgets td { padding-left: 14px; padding-right: 14px; }
+  table.budgets td:first-child { min-width: 180px; }
+  table.budgets td.b-use, table.budgets th:last-child { width: 300px; }
+}
+@media (min-width: 601px) { .card:has(> .table-wrap > table.budgets) { width: fit-content; max-width: 100%; } }

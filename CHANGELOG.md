@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Orçamentos: no computador a tabela fica do tamanho do conteúdo (colunas juntas e barra de uso com largura fixa), em vez de esticar na tela toda.
 - Telas largas (monitor grande): o conteúdo usa a largura toda, sem as faixas vazias dos lados; só os textos longos têm largura limitada para ler bem.
 - Apagar tudo (e "Apagar tudo e começar de novo" na tela da senha) agora volta para a configuração inicial da casa, do primeiro passo, em vez de cair numa Divisão vazia.
 - Gráficos com escala certa: renda ou meta muito acima das colunas vira uma nota "acima do gráfico" em vez de achatar as colunas.
