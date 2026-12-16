@@ -221,7 +221,7 @@ function stepTargets(data: AppData): string {
   const sumNow = areas.reduce((s, a) => s + (a.target ?? 0), 0) + (house.saveTarget ?? 0);
   return `<h2>Quanto gastar em cada área?</h2>
     ${stepHave(data)}
-    <p class="muted">Em % da renda${inc ? ` (${brl(inc)} por mês): ao digitar a %, o valor em reais aparece ao lado` : ''}. O Painel mostra cada área contra a meta e avisa quando passa.</p>
+    <p class="muted">Em % da renda${inc ? ` (${brl(inc)} por mês): ao digitar a %, o valor em reais aparece ao lado` : ''}. A Divisão do salário mostra cada área contra a meta e avisa quando passa.</p>
     ${inc && billsTotal ? `<p class="callout info">As contas fixas que você cadastrou somam <b>${brl(billsTotal)}</b> = <b>${Math.round((billsTotal * 100) / inc)}%</b> da renda. Moradia e as áreas dessas contas precisam de pelo menos isso.</p>` : ''}
     <div class="row-actions"><button class="btn small" data-action="setup-suggest">Usar a sugestão (90% nas áreas, 10% guardado)</button><button class="btn small" data-action="setup-unknown">Ainda não sei</button></div>
     <div class="table-wrap"><table class="data"><thead><tr><th>Área</th><th></th><th class="right">Meta</th><th class="right">Por mês</th></tr></thead><tbody>
@@ -230,7 +230,7 @@ function stepTargets(data: AppData): string {
     </tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="right"><b id="setup-sum">${sumNow}%</b></td><td class="num right"><span id="setup-sum-brl">${inc ? brl(Math.round((inc * sumNow) / 100)) : '—'}</span></td></tr></tfoot></table></div>
     <p class="note" id="setup-sum-note">${sumNote(sumNow)}</p>
     <p class="note">A mesma % vale para todos: cada pessoa põe esse pedaço da própria renda. <b>De cada um</b>: a área que cada pessoa gasta por conta própria (lazer, roupa…); a parte dela vira o dinheiro pessoal depositado para ela. As outras áreas são da casa.</p>
-    <p class="note">“Ainda não sei”: o app deixa sem meta e, depois de alguns meses de faturas, oferece no Painel metas pelo que a casa gasta de verdade.</p>`;
+    <p class="note">“Ainda não sei”: o app deixa sem meta e, depois de alguns meses de faturas, oferece na Divisão do salário metas pelo que a casa gasta de verdade.</p>`;
 }
 
 function sumNote(total: number): string {
@@ -243,7 +243,7 @@ function sumNote(total: number): string {
 function stepImport(data: AppData): string {
   const n = data.statements.length;
   return `<h2>Agora, as faturas e os extratos</h2>
-    <p class="muted">Arraste ou escolha as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank; planilhas de outros bancos). Pode mandar vários meses de uma vez. Com as contas cadastradas, o app reconhece os pagamentos no extrato. O depósito do salário aparece no Painel como “entrada sem dono” na primeira vez: é só dizer de quem é, e nos próximos meses ele reconhece sozinho.</p>
+    <p class="muted">Arraste ou escolha as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank; planilhas de outros bancos). Pode mandar vários meses de uma vez. Com as contas cadastradas, o app reconhece os pagamentos no extrato. O depósito do salário aparece em Renda como “entrada” na primeira vez: é só dizer de quem é, e nos próximos meses ele reconhece sozinho.</p>
     ${n ? `<p class="callout ok">${n === 1 ? '1 documento importado' : `${n} documentos importados`}.</p>` : ''}
     <div class="row-actions"><button class="btn primary" data-action="import">${n ? 'Importar mais' : 'Importar documentos'}</button><button class="btn" data-action="setup-finish">${n ? 'Ver o painel' : 'Importar depois'}</button></div>
     <p class="note">Tudo fica só neste aparelho. Dá para refazer esta configuração em Configurações.</p>`;
@@ -652,7 +652,7 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       delete house.saveTarget;
       host.persist();
       ui.step = 2; // segue para as contas fixas
-      toast('Sem metas por enquanto. Depois de alguns meses de faturas, o Painel oferece metas pelo que vocês gastam. Agora, as contas fixas.', 'info');
+      toast('Sem metas por enquanto. Depois de alguns meses de faturas, a Divisão do salário oferece metas pelo que vocês gastam. Agora, as contas fixas.', 'info');
       break;
     }
     default:

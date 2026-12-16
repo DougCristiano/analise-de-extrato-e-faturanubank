@@ -33,7 +33,7 @@ import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, set
 type Tab = 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras' | 'aba' | 'setup';
 
 const TAB_LABELS: Record<Tab, string> = {
-  casa: 'Painel da casa',
+  casa: "Divisão do salário",
   ano: 'Visão do ano',
   explorar: 'Explorar gastos',
   carro: 'Meu carro',
@@ -216,7 +216,7 @@ async function importFiles(files: File[]): Promise<void> {
       if (linked.length) toast(`Parcela do carro reconhecida no extrato: ${linked.join('; ')}.`, 'ok');
       selectedId = lastId;
       monthSel = data.statements.find((s) => s.id === lastId)?.period;
-      if (tab === 'regras' || tab === 'historico' || (tab === 'setup' && setupImportedEarly(data))) tab = 'casa';
+      if (tab === 'regras' || tab === 'historico' || (tab === 'setup' && setupImportedEarly(data))) tab = 'plano';
       resetFilters();
       persist();
       render();
@@ -288,7 +288,7 @@ const DOC_TABS: Tab[] = ['resumo', 'parcelas', 'assinaturas', 'transacoes'];
 /** As 5 seções do menu: cada tela pertence a uma; só as telas da seção aberta aparecem no menu. */
 type Section = 'salario' | 'gastos' | 'contas' | 'guardado' | 'config';
 const SECTIONS: { id: Section; label: string; icon: string; tabs: Tab[] }[] = [
-  { id: 'salario', label: 'Salário', icon: PLAN_ICON, tabs: ['plano', 'casa', 'renda', 'areas', 'area', 'orcamentos'] },
+  { id: 'salario', label: 'Salário', icon: PLAN_ICON, tabs: ['plano', 'renda', 'areas', 'area', 'orcamentos'] },
   { id: 'gastos', label: 'Cartão e extrato', icon: EXPLORE_ICON, tabs: ['resumo', 'parcelas', 'assinaturas', 'transacoes', 'explorar', 'ano', 'inicio', 'lancamentos'] },
   { id: 'contas', label: 'Contas', icon: BILLS_ICON, tabs: ['contas', 'projecao'] },
   { id: 'guardado', label: 'Guardado e abas', icon: SAVE_ICON, tabs: ['guardado', 'metas', 'carro', 'aba'] },
@@ -312,6 +312,7 @@ function navItem(t: Tab, count = ''): string {
 }
 
 function render(): void {
+  if (tab === 'casa') tab = 'plano'; // o Painel virou parte da Divisão do salário
   if (vaultLocked()) {
     app.innerHTML = lockScreen();
     (document.getElementById('vault-pass') as HTMLInputElement | null)?.focus();
@@ -343,7 +344,7 @@ function render(): void {
   lastInSection[sec] = tab;
   const subNav =
     sec === 'salario'
-      ? `${navItem('plano')}${navItem('casa')}${navItem('renda')}${navItem('areas')}${navItem('orcamentos')}`
+      ? `${navItem('plano')}${navItem('renda')}${navItem('areas')}${navItem('orcamentos')}`
       : sec === 'gastos'
         ? `${st ? `<div class="nav-doc"><div class="nav-title">Fatura ou extrato</div><select class="doc-select" data-action="select-doc" aria-label="Fatura ou extrato aberto">${docOptions}</select>${docNav}</div>` : ''}<div class="nav-title">Todos os documentos</div>${navItem('explorar')}${navItem('ano')}${navItem('inicio')}${navItem('lancamentos')}`
         : sec === 'contas'
@@ -363,7 +364,7 @@ function render(): void {
     <div class="side-foot">${ICON_LOCK}<span>${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste computador'}</span>${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}</div>
   </aside>`;
 
-  app.innerHTML = `<div class="shell">${side}<main>${storageBanner(data, tab === 'casa')}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
+  app.innerHTML = `<div class="shell">${side}<main>${storageBanner(data, tab === 'plano')}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
   markWideTables();
   persist();
 }
@@ -447,6 +448,14 @@ function pickerPeriods(): string[] {
   return [...new Set([...periods, ...extra])].sort().reverse();
 }
 
+/** Diz em cada tela qual mês o seletor usa: o do pagamento (salário, contas) ou o da compra (cartão e extrato). */
+function monthHint(): string {
+  if (!monthSel) return '';
+  if (CASH_TABS.includes(tab)) return `mês do pagamento: o salário de ${monthLabel(monthSel)} paga as contas e a fatura que vencem nele (compras de ${monthLabel(addMonths(monthSel, -1))})`;
+  if (tab === 'projecao') return `projeção a partir de ${monthLabel(monthSel)}`;
+  return `mês das compras: a fatura dessas compras vence em ${monthLabel(addMonths(monthSel, 1))}`;
+}
+
 function monthPicker(): string {
   const periods = pickerPeriods();
   if (!periods.length || !monthSel) return '';
@@ -457,6 +466,7 @@ function monthPicker(): string {
     <button class="btn icon" data-action="month" data-value="${esc(older ?? '')}" ${older ? '' : 'disabled'} aria-label="Mês anterior">‹</button>
     <select data-action="month-select" aria-label="Mês">${periods.map((p) => `<option value="${p}"${p === monthSel ? ' selected' : ''}>${monthLabel(p)}${hasPeriod(data, p) ? '' : ' (sem documentos)'}</option>`).join('')}</select>
     <button class="btn icon" data-action="month" data-value="${esc(newer ?? '')}" ${newer ? '' : 'disabled'} aria-label="Próximo mês">›</button>
+    <span class="month-hint muted small">${monthHint()}</span>
   </div>`;
 }
 
@@ -585,7 +595,7 @@ function renderHome(): string {
     )
     .join('')}</ul></section>`;
 
-  return `<div class="page-head"><div><h1>Resumo pelos documentos</h1><div class="meta">Fatura do cartão e extrato da conta de ${monthLabel(monthSel)} juntos, sem contar o pagamento da fatura duas vezes, por categoria. A visão principal da casa (renda, áreas e metas) é o Painel da casa.</div></div>${monthPicker()}</div>
+  return `<div class="page-head"><div><h1>Resumo pelos documentos</h1><div class="meta">Fatura do cartão e extrato da conta de ${monthLabel(monthSel)} juntos, sem contar o pagamento da fatura duas vezes, por categoria. A visão principal da casa (renda, áreas e metas) é a Divisão do salário.</div></div>${monthPicker()}</div>
   <div class="stack">
     <div class="grid hero-row">${hero}<div class="grid kpis">${kpis.join('')}</div></div>
     <div class="grid home">
@@ -656,7 +666,7 @@ function renderProjection(): string {
       <thead><tr><th>Mês</th><th class="num">Parcelas</th><th class="num">Assinaturas</th>${hasCar ? '<th class="num">Carro</th>' : ''}${hasBills ? '<th class="num">Contas da casa</th>' : ''}<th class="num">Variável (estimado)</th><th class="num">Total previsto</th>${hasIncome ? '<th class="num">Sobra prevista</th>' : ''}<th>Parcelas que terminam</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    <p class="note">Parcelas e assinaturas vêm da fatura de ${monthLabel(p.ref)}${p.ref !== monthSel ? ` (a última importada; ${monthLabel(monthSel)} ainda não tem fatura)` : ''}; compras novas parceladas que você fizer depois não aparecem. ${hasCar ? ' A coluna Carro vem de Meu carro: a parcela do financiamento e os custos com mês certo (IPVA, licenciamento, revisão).' : ''}${hasBills ? ' A coluna Contas da casa vem de Contas da casa (aluguel, escola…), respeitando o “vale de / até”; a parcela do carro e as contas que já são assinatura ficam nas colunas delas.' : ''} O gasto variável é a média do que não foi parcela${hasCar ? ', carro (categoria Automóvel; combustível, pedágio e estacionamento continuam no variável)' : ''}${hasBills ? ', conta da casa' : ''} nem assinatura em ${p.basis.map(monthLabel).join(', ')}.${hasIncome && p.incomeFrom === 'cadastro' ? ' A renda é a soma do que está cadastrado em Renda (a mesma do Painel e da Divisão do salário).' : ''}${hasIncome && p.incomeFrom !== 'cadastro' ? ` A renda média vem ${p.incomeMonths.length === 1 ? `só do extrato de ${monthLabel(p.incomeMonths[0])}: importe mais extratos para uma média melhor` : `dos extratos de ${p.incomeMonths.map(monthLabel).join(', ')}`}.` : ''}</p></section>
+    <p class="note">Parcelas e assinaturas vêm da fatura de ${monthLabel(p.ref)}${p.ref !== monthSel ? ` (a última importada; ${monthLabel(monthSel)} ainda não tem fatura)` : ''}; compras novas parceladas que você fizer depois não aparecem. ${hasCar ? ' A coluna Carro vem de Meu carro: a parcela do financiamento e os custos com mês certo (IPVA, licenciamento, revisão).' : ''}${hasBills ? ' A coluna Contas da casa vem de Contas da casa (aluguel, escola…), respeitando o “vale de / até”; a parcela do carro e as contas que já são assinatura ficam nas colunas delas.' : ''} O gasto variável é a média do que não foi parcela${hasCar ? ', carro (categoria Automóvel; combustível, pedágio e estacionamento continuam no variável)' : ''}${hasBills ? ', conta da casa' : ''} nem assinatura em ${p.basis.map(monthLabel).join(', ')}.${hasIncome && p.incomeFrom === 'cadastro' ? ' A renda é a soma do que está cadastrado em Renda (a mesma da Divisão do salário).' : ''}${hasIncome && p.incomeFrom !== 'cadastro' ? ` A renda média vem ${p.incomeMonths.length === 1 ? `só do extrato de ${monthLabel(p.incomeMonths[0])}: importe mais extratos para uma média melhor` : `dos extratos de ${p.incomeMonths.map(monthLabel).join(', ')}`}.` : ''}</p></section>
   </div>`;
 }
 
@@ -1509,7 +1519,7 @@ app.addEventListener('click', async (e) => {
         vaultForget();
         data = emptyData();
         selectedId = undefined;
-        tab = 'casa';
+        tab = 'plano';
         saveData(data);
         render();
         toast('Tudo apagado. Você pode importar um backup em Regras.', 'info');
@@ -1571,7 +1581,7 @@ app.addEventListener('click', async (e) => {
         void fileForget();
         data = emptyData();
         selectedId = undefined;
-        tab = 'casa';
+        tab = 'plano';
         render();
         toast('Tudo apagado.', 'info');
       }

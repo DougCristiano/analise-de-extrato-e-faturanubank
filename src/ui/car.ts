@@ -184,7 +184,7 @@ function trackCreate(data: AppData): string {
       ${field('Acompanhar desde', `<input type="month" id="track-since" value="">`, `vazio: a partir do primeiro mês com gasto desta aba nos documentos (ou deste mês, se não houver)${first ? `; documentos desde ${monthLabel(first)}` : ''}`)}
     </div>
     <div class="row-actions"><button class="btn primary" data-action="car-track-create">Criar aba</button>${(data.tracks ?? []).length ? '<button class="btn" data-action="car-track-cancel">Cancelar</button>' : ''}</div>
-    <p class="note">Tudo pode ser mudado depois: nome, membros (ex.: cada cachorro), custos, valores e o que identifica cada gasto no extrato. As abas só mostram os gastos de outro jeito: nada muda no Painel, nas áreas ou nos orçamentos.</p></section></div>`;
+    <p class="note">Tudo pode ser mudado depois: nome, membros (ex.: cada cachorro), custos, valores e o que identifica cada gasto no extrato. As abas só mostram os gastos de outro jeito: nada muda na Divisão do salário, nas áreas ou nos orçamentos.</p></section></div>`;
 }
 
 /** Tela de uma aba personalizada (mesmo motor do carro). */

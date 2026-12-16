@@ -308,6 +308,31 @@ export function renderHouse(host: HouseHost): string {
   </div>`;
 }
 
+/** O que era o Painel, dentro da Divisão: primeiros passos, gasto por área (mês da compra) e últimos meses. */
+function painelBlocks(data: AppData, month: string): { first: string; spend: string } {
+  const rl = rules(data);
+  const v = houseView(data, month, rl);
+  const cmp = houseCompare(data, month, 3, rl);
+  const house = houseOf(data);
+  const items = new Map((house.items ?? []).map((i) => [i.id, i.name]));
+  const bills = billsView(data, month, today(), rl);
+  const first = monthNotes(data, month, v, bills, rl)[0] ?? '';
+  const noFatura = hasPeriod(data, month) && data.statements.some((s) => s.kind === 'fatura') && !data.statements.some((s) => s.kind === 'fatura' && s.period === month);
+  if (!hasPeriod(data, month)) return { first, spend: '' };
+  const inc = v.income;
+  const quiet = (r: AreaRow) => !r.value && !r.area.target && !cmp.byArea.get(r.area.id)?.prev && !cmp.byArea.get(r.area.id)?.avg;
+  const shownAreas = v.areas.filter((r) => !quiet(r));
+  const hist = historyCard(data, month);
+  const spend = `<section class="card" id="gasto-area"><header><h2>Gasto por área: compras de ${monthLabel(month)}</h2><span class="sub">${brl(v.spend)}${inc.total ? ` · ${pct(v.spend, inc.total, 1)} da renda` : ''} · fixo ${brl(v.fixed)} · variável ${brl(v.variable)} · guardado ${brl(v.saved)}</span></header>
+    <p class="muted small">Pelo mês da compra: a fatura dessas compras vence em ${monthLabel(addMonths(month, 1))}. Contas e depósito acima são pelo mês do pagamento.</p>
+    <div class="table-wrap"><table class="data house-areas"><thead><tr><th>Área</th><th class="right">Gasto</th><th class="right">% da renda</th><th class="right">Meta</th><th class="right">${cmp.prevPeriod ? monthLabel(cmp.prevPeriod) : 'Mês anterior'}</th><th class="right">Média</th></tr></thead>
+    <tbody>${shownAreas.map((r) => areaRowHtml(r, v, cmp, items, !noFatura)).join('')}</tbody></table></div>
+    ${hist ? `<details class="how"><summary>Últimos meses por área</summary>${hist}</details>` : ''}
+    <p class="note">Clique numa área para ver as categorias; clique numa categoria para ver os lançamentos.</p>
+  </section>`;
+  return { first, spend };
+}
+
 function historyCard(data: AppData, month: string): string {
   const h = houseHistory(data, month, 6);
   if (h.periods.length < 2) return '';
@@ -572,7 +597,8 @@ export function renderPlan(host: HouseHost): string {
   const month = host.month();
   const house = houseOf(data);
   const head = `<div class="page-head"><div><h1>Divisão do salário</h1><div class="meta">A renda do mês paga as contas, depois separa o guardado, e o resto vira o dinheiro de cada um.</div></div>${month ? host.monthPicker() : ''}</div>`;
-  if (!month) return `${head}<div class="stack">${callout('info', 'Importe um documento ou cadastre a renda para planejar o mês.')}</div>`;
+  if (!month) return `${head}<div class="stack"><section class="card"><h2>Bem-vindo</h2><p><button class="btn primary" data-action="setup-restart">Configurar a casa</button> <span class="muted">pessoas, renda, contas fixas e metas, um passo de cada vez</span></p><p>Ou importe as faturas do cartão e os extratos da conta (PDF, CSV ou OFX do Nubank). Tudo fica só neste aparelho.</p><p><button class="btn" data-action="import">Importar documentos</button></p></section>${firstSteps(data, undefined)}</div>`;
+  const pb = painelBlocks(data, month);
   const p = planView(data, month, today(), rules(data));
   const personalPaid = sum(p.bills.rows.filter((r) => r.bill.payer && !r.bill.onCard && r.state === 'paga').map((r) => r.value));
   const step = (label: string, value: number, sub: string, sign = '−') =>
@@ -733,7 +759,7 @@ export function renderPlan(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Cartão da casa</div><div class="kpi-value num">${p.card && ha.size ? brl(p.card.due) : brl(sum(p.bills.cards.map((c) => c.due)))}</div><div class="kpi-sub">${p.card && ha.size ? (p.card.over ? `<b class="lvl-text lvl-bad">${brl(p.card.over)} acima do teto</b> (${brl(p.card.ceiling)})` : `teto ${brl(p.card.ceiling)}`) : 'faturas que vencem no mês'}</div></div>
     <div class="card kpi"><div class="kpi-label">${p.free >= 0 ? 'Livre' : 'Faltou'}</div><div class="kpi-value num">${brl(p.free)}</div><div class="kpi-sub">depois de contas, guardar e dinheiro pessoal</div></div>
   </div>`;
-  return `${head}<div class="stack">${strip}${alertsHtml}${loanNote}${matrix}${flow}${allowCard}</div>`;
+  return `${head}<div class="stack">${pb.first}${strip}${alertsHtml}${loanNote}${matrix}${pb.spend}${flow}${allowCard}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -850,7 +876,7 @@ export function renderAreaDetail(host: HouseHost): string {
   const area = house.areas.find((a) => a.id === ui.area) ?? house.areas[0];
   ui.area = area.id;
   const items = (house.items ?? []).filter((i) => i.area === area.id);
-  const head = `<div class="page-head"><div><h1>${esc(area.name)}</h1><div class="meta"><button class="btn small" data-action="tab" data-value="casa">‹ Painel</button> Lançamentos da área no mês, separados por item.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  const head = `<div class="page-head"><div><h1>${esc(area.name)}</h1><div class="meta"><button class="btn small" data-action="tab" data-value="plano">‹ Divisão</button> Lançamentos da área no mês, separados por item.</div></div>${month ? host.monthPicker() : ''}</div>`;
   const placeholder = area.id === 'automoveis' ? 'Ex.: Onix' : area.id === 'criancas' ? 'Ex.: nome da criança' : 'Ex.: …';
   const itemsCard = `<section class="card"><header><h2>Itens de ${esc(area.name)}</h2><span class="sub">ex.: cada carro, cada criança</span></header>
     ${items.length ? `<ul class="list">${items.map((i) => `<li class="rcv-person"><input type="text" data-action="item-name" data-key="${esc(i.id)}" value="${esc(i.name)}" maxlength="60" aria-label="Nome do item"><button class="btn small danger" data-action="item-del" data-value="${esc(i.id)}">Remover</button></li>`).join('')}</ul>` : '<p class="muted">Nenhum item. Sem itens, a área aparece junta.</p>'}
@@ -988,7 +1014,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
         else delete a.target;
       }
       house.saveTarget = real.saved ?? SUGGESTED_SAVE;
-      toast(`Metas pelo gasto médio de ${plural(real.months.length, 'mês', 'meses')}. A partir de agora, o Painel avisa quando uma área passa disso; ajuste em Áreas e metas.`);
+      toast(`Metas pelo gasto médio de ${plural(real.months.length, 'mês', 'meses')}. A partir de agora, a Divisão do salário avisa quando uma área passa disso; ajuste em Áreas e metas.`);
       return done(host);
     }
     case 'targets-suggest': {

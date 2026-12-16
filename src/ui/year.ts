@@ -131,7 +131,7 @@ export function yearAction(action: string, el: HTMLElement, host: YearHost): boo
       return true;
     case 'year-month':
       host.setMonth(el.dataset.value!);
-      host.go('casa');
+      host.go('plano');
       return true;
   }
   return false;

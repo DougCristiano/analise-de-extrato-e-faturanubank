@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- O Painel da casa virou parte da Divisão do salário: primeiros passos no topo e “Gasto por área: compras de …” (com mês anterior, média e últimos meses) depois da tabela das %. Sem a “Sobra livre” duplicada.
+- Cada tela diz qual mês o seletor usa: “mês do pagamento” (Divisão, Contas, Renda) ou “mês das compras” (cartão e extrato).
 - Revisão: o pessoal gasto no cartão da casa sai do depósito no mês em que a fatura vence (antes saía no mês da compra e a casa pagava duas vezes); importar no meio da configuração guarda o que foi digitado; remover pessoa na configuração limpa contas pessoais e o cartão da casa; “Virar conta” de item da fatura já nasce “vem no cartão” e não sugere conta com nome já cadastrado; Próximos meses não soma conta que vem no cartão; avisos na Divisão para cartão da casa sem dono e renda do mês diferente da cadastrada; “Ainda não sei” segue para as contas fixas.
 - Correções do teste: “ver” do pessoal agora filtra a pessoa; sem documentos, as telas abrem no mês de hoje; Renda segue o mês escolhido; conta “vem no cartão” diz se foi achada na fatura do mês; aviso quando o teto do cartão não tem os outros gastos da casa; vencimento explica feriado depois do fim de semana; Família mostra arquivo e nº de lançamentos de cada documento.
 - Configuração inicial em 4 passos: Pessoas e renda; Metas por área (com “de cada um”, guardado hoje e, opcional, carro/animais/filhos); Contas fixas (com quem paga, vem no cartão e de quem é o cartão da casa); Documentos. Ao terminar, abre a Divisão do salário.
