@@ -204,6 +204,10 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
     .map((a) => ({ id: a.id.slice(0, 40), person: a.person, amount: a.amount, areas: (Array.isArray(a.areas) ? a.areas : []).filter((x): x is string => typeof x === 'string' && areaIds.has(x)) }));
   if (allowances.length) out.allowances = allowances;
   if (typeof h.saveTarget === 'number' && h.saveTarget > 0 && h.saveTarget <= 100) out.saveTarget = Math.round(h.saveTarget);
+  {
+    const bc = Object.fromEntries(Object.entries(obj(h.bufferChoice)).filter(([k, v]) => /^\d{4}-\d{2}$/.test(k) && v === 'acumular')) as Record<string, 'acumular'>;
+    if (Object.keys(bc).length) out.bufferChoice = bc;
+  }
   if (Array.isArray(h.personalOnCard)) {
     const oc = [...new Set(h.personalOnCard.filter((c): c is string => typeof c === 'string' && people.has(c)))];
     if (oc.length) out.personalOnCard = oc;

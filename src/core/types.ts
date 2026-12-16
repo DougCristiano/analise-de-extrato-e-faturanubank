@@ -248,6 +248,8 @@ export interface Household {
   houseAccounts?: string[];
   /** meta de guardar por mês, em % da renda (inteiro, 0–100) */
   saveTarget?: number;
+  /** sobra das despesas aleatórias por mês (AAAA-MM): 'acumular' = fica para o mês seguinte; sem = vai para investimento */
+  bufferChoice?: Record<string, 'acumular'>;
   /** pessoas cujo dinheiro pessoal é gasto no cartão da casa (entra no teto do cartão); as outras recebem depósito */
   personalOnCard?: string[];
   /** outros gastos da casa que vêm no cartão (mercado, farmácia…), por mês, em centavos: entra no teto do cartão */

@@ -12,10 +12,10 @@
 //   gasta no cartão da casa.
 import type { Allowance, AppData, Area, Bill, Rule } from './types.ts';
 import { parseRules } from './categories.ts';
-import { houseOf, houseView } from './house.ts';
+import { houseOf, houseView, OTHER_AREA, SAVE_NAME } from './house.ts';
 import { billActive } from './houseplan.ts';
 import { personName } from './people.ts';
-import { sum } from './text.ts';
+import { addMonths, sum } from './text.ts';
 
 /** Renda cadastrada da pessoa (soma das fontes: salário, aposentadoria, pensão…). */
 export function incomeOf(data: AppData, person: string): number {
@@ -108,7 +108,7 @@ export function splitView(data: AppData, period: string, rules: Rule[] = parseRu
   {
     const pct = house.saveTarget ?? 0;
     const values = people.map((p) => part(p.income, pct));
-    lines.push({ id: 'guardar', name: 'Guardar', pct, personal: false, values, total: sum(values), ...(hasData ? { real: Math.max(0, v.saved), realBy: people.map((p) => Math.round(Math.max(0, v.saved) * p.share)) } : {}) });
+    lines.push({ id: 'guardar', name: SAVE_NAME, pct, personal: false, values, total: sum(values), ...(hasData ? { real: Math.max(0, v.saved), realBy: people.map((p) => Math.round(Math.max(0, v.saved) * p.share)) } : {}) });
   }
   const pctTotal = sum(lines.map((l) => l.pct));
   if (pctTotal !== 100 && pctTotal > 0) {
@@ -150,4 +150,36 @@ export function effectiveAllowances(data: AppData, period: string): Allowance[] 
 /** O combinado das pessoas é calculado pelas áreas (não dá para digitar)? */
 export function autoAllowances(data: AppData): boolean {
   return houseOf(data).areas.some((a) => a.personal && a.target);
+}
+
+export type BufferChoice = 'investir' | 'acumular';
+
+export interface BufferView {
+  /** separado no mês para despesas aleatórias (a % de todos) */
+  budget: number;
+  /** sobra de meses anteriores que ficou para este mês */
+  carry: number;
+  /** gasto real na área */
+  real: number;
+  /** budget + carry − real (negativo = passou) */
+  left: number;
+  /** o que fazer com a sobra: investir (padrão) ou deixar para o mês seguinte */
+  choice: BufferChoice;
+}
+
+/**
+ * Despesas aleatórias: dinheiro de imprevisto do mês. O que não for gasto vai para investimento (padrão) ou fica
+ * para o mês seguinte (escolha de cada mês). Só existe com meta na área e documentos no mês.
+ */
+export function bufferView(data: AppData, period: string, rules: Rule[] = parseRules(data.rulesText).rules, depth = 0): BufferView | undefined {
+  const house = houseOf(data);
+  if (!house.areas.find((a) => a.id === OTHER_AREA)?.target) return undefined;
+  const line = splitView(data, period, rules).lines.find((l) => l.id === OTHER_AREA);
+  if (!line || line.real === undefined) return undefined;
+  const prev = addMonths(period, -1);
+  // a sobra do mês anterior só passa se lá a escolha foi "fica para o mês seguinte" (até 24 meses para trás)
+  const before = depth < 24 && house.bufferChoice?.[prev] === 'acumular' ? bufferView(data, prev, rules, depth + 1) : undefined;
+  const carry = before ? Math.max(0, before.left) : 0;
+  const left = line.total + carry - line.real;
+  return { budget: line.total, carry, real: line.real, left, choice: house.bufferChoice?.[period] === 'acumular' ? 'acumular' : 'investir' };
 }

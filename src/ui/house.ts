@@ -3,7 +3,7 @@ import { hasPeriod } from '../core/month.ts';
 import type { AppData, Household, Statement } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
 import { isHouseDoc, personalCats, personalTxs, personalView } from '../core/personal.ts';
-import { autoAllowances, splitView } from '../core/split.ts';
+import { autoAllowances, bufferView, splitView } from '../core/split.ts';
 import { personName } from '../core/people.ts';
 import { expectedDate, parseWhen, whenLabel } from '../core/businessday.ts';
 import { whenSelect } from './when.ts';
@@ -20,8 +20,13 @@ import {
   OUT_OF_INCOME,
   EXTRA_INCOME,
   setCategoryArea,
+  BUFFER_NAME,
+  mergePlan,
+  mergeToFour,
+  needsMerge,
+  SAVE_NAME,
   SUGGESTED_SAVE,
-  SUGGESTED_TARGETS,
+  suggestedTargets,
   type AreaRow,
   type HouseIncome,
   type HouseView,
@@ -614,6 +619,27 @@ export function houseMoneyConfig(data: AppData): string {
 // ---------------------------------------------------------------------------
 
 
+/** Despesas aleatórias do mês: quanto sobrou e para onde vai (investimento ou mês seguinte). */
+function bufferBox(data: AppData, month: string, sv: ReturnType<typeof splitView>): string {
+  const b = bufferView(data, month, rules(data));
+  if (!b || !sv.people.length) return '';
+  const name = esc(houseOf(data).areas.find((a) => a.id === OTHER_AREA)?.name ?? BUFFER_NAME);
+  const running = month >= today().slice(0, 7);
+  const sel = `<label class="small">O que fazer com a sobra <select data-action="buffer-choice" data-value="${esc(month)}"><option value="investir"${b.choice === 'investir' ? ' selected' : ''}>vai para investimento</option><option value="acumular"${b.choice === 'acumular' ? ' selected' : ''}>fica para o mês seguinte</option></select></label>`;
+  const head = `Separado ${brl(b.budget)}${b.carry ? ` + ${brl(b.carry)} que sobrou de antes` : ''} · gasto <b class="num">${brl(b.real)}</b>`;
+  const body =
+    b.left > 0
+      ? `${head} · ${badge('good', `sobra ${brl(b.left)}`)}<div class="buffer-choice">${sel}</div><p class="muted small">${b.choice === 'investir' ? `${brl(b.left)} entram no investimento do mês.` : `${brl(b.left)} somam às despesas aleatórias de ${monthLabel(addMonths(month, 1))}.`}${running ? ' O mês ainda não acabou: a sobra pode mudar.' : ''}</p>`
+      : `${head} · ${badge(b.left < 0 ? 'bad' : '', b.left < 0 ? `passou ${brl(-b.left)}` : 'usado todo')}${b.left < 0 ? '<p class="muted small">O que passou sai do que ia para investimento ou do livre do mês.</p>' : ''}`;
+  return `<div class="buffer-box"><h3 class="sub-h"><span class="dot" style="background:${areaColor(houseOf(data).areas, OTHER_AREA)}"></span> ${name} em ${monthLabel(month)}</h3><p class="small">${body}</p></div>`;
+}
+
+/** Quem ainda está com as áreas antigas: oferece juntar em 4. */
+function mergeNote(house: ReturnType<typeof houseOf>): string {
+  if (!needsMerge(house)) return '';
+  return callout('info', `Vocês estão com ${house.areas.length} áreas. Dá para juntar em 4 grandes áreas, como na planilha: <b>Casa</b>, <b>Lazer</b> (de cada um), <b>${esc(BUFFER_NAME)}</b> e <b>${SAVE_NAME}</b>. As categorias viram as subáreas, as % somam e nenhum lançamento muda. <button class="btn small" data-action="areas-merge">Juntar em 4 áreas</button>`);
+}
+
 /** arredonda para cima, em R$ 10 (sugestão de combinado) */
 const roundTen = (c: number) => Math.ceil(c / 1000) * 1000;
 /** Explicação recolhida: “Como funciona”, aberta só quando a pessoa quer ler. */
@@ -636,13 +662,14 @@ export function renderPlan(host: HouseHost): string {
     <div class="table-wrap"><table class="data house-plan"><tbody>
       ${step('Renda do mês', p.income.total, p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'recebida', '')}
       ${step('Contas da casa', p.bills.total - p.personalBills, `${p.bills.paid - personalPaid ? `${brl(p.bills.paid - personalPaid)} já pagos` : 'nada pago ainda'}${p.bills.open - (p.personalBills - personalPaid) > 0 ? ` · ${brl(p.bills.open - (p.personalBills - personalPaid))} a pagar` : ''}${p.personalBills ? ' · sem as contas pessoais (estão no dinheiro pessoal)' : ''}${p.bills.missingCard ? ' · <b class="lvl-text lvl-warn">falta importar a fatura do cartão que vence neste mês: ela ainda não está aqui</b>' : ' · inclui a fatura que vence no mês'}`)}
-      ${step('Guardar', p.saveGoal, house.saveTarget ? `meta de ${fmtPct(house.saveTarget)}% da renda · guardado de fato: ${brl(p.saved)}` : 'sem meta de guardar: defina em Guardado')}
+      ${step(`${SAVE_NAME} (guardar)`, p.saveGoal, house.saveTarget ? `meta de ${fmtPct(house.saveTarget)}% da renda · guardado de fato: ${brl(p.saved)}` : 'sem meta de guardar: defina em Guardado')}
       ${step('Dinheiro pessoal de cada um', p.personalOut + p.personalBills, p.allowances.length ? `${p.personalBills ? `${brl(p.personalBills)} de contas pessoais (${p.bills.rows.filter((r) => r.bill.payer && !r.bill.onCard).map((r) => `${esc(r.bill.name)}, de ${esc(personName(data, r.bill.payer!))}`).join('; ')}) · ` : ''}depositar ${brl(p.depositTotal)} (${p.allowances.map((a) => `${esc(a.personName)} ${brl(a.deposit)}`).join(' · ')})${p.personalOut > p.depositTotal ? ` · ${brl(p.personalOut - p.depositTotal)} já saiu da conta da casa (débito/Pix)` : ''}${p.allowances.some((a) => a.inBills) ? ` · ${brl(sum(p.allowances.map((a) => a.inBills)))} já está na fatura do cartão da casa (nas contas)` : ''}` : 'nenhum combinado de dinheiro pessoal')}
       <tr><td><b>${p.free >= 0 ? 'Livre' : 'Faltou'}</b><div class="muted small">o que sobra de fato no mês: renda − contas − guardar − dinheiro pessoal${p.allowances.length ? '' : ' (as % das áreas não entram aqui: o gasto delas vem nas contas e na fatura)'}</div></td><td class="num right"><b>${brl(p.free)}</b></td><td class="num right">${badge(p.free >= 0 ? 'good' : 'bad', ofIncome(Math.abs(p.free), p.income.total))}</td></tr>
     </tbody></table></div>
     <p class="note">Quanto guardar por mês e a meta da reserva ficam em <button class="btn small" data-action="tab" data-value="guardado">Guardado</button>.</p>
   </section>`;
   const sv = splitView(data, month, rules(data));
+  const buf = bufferView(data, month, rules(data));
   const auto = autoAllowances(data);
   const pctInput = (l: (typeof sv.lines)[number]) =>
     l.id === 'sem-destino'
@@ -660,8 +687,10 @@ export function renderPlan(host: HouseHost): string {
         l.area && l.area.id !== OTHER_AREA
           ? `<label class="check small" title="Marcado: cada pessoa gasta a própria parte desta área (vira o depósito dela)"><input type="checkbox" data-action="area-personal" data-key="${esc(l.area.id)}"${l.personal ? ' checked' : ''}> de cada um</label>`
           : l.id === 'guardar'
-            ? '<div class="muted small">vai para a reserva</div>'
-            : l.id === 'sem-destino'
+            ? `<div class="muted small">guardar: vai para a reserva${buf && buf.choice === 'investir' && buf.left > 0 ? ` · + ${brl(buf.left)} que sobrou das despesas aleatórias` : ''}</div>`
+            : l.id === OTHER_AREA
+              ? '<div class="muted small">imprevistos do mês</div>'
+              : l.id === 'sem-destino'
               ? `<div class="muted small">${l.pct < 0 ? 'baixe alguma %: falta renda para isso' : 'parte da renda que nenhuma área usa'}</div>`
               : '';
       return `<tr${l.id === 'sem-destino' && l.pct >= 0 ? ' class="muted"' : ''}><td><b><span class="dot" style="background:${areaColor(house.areas, l.id)}"></span> ${esc(l.name)}</b>${kind}</td><td class="nowrap">${pctInput(l)}</td>${sv.people.map((_, i) => cell(l, i)).join('')}<td class="num right"><b>${l.pct ? brl(l.total) : '—'}</b></td><td class="num right">${l.real !== undefined ? brl(l.real) : '—'}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', brl(left)) : '—'}</td></tr>`;
@@ -689,7 +718,7 @@ export function renderPlan(host: HouseHost): string {
     : sv.pctTotal > 100
       ? callout('bad', `As porcentagens somam <b>${fmtPct(sv.pctTotal)}%</b>: passam de 100% da renda. Baixe alguma.`)
       : !sv.any
-        ? callout('info', 'Digite a % de cada área: a mesma % vale para todos, e cada pessoa põe esse pedaço da própria renda. Ex.: Moradia 40% → quem ganha R$ 10.000 põe R$ 4.000 e quem ganha R$ 2.000 põe R$ 800.')
+        ? callout('info', 'Digite a % de cada área: a mesma % vale para todos, e cada pessoa põe esse pedaço da própria renda. Ex.: Casa 40% → quem ganha R$ 10.000 põe R$ 4.000 e quem ganha R$ 2.000 põe R$ 800.')
         : '';
   const matrix = `<section class="card"><header><h2>Para onde vai o salário de cada um</h2><span class="sub">a % de cada área vale para todos; cada um põe esse pedaço da própria renda</span></header>
     ${splitWarn}
@@ -700,6 +729,8 @@ export function renderPlan(host: HouseHost): string {
       <tfoot><tr><td><b>Total</b>${sv.pctTotal > 0 && sv.pctTotal < 100 ? `<div class="muted small">${fmtPct(sv.pctTotal)}% com área</div>` : ''}</td><td class="num"><b>${fmtPct(Math.max(100, sv.pctTotal))}%</b></td>${sv.people.map((p) => `<td class="num right">${brl(p.income)}</td>`).join('')}<td class="num right">${brl(sv.income)}</td><td colspan="2"></td></tr></tfoot></table></div>`
         : ''
     }
+    ${bufferBox(data, month, sv)}
+    ${mergeNote(house)}
     <p class="note"><button class="btn small" data-action="targets-suggest">Sugerir %</button> <button class="btn small" data-action="tab" data-value="areas">Categorias de cada área</button></p>
     ${howTo(`Marque <b>de cada um</b> nas áreas que cada pessoa gasta por conta própria (lazer, comer fora, roupa): a parte dela, menos as contas pessoais que ela paga, vira o depósito do mês. As outras áreas são da casa: a parte de cada um é proporcional à renda. Gasto pelo mês da compra. Categorias de cada área e áreas novas em Áreas e metas.`)}
   </section>`;
@@ -898,15 +929,15 @@ export function renderAreas(host: HouseHost): string {
       (a) => `<tr>
       <td><input type="text" data-action="area-name" data-key="${esc(a.id)}" value="${esc(a.name)}" maxlength="60" aria-label="Nome da área"></td>
       <td><input type="number" min="0" max="100" step="1" data-action="area-target" data-key="${esc(a.id)}" value="${a.target ? fmtPct(a.target) : ''}" placeholder="—" style="width:5em" aria-label="Meta de ${esc(a.name)} em % da renda"> %${a.id === OTHER_AREA ? '' : `<label class="check small"><input type="checkbox" data-action="area-personal" data-key="${esc(a.id)}"${a.personal ? ' checked' : ''}> de cada um</label>`}</td>
-      <td class="small">${a.categories.length ? esc(a.categories.join(', ')) : '<span class="muted">nenhuma</span>'}${a.id === OTHER_AREA ? ' <span class="muted">+ tudo que não tem área</span>' : ''}</td>
+      <td class="small">${a.categories.length ? esc(a.categories.join(', ')) : '<span class="muted">nenhuma</span>'}${a.id === OTHER_AREA ? ' <span class="muted">+ tudo que não tem área · imprevistos do mês: a sobra vai para investimento ou fica para o mês seguinte</span>' : ''}</td>
       <td class="right"><span class="row-actions"><button class="btn small" data-action="area-open" data-value="${esc(a.id)}">Detalhar</button>${a.id === OTHER_AREA ? '' : `<button class="btn small danger" data-action="area-del" data-value="${esc(a.id)}">Remover</button>`}</span></td>
     </tr>`,
     )
     .join('')}
-    <tr><td><b>Guardar</b></td><td>${house.saveTarget ? `${fmtPct(house.saveTarget)}%` : '—'}</td><td class="small muted">vai para a reserva · <button class="btn small" data-action="tab" data-value="guardado">definir em Guardado</button></td><td></td></tr>
+    <tr><td><b>${SAVE_NAME}</b></td><td>${house.saveTarget ? `${fmtPct(house.saveTarget)}%` : '—'}</td><td class="small muted">guardar: vai para a reserva · <button class="btn small" data-action="tab" data-value="guardado">definir em Guardado</button></td><td></td></tr>
     </tbody></table></div>
-    <p class="note">Metas em % da renda do mês: a mesma % vale para a renda de cada pessoa (veja quanto cada um põe em cada área em <button class="btn small" data-action="tab" data-value="plano">Divisão do salário</button>). “De cada um” = cada pessoa gasta a própria parte (vira o depósito). Áreas ${sumTargets - (house.saveTarget ?? 0)}% + guardar ${house.saveTarget ?? 0}% = <b>${sumTargets}%</b> da renda${sumTargets > 100 ? ' — passa de 100%: alguma meta precisa baixar.' : sumTargets === 100 ? ' — toda a renda tem destino, sem folga; se quiser uma margem para imprevistos, baixe alguma meta.' : sumTargets ? ` — sobram ${100 - sumTargets}% de folga.` : '.'} <button class="btn small" data-action="targets-suggest" title="Preenche uma referência comum de orçamento da casa: Moradia 30%, Alimentação 15%… e guardar 10%">Sugerir metas</button></p>
-    <p class="note small">“Sugerir metas” preenche uma referência comum de orçamento da casa (moradia até 30% da renda, alimentação 15%, guardar 10%…). É só um ponto de partida: ajuste à realidade de vocês.</p>`;
+    <p class="note">Metas em % da renda do mês: a mesma % vale para a renda de cada pessoa (veja quanto cada um põe em cada área em <button class="btn small" data-action="tab" data-value="plano">Divisão do salário</button>). “De cada um” = cada pessoa gasta a própria parte (vira o depósito). Áreas ${sumTargets - (house.saveTarget ?? 0)}% + investimento ${house.saveTarget ?? 0}% = <b>${sumTargets}%</b> da renda${sumTargets > 100 ? ' — passa de 100%: alguma meta precisa baixar.' : sumTargets === 100 ? ' — toda a renda tem destino, sem folga; se quiser uma margem para imprevistos, baixe alguma meta.' : sumTargets ? ` — sobram ${100 - sumTargets}% de folga.` : '.'} <button class="btn small" data-action="targets-suggest" title="Preenche uma referência para começar: Casa 50%, Lazer 20%, Despesas aleatórias 10% e Investimento 20%">Sugerir metas</button></p>
+    <p class="note small">“Sugerir metas” preenche uma referência para começar (Casa 50%, Lazer 20%, Despesas aleatórias 10%, Investimento 20%). É só um ponto de partida: ajuste à realidade de vocês.</p>`;
   const catTable = `<div class="table-wrap"><table class="data house-cats"><thead><tr><th>Categoria</th><th>Área</th><th>Fixo</th></tr></thead><tbody>${cats
     .map(
       (c) =>
@@ -914,10 +945,10 @@ export function renderAreas(host: HouseHost): string {
     )
     .join('')}</tbody></table></div>`;
   return `<div class="page-head"><div><h1>Áreas e metas</h1><div class="meta">Cada categoria pertence a uma área; cada área pode ter uma meta em % da renda.</div></div></div>
-  <div class="stack"><div class="grid two">
+  <div class="stack">${mergeNote(house)}<div class="grid two">
     <section class="card"><header><h2>Áreas e metas</h2></header>${areasTable}
       <h3 class="sub-h">Nova área</h3>
-      <div class="goal-form"><label class="grow">Nome<input type="text" id="area-new" placeholder="Ex.: Pets, Casa de praia" maxlength="60"></label><div class="row-actions"><button class="btn primary" data-action="area-add">Criar</button></div></div>
+      <div class="goal-form"><label class="grow">Nome<input type="text" id="area-new" placeholder="Ex.: Casa de praia" maxlength="60"></label><div class="row-actions"><button class="btn primary" data-action="area-add">Criar</button></div></div>
       <p class="note">Para separar carros ou crianças dentro de uma área, abra “Detalhar” e cadastre os itens. Para uma categoria nova, use uma regra em Regras.</p></section>
     <section class="card"><header><h2>Categoria → área</h2><span class="sub">“Fixo” = conta que se repete (aluguel, luz…); o resto é variável</span></header>${catTable}</section>
   </div></div>`;
@@ -935,7 +966,7 @@ export function renderAreaDetail(host: HouseHost): string {
   ui.area = area.id;
   const items = (house.items ?? []).filter((i) => i.area === area.id);
   const head = `<div class="page-head"><div><h1>${esc(area.name)}</h1><div class="meta"><button class="btn small" data-action="tab" data-value="plano">‹ Divisão</button> Lançamentos da área no mês, separados por item.</div></div>${month ? host.monthPicker() : ''}</div>`;
-  const placeholder = area.id === 'automoveis' ? 'Ex.: Onix' : area.id === 'criancas' ? 'Ex.: nome da criança' : 'Ex.: …';
+  const placeholder = area.id === 'automoveis' ? 'Ex.: Onix' : area.id === 'criancas' ? 'Ex.: nome da criança' : area.id === 'casa' ? 'Ex.: carro, criança, pet' : 'Ex.: …';
   const itemsCard = `<section class="card"><header><h2>Itens de ${esc(area.name)}</h2><span class="sub">ex.: cada carro, cada criança</span></header>
     ${items.length ? `<ul class="list">${items.map((i) => `<li class="rcv-person"><input type="text" data-action="item-name" data-key="${esc(i.id)}" value="${esc(i.name)}" maxlength="60" aria-label="Nome do item"><button class="btn small danger" data-action="item-del" data-value="${esc(i.id)}">Remover</button></li>`).join('')}</ul>` : '<p class="muted">Nenhum item. Sem itens, a área aparece junta.</p>'}
     <div class="goal-form"><label class="grow">Novo item<input type="text" id="item-new" placeholder="${placeholder}" maxlength="60"></label><div class="row-actions"><button class="btn primary" data-action="item-add">Adicionar</button></div></div></section>`;
@@ -1051,12 +1082,24 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
     case 'area-del': {
       const house = ensureHouse(data);
       const a = house.areas.find((x) => x.id === el.dataset.value);
-      if (!a || a.id === OTHER_AREA || !confirm(`Remover a área “${a.name}”? As categorias dela vão para Outros.${a.personal ? ' Ela é “de cada um”: sem ela, o dinheiro pessoal de cada pessoa deixa de ser calculado pela %.' : ''}`)) return true;
+      if (!a || a.id === OTHER_AREA || !confirm(`Remover a área “${a.name}”? As categorias dela vão para ${house.areas.find((x) => x.id === OTHER_AREA)?.name ?? BUFFER_NAME}.${a.personal ? ' Ela é “de cada um”: sem ela, o dinheiro pessoal de cada pessoa deixa de ser calculado pela %.' : ''}`)) return true;
       house.areas = house.areas.filter((x) => x.id !== a.id);
       const gone = new Set((house.items ?? []).filter((i) => i.area === a.id).map((i) => i.id));
       house.items = (house.items ?? []).filter((i) => !gone.has(i.id));
       for (const [k, v] of Object.entries(house.itemKeys ?? {})) if (gone.has(v)) delete house.itemKeys![k];
       for (const al of house.allowances ?? []) al.areas = al.areas.filter((x) => x !== a.id);
+      return done(host);
+    }
+    case 'areas-merge': {
+      const house = ensureHouse(data);
+      if (!needsMerge(house)) return true;
+      const plan = mergePlan(house);
+      const names = (xs: { name: string }[]) => xs.map((a) => a.name).join(', ') || 'nenhuma';
+      if (!confirm(`Juntar em 4 áreas?\n\nCasa ← ${names(plan.casa)}\nLazer (de cada um) ← ${names(plan.lazer)}\n${BUFFER_NAME} ← ${house.areas.find((a) => a.id === OTHER_AREA)?.name ?? 'Outros'}\n${SAVE_NAME} ← o guardar de antes\n\nAs metas (%) somam, as categorias viram subáreas e nenhum lançamento muda. Dá para mover uma categoria ou criar outra área depois, em Áreas e metas.`)) return true;
+      const t = (id: string) => house.areas.find((a) => a.id === id)?.target;
+      mergeToFour(house);
+      if (ui.area && !house.areas.some((a) => a.id === ui.area)) ui.area = '';
+      toast(`Pronto: Casa ${t('casa') ?? 0}%, Lazer ${t('lazer') ?? 0}%, ${BUFFER_NAME} ${t(OTHER_AREA) ?? 0}%, ${SAVE_NAME} ${house.saveTarget ?? 0}%.`);
       return done(host);
     }
     case 'area-open':
@@ -1077,13 +1120,15 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
     }
     case 'targets-suggest': {
       const house = ensureHouse(data);
-      if ((house.areas.some((a) => a.target) || house.saveTarget) && !confirm('Trocar as metas que você digitou pelas sugeridas (Moradia 30%, Alimentação 15%… guardar 10%)?')) return true;
+      const sug = suggestedTargets(house);
+      const list = house.areas.filter((a) => a.id in sug.targets).map((a) => `${a.name} ${sug.targets[a.id]}%`).join(', ');
+      if ((house.areas.some((a) => a.target) || house.saveTarget) && !confirm(`Trocar as metas que você digitou pelas sugeridas (${list}, ${SAVE_NAME} ${sug.save}%)?`)) return true;
       for (const a of house.areas) {
-        if (a.id in SUGGESTED_TARGETS) a.target = SUGGESTED_TARGETS[a.id];
+        if (a.id in sug.targets) a.target = sug.targets[a.id];
         else delete a.target;
       }
-      house.saveTarget = SUGGESTED_SAVE;
-      toast('Metas sugeridas: 90% da renda nas áreas e 10% para guardar. Ajuste como fizer sentido para vocês.');
+      house.saveTarget = sug.save;
+      toast(`Metas sugeridas: ${100 - sug.save}% da renda nas áreas e ${sug.save}% para investimento. Ajuste como fizer sentido para vocês.`);
       return done(host);
     }
     case 'bill-add': {
@@ -1265,6 +1310,17 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
       }
       if (t) a.target = t;
       else delete a.target;
+      return done(host, true);
+    }
+    case 'buffer-choice': {
+      const house = ensureHouse(data);
+      const m = el.dataset.value ?? '';
+      if (!/^\d{4}-\d{2}$/.test(m)) return true;
+      if (el.value === 'acumular') (house.bufferChoice ??= {})[m] = 'acumular';
+      else if (house.bufferChoice) {
+        delete house.bufferChoice[m];
+        if (!Object.keys(house.bufferChoice).length) delete house.bufferChoice;
+      }
       return done(host, true);
     }
     case 'save-target': {

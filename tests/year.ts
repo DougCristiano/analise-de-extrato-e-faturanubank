@@ -5,6 +5,7 @@ import { yearsWithData, yearView } from '../src/core/year.ts';
 import { baseline } from '../src/core/month.ts';
 import type { AppData } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
+import { legacyHousehold } from './legacy.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -12,6 +13,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 /** Fatura de cada mês (vence no dia 7 do mês seguinte) com mercado; crianças só a partir de abril; março sem nada. */
 function sample(): AppData {
   const data = emptyData();
+  data.house = legacyHousehold();
   const market = [400, 420, 0, 410, 380, 900];
   for (let m = 1; m <= 6; m++) {
     if (m === 3) continue;

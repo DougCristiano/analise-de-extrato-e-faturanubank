@@ -155,13 +155,15 @@ export function stackedColumns(cols: StackCol[], opt: { height?: number; line?: 
 
 // ---------------------------------------------------------------------------
 // Cores fixas por área: a área tem sempre a mesma cor em todo o app (segue a área, não a posição no gráfico).
-// Paleta validada (light e dark) na ordem Guardar → áreas; da 8ª área em diante, cinza.
+// Paleta validada (light e dark) na ordem Investimento → Casa → Lazer → Despesas aleatórias.
 // ---------------------------------------------------------------------------
-const AREA_SLOTS = [1, 2, 3, 4, 5, 7, 8];
+// Despesas aleatórias (id 'outros') tem cor fixa (violeta); as outras áreas seguem os slots na ordem.
+const AREA_SLOTS = [1, 2, 3, 4, 5, 8];
 const TEXTURES = ['45deg', '135deg', '90deg', '0deg'];
 export function areaColor(areas: { id: string }[], id: string): string {
   if (id === 'guardar') return 'var(--c6)';
-  if (id === 'outros' || id === 'sem-destino') return 'var(--c-none)';
+  if (id === 'outros') return 'var(--c7)';
+  if (id === 'sem-destino') return 'var(--c-none)';
   const i = areas.filter((a) => a.id !== 'outros').findIndex((a) => a.id === id);
   if (i >= 0 && i < AREA_SLOTS.length) return `var(--c${AREA_SLOTS[i]})`;
   // da 8ª área em diante: textura (listras em ângulos diferentes) para não virar o mesmo cinza

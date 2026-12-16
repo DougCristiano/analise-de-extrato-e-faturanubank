@@ -19,16 +19,63 @@ export const OTHER_AREA = 'outros';
 export const NOT_SPEND = new Set([PAYMENT_CAT, INVEST_CAT, INCOME_CAT, INTERNAL_CAT]);
 
 export function defaultAreas(): Area[] {
+  // 4 grandes áreas (as categorias são as subáreas): Casa, Lazer (de cada um), Despesas aleatórias
+  // (dinheiro de imprevisto do mês) e Investimento (a linha de guardar, saveTarget).
   return [
-    { id: 'moradia', name: 'Moradia', categories: ['Aluguel e condomínio', 'Luz, água e gás', 'Internet e telefone', 'Casa', 'Contas e telefonia'] },
-    { id: 'alimentacao', name: 'Alimentação', categories: ['Mercado', 'Restaurantes e delivery'] },
-    { id: 'saude', name: 'Saúde', categories: ['Saúde e farmácia', 'Academia'] },
-    { id: 'criancas', name: 'Crianças', categories: ['Crianças'] },
-    { id: 'automoveis', name: 'Automóveis e transporte', categories: ['Automóvel', 'Combustível', 'Transporte'] },
-    { id: 'assinaturas', name: 'Assinaturas e serviços', categories: ['Streaming e apps', 'Seguros'] },
-    { id: 'pessoal', name: 'Pessoal e lazer', categories: ['Beleza', 'Vestuário', 'Lazer', 'Viagem', 'Games', 'Educação', 'Pets e veterinário', 'Compras online'] },
-    { id: OTHER_AREA, name: 'Outros', categories: ['Encargos e IOF', PEOPLE, UNCLASSIFIED, REFUND_CAT] },
+    {
+      id: 'casa',
+      name: 'Casa',
+      categories: ['Aluguel e condomínio', 'Luz, água e gás', 'Internet e telefone', 'Casa', 'Contas e telefonia', 'Mercado', 'Saúde e farmácia', 'Crianças', 'Automóvel', 'Combustível', 'Transporte', 'Streaming e apps', 'Seguros', 'Educação', 'Pets e veterinário'],
+    },
+    { id: 'lazer', name: 'Lazer', personal: true, categories: ['Restaurantes e delivery', 'Beleza', 'Vestuário', 'Lazer', 'Viagem', 'Games', 'Compras online', 'Academia'] },
+    { id: OTHER_AREA, name: BUFFER_NAME, categories: ['Encargos e IOF', PEOPLE, UNCLASSIFIED, REFUND_CAT] },
   ];
+}
+
+/** Nome da área de imprevistos (a "Outros" de antes): recebe também o que não tem área. */
+export const BUFFER_NAME = 'Despesas aleatórias';
+/** Nome da linha de guardar na divisão. */
+export const SAVE_NAME = 'Investimento';
+
+/** A casa ainda está com as áreas antigas (mais que Casa, Lazer e Despesas aleatórias)? */
+export function needsMerge(house: Household): boolean {
+  return house.areas.some((a) => a.id !== OTHER_AREA && a.id !== 'casa' && a.id !== 'lazer');
+}
+
+export interface MergePlan {
+  casa: Area[];
+  lazer: Area[];
+}
+
+/** Quais áreas vão para Casa e quais para Lazer ("de cada um" e a antiga Pessoal e lazer). */
+export function mergePlan(house: Household): MergePlan {
+  const rest = house.areas.filter((a) => a.id !== OTHER_AREA);
+  const isLazer = (a: Area) => !!a.personal || a.id === 'pessoal' || a.id === 'lazer';
+  return { casa: rest.filter((a) => !isLazer(a)), lazer: rest.filter(isLazer) };
+}
+
+/**
+ * Junta as áreas em 4 (Casa, Lazer, Despesas aleatórias + Investimento): soma as metas, junta as categorias
+ * e leva os itens (cada carro, cada criança) e os combinados para a área nova. Lançamentos e anotações não mudam
+ * (seguem a categoria).
+ */
+export function mergeToFour(house: Household): void {
+  const plan = mergePlan(house);
+  const join = (id: string, name: string, from: Area[], personal: boolean): Area => {
+    const targets = from.filter((a) => a.target !== undefined).map((a) => a.target!);
+    const a: Area = { id, name, categories: [...new Set(from.flatMap((x) => x.categories))] };
+    if (targets.length) a.target = Math.min(100, sum(targets));
+    if (personal) a.personal = true;
+    return a;
+  };
+  const casa = join('casa', plan.casa.find((a) => a.id === 'casa')?.name ?? 'Casa', plan.casa, plan.casa.some((a) => a.personal));
+  const lazer = join('lazer', plan.lazer.find((a) => a.id === 'lazer')?.name ?? 'Lazer', plan.lazer, plan.lazer.length ? plan.lazer.some((a) => a.personal) : true);
+  const other = house.areas.find((a) => a.id === OTHER_AREA) ?? { id: OTHER_AREA, name: BUFFER_NAME, categories: [] };
+  if (norm(other.name) === 'outros') other.name = BUFFER_NAME;
+  const map = new Map<string, string>([...plan.casa.map((a): [string, string] => [a.id, 'casa']), ...plan.lazer.map((a): [string, string] => [a.id, 'lazer'])]);
+  for (const it of house.items ?? []) it.area = map.get(it.area) ?? it.area;
+  for (const al of house.allowances ?? []) al.areas = [...new Set(al.areas.map((x) => map.get(x) ?? x))];
+  house.areas = [casa, lazer, other];
 }
 
 /** Categorias que contam como gasto fixo, até o usuário mudar. */
@@ -37,9 +84,16 @@ export const DEFAULT_FIXED_CATS = ['Aluguel e condomínio', 'Luz, água e gás',
 /** Item "nenhum" escolhido num lançamento (vence o item do estabelecimento). */
 export const NO_ITEM = '-';
 
-/** Metas sugeridas (% da renda) para começar; o resto (10%) é para guardar. */
-export const SUGGESTED_TARGETS: Record<string, number> = { moradia: 30, alimentacao: 15, saude: 8, criancas: 10, automoveis: 10, assinaturas: 5, pessoal: 10, outros: 2 };
-export const SUGGESTED_SAVE = 10;
+/** Metas sugeridas (% da renda) para começar; o resto (20%) vai para investimento. */
+export const SUGGESTED_TARGETS: Record<string, number> = { casa: 50, lazer: 20, outros: 10 };
+export const SUGGESTED_SAVE = 20;
+/** Metas sugeridas para quem ainda está com as áreas antigas (somam 90%, guardar 10%). */
+const LEGACY_TARGETS: Record<string, number> = { moradia: 30, alimentacao: 15, saude: 8, criancas: 10, automoveis: 10, assinaturas: 5, pessoal: 10, outros: 2 };
+
+/** Sugestão de metas para as áreas que a casa tem (as 4 áreas ou as antigas). */
+export function suggestedTargets(house: Household): { targets: Record<string, number>; save: number } {
+  return house.areas.some((a) => a.id === 'casa') ? { targets: SUGGESTED_TARGETS, save: SUGGESTED_SAVE } : { targets: LEGACY_TARGETS, save: 10 };
+}
 
 export function emptyHousehold(): Household {
   return { areas: defaultAreas(), incomes: [], incomeKeys: {}, received: {} };

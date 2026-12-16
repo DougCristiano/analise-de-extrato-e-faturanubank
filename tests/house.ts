@@ -2,12 +2,15 @@
 import { parseCsvBytes } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
 import { monthView } from '../src/core/month.ts';
-import { areaOf, defaultAreas, emptyHousehold, houseView, OTHER_AREA, OUT_OF_INCOME, EXTRA_INCOME, setCategoryArea, unmappedCategories } from '../src/core/house.ts';
+import { areaOf, defaultAreas, houseView, OTHER_AREA, OUT_OF_INCOME, EXTRA_INCOME, setCategoryArea, unmappedCategories } from '../src/core/house.ts';
 import { DEFAULT_RULES, parseRules } from '../src/core/categories.ts';
 import { sanitize } from '../src/ui/storage.ts';
 import { billsView, houseCompare, planView, reserveView, suggestBills } from '../src/core/houseplan.ts';
 import type { AppData } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
+import { sum } from '../src/core/text.ts';
+import { legacyHousehold as emptyHousehold } from './legacy.ts';
+
 import { personalView } from '../src/core/personal.ts';
 import { placeStatement } from '../src/core/build.ts';
 import { effectiveAllowances, splitView } from '../src/core/split.ts';
@@ -60,6 +63,10 @@ test('fatura que vence em dezembro conta como gasto de novembro (mês da compra)
 
 test('áreas: cada categoria em uma área e a soma das áreas é o gasto do mês', () => {
   const data = sample();
+  const v4 = houseView(data, '2026-11');
+  assertEq(v4.areas.find((a) => a.area.id === 'outros')?.value, 30000, 'padrão (4 áreas): loja desconhecida nas despesas aleatórias');
+  assertEq(sum(v4.areas.map((a) => a.value)), v4.spend);
+  data.house = emptyHousehold();
   const v = houseView(data, '2026-11');
   const m = monthView(data, '2026-11');
   assertEq(v.spend, m.spend);
@@ -75,6 +82,7 @@ test('áreas: cada categoria em uma área e a soma das áreas é o gasto do mês
 
 test('renda sem cadastro: base são as entradas do extrato; % da renda por área', () => {
   const data = sample();
+  data.house = emptyHousehold();
   const v = houseView(data, '2026-11');
   assertEq(v.income.total, 500000 + 8000 + 30000);
   assertEq(v.income.others.length, 3);

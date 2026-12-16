@@ -4,7 +4,7 @@
 import { forgetPerson } from './people.ts';
 import type { AppData, Bill, Car } from '../core/types.ts';
 import { brl, decimalBR } from '../core/format.ts';
-import { ensureHouse, houseOf, OTHER_AREA, SUGGESTED_SAVE, SUGGESTED_TARGETS } from '../core/house.ts';
+import { ensureHouse, houseOf, OTHER_AREA, SAVE_NAME, suggestedTargets } from '../core/house.ts';
 import { emptyReserve } from '../core/houseplan.ts';
 import { newCar, newTrack } from '../core/car.ts';
 import { newId } from '../core/planning.ts';
@@ -24,7 +24,6 @@ export const SETUP_KEY = 'raiox:config:feita';
 const STEPS = ['Pessoas e renda', 'Metas por área', 'Contas fixas', 'Documentos'];
 /** passo em andamento (e as respostas sim/não), para retomar se a página for fechada no meio */
 const STEP_KEY = 'raiox:config:passo';
-const PETS_AREA = 'pets';
 const PETS_CAT = 'Pets e veterinário';
 
 const ui = { step: 0, extraPeople: 0, extraBills: 2, car: '' as '' | 'sim' | 'nao', pets: '' as '' | 'sim' | 'nao', kids: '' as '' | 'sim' | 'nao' };
@@ -150,7 +149,7 @@ function stepSaved(data: AppData): string {
       <label class="field"><span>Guardado hoje (R$)</span><input type="text" id="setup-initial" inputmode="decimal" value="${money(r?.initial)}" placeholder="0,00"></label>
       <label class="field"><span>Quanto querem juntar na reserva (R$, opcional)</span><input type="text" id="setup-goal" inputmode="decimal" value="${money(r?.goal)}" placeholder="ex.: 6 meses de gastos"></label>
     </div>
-    <p class="note">Quanto guardar por mês (em % da renda) é a linha “Guardar” da tabela acima.</p>`;
+    <p class="note">Quanto guardar por mês (em % da renda) é a linha “Investimento” da tabela acima.</p>`;
 }
 
 function payerSel(data: AppData, cur?: string): string {
@@ -209,7 +208,7 @@ function stepHave(data: AppData): string {
     <p class="muted">Cada “sim” cria a tela daquilo, já preenchida; cada “não” deixa fora do menu e das metas (dá para mudar em Configurações).</p>
     <section class="card">${yesNo('car', ui.car, 'Carro (ou moto)?')}<div class="setup-more" data-key="car"${ui.car === 'sim' ? '' : ' hidden'}>${carForm}</div></section>
     <section class="card">${yesNo('pets', ui.pets, 'Animais de estimação?')}<div class="setup-more" data-key="pets"${ui.pets === 'sim' ? '' : ' hidden'}>${petsForm}</div></section>
-    <section class="card">${yesNo('kids', ui.kids, 'Filhos ou dependentes?')}<p class="note">Com “sim”, a área Crianças entra nas metas e a Escola aparece nas contas fixas; com “não”, as duas saem da configuração.</p></section></details>`;
+    <section class="card">${yesNo('kids', ui.kids, 'Filhos ou dependentes?')}<p class="note">Com “sim”, a Escola aparece nas contas fixas; com “não”, ela sai da configuração. Os gastos das crianças entram na área Casa.</p></section></details>`;
 }
 
 /** Áreas que fazem sentido para esta casa (sem carro, sem filhos: ficam fora da lista de metas). */
@@ -232,11 +231,11 @@ function stepTargets(data: AppData): string {
   return `<h2>Quanto gastar em cada área?</h2>
     ${stepHave(data)}
     <p class="muted">Em % da renda${inc ? ` (${brl(inc)} por mês): ao digitar a %, o valor em reais aparece ao lado` : ''}. A Divisão do salário mostra cada área contra a meta e avisa quando passa.</p>
-    ${inc && billsTotal ? `<p class="callout info">As contas fixas que você cadastrou somam <b>${brl(billsTotal)}</b> = <b>${Math.round((billsTotal * 100) / inc)}%</b> da renda. Moradia e as áreas dessas contas precisam de pelo menos isso.</p>` : ''}
-    <div class="row-actions"><button class="btn small" data-action="setup-suggest">Usar a sugestão (90% nas áreas, 10% guardado)</button><button class="btn small" data-action="setup-unknown">Ainda não sei</button></div>
+    ${inc && billsTotal ? `<p class="callout info">As contas fixas que você cadastrou somam <b>${brl(billsTotal)}</b> = <b>${Math.round((billsTotal * 100) / inc)}%</b> da renda. Casa (e as áreas dessas contas) precisa de pelo menos isso.</p>` : ''}
+    <div class="row-actions"><button class="btn small" data-action="setup-suggest">Usar a sugestão (${100 - suggestedTargets(house).save}% nas áreas, ${suggestedTargets(house).save}% investimento)</button><button class="btn small" data-action="setup-unknown">Ainda não sei</button></div>
     <div class="table-wrap"><table class="data"><thead><tr><th>Área</th><th></th><th class="right">Meta</th><th class="right">Por mês</th></tr></thead><tbody>
-      ${house.areas.map((a) => row(a.id, a.name, shown.has(a.id) ? a.target : undefined, a.categories.slice(0, 4).join(', '), a.personal)).join('')}
-      ${row('__save', 'Guardar', house.saveTarget, 'reserva e objetivos')}
+      ${house.areas.map((a) => row(a.id, a.name, shown.has(a.id) ? a.target : undefined, a.id === OTHER_AREA ? 'imprevistos do mês: o que sobrar vai para investimento ou fica para o mês seguinte' : `${a.categories.slice(0, 4).join(', ')}${a.categories.length > 4 ? '…' : ''}`, a.personal)).join('')}
+      ${row('__save', SAVE_NAME, house.saveTarget, 'guardar: reserva e objetivos')}
     </tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="right"><b id="setup-sum">${sumNow}%</b></td><td class="num right"><span id="setup-sum-brl">${inc ? brl(Math.round((inc * sumNow) / 100)) : '—'}</span></td></tr></tfoot></table></div>
     <p class="note" id="setup-sum-note">${sumNote(sumNow)}</p>
     <p class="note">A mesma % vale para todos: cada pessoa põe esse pedaço da própria renda. <b>De cada um</b>: a área que cada pessoa gasta por conta própria (lazer, roupa…); a parte dela vira o dinheiro pessoal depositado para ela. As outras áreas são da casa.</p>
@@ -439,12 +438,6 @@ function saveHave(data: AppData): boolean {
     t.created = thisMonth();
     (data.tracks ??= []).push(t);
   }
-  if (ui.pets === 'sim' && !house.areas.some((a) => a.id === PETS_AREA)) {
-    // área própria para os bichos, com a categoria de pet (sai de Pessoal e lazer)
-    for (const a of house.areas) a.categories = a.categories.filter((c) => c !== PETS_CAT);
-    const i = house.areas.findIndex((a) => a.id === OTHER_AREA);
-    house.areas.splice(i < 0 ? house.areas.length : i, 0, { id: PETS_AREA, name: 'Pets', categories: [PETS_CAT] });
-  }
   if (ui.car === 'nao' && !(data.cars ?? []).length) {
     const k = house.areas.find((a) => a.id === 'automoveis');
     if (k) delete k.target;
@@ -466,7 +459,7 @@ function saveHave(data: AppData): boolean {
 
 function saveTargets(data: AppData): boolean {
   const house = ensureHouse(data);
-  const label = (el: HTMLInputElement) => (el.dataset.key === '__save' ? 'Guardar' : (house.areas.find((x) => x.id === el.dataset.key)?.name ?? 'Meta'));
+  const label = (el: HTMLInputElement) => (el.dataset.key === '__save' ? SAVE_NAME : (house.areas.find((x) => x.id === el.dataset.key)?.name ?? 'Meta'));
   // primeiro os valores inválidos (dizendo qual), depois a soma
   const rounded: string[] = [];
   for (const el of all('.setup-pct')) {
@@ -628,12 +621,13 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       const house = ensureHouse(data);
       for (const a of house.areas) if (all('.setup-personal').length) { if (personalNow.has(a.id)) a.personal = true; else delete a.personal; }
       const keep = new Set(areaList(data).map((a) => a.id));
+      const sug = suggestedTargets(house);
       for (const a of house.areas) {
-        if (keep.has(a.id) && a.id in SUGGESTED_TARGETS) a.target = SUGGESTED_TARGETS[a.id];
+        if (keep.has(a.id) && a.id in sug.targets) a.target = sug.targets[a.id];
         else if (!keep.has(a.id)) delete a.target;
       }
-      // pets e áreas fora da lista sugerida: sem meta (a pessoa põe se quiser)
-      house.saveTarget = SUGGESTED_SAVE;
+      // áreas fora da lista sugerida: sem meta (a pessoa põe se quiser)
+      house.saveTarget = sug.save;
       // parcela do carro maior que a meta sugerida: a meta de Automóveis cobre a parcela (+3% de combustível),
       // tirando a diferença de Pessoal e lazer, Outros, Assinaturas e Alimentação (o total fica igual)
       const inc = totalIncome(data);

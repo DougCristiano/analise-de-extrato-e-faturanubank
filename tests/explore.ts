@@ -4,11 +4,13 @@ import { emptyData } from '../src/core/analysis.ts';
 import { allSpendRows, cleanFilter, explore, parseFilter, presetRange } from '../src/core/explore.ts';
 import type { AppData } from '../src/core/types.ts';
 import { assert, assertEq, done, test } from './assert.ts';
+import { legacyHousehold } from './legacy.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
 function sample(): AppData {
   const data = emptyData();
+  data.house = legacyHousehold();
   data.statements.push(
     parseCsvBytes(
       enc(['date,title,amount', '2026-09-03,Supermercado Bom Preço,300.00', '2026-09-10,Posto Shell,200.00', '2026-09-12,Loja Eletro - Parcela 1/3,150.00', '2026-09-20,Netflix.Com,55.90'].join('\n')),

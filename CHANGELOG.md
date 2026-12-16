@@ -2,6 +2,9 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- 4 grandes áreas, como na planilha: Casa, Lazer (de cada um), Despesas aleatórias e Investimento (o antigo Guardar). As categorias viram as subáreas; a configuração inicial sugere Casa 50%, Lazer 20%, Despesas aleatórias 10% e Investimento 20%.
+- "Juntar em 4 áreas" (Divisão e Áreas e metas) para quem já tinha as áreas antigas: as % somam, as categorias, os itens e os combinados vão junto, e nenhum lançamento muda. Dá para criar outras áreas depois.
+- Despesas aleatórias: a Divisão mostra quanto sobrou no mês e você escolhe, a cada mês, se a sobra vai para investimento (padrão) ou fica para o mês seguinte.
 - Contas de valor variável (luz, água, gás): marque "valor varia" e o previsto do mês passa a ser a média dos últimos pagamentos (até 3, nos últimos 6 meses); quando paga, mostra o valor real e quanto ficou acima ou abaixo da média. Luz, Água e Gás já vêm marcadas; a projeção usa a média.
 - Fatura aberta (o Nubank só exporta OFX/CSV dela): o app completa o vencimento pelo histórico das faturas, põe o titular de cada compra quando o histórico deixa claro (parcela de compra já vista, loja de uma pessoa só), e marca a fatura como "aberta · parcial" no Resumo, nas Contas e na Divisão.
 - Exportar a fatura aberta de novo substitui a anterior; quando o PDF fechado chega, ele substitui o OFX/CSV e as anotações (pessoa, etiquetas, divisão) seguem a mesma compra, mesmo com a ordem e a descrição diferentes.
