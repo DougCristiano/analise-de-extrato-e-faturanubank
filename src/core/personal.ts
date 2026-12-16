@@ -158,6 +158,8 @@ export function personalView(data: AppData, period: string, rules: Rule[] = pars
     ...txs.filter((t) => t.st.kind !== 'fatura' || !t.st.dueDate),
     ...[...new Set(dueFaturas.map((st) => st.period))].flatMap((p) => (p === period ? txs : personalTxs(data, p, rules)).filter((t) => dueFaturas.some((st) => st.id === t.st.id))),
   ];
+  // quem gasta o pessoal no cartão da casa não recebe depósito: o dinheiro dela fica no saldo para a fatura
+  const onCard = new Set(house.personalOnCard ?? []);
   const rows: PersonalRow[] = ids
     .map((id) => {
       const mine = txs.filter((t) => t.personal && t.person === id);
@@ -173,7 +175,7 @@ export function personalView(data: AppData, period: string, rules: Rule[] = pars
       return {
         person: id,
         name: personName(data, id),
-        ...(al ? { allowance: al.amount, allowanceId: al.id, deposit: Math.max(0, al.amount - byHouse), left: al.amount - spent } : {}),
+        ...(al ? { allowance: al.amount, allowanceId: al.id, deposit: onCard.has(id) ? 0 : Math.max(0, al.amount - byHouse), left: al.amount - spent } : {}),
         spent,
         byHouse,
         byHouseCard,

@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Correções da rodada de testes: R$ 0,01 de teste do banco fica fora de tudo; quem gasta o pessoal no cartão da casa não aparece mais com "depositar" (o dinheiro fica no saldo para a fatura); conta que vem no cartão e ainda não caiu fica reservada no "ainda dá para passar"; quem tem renda e não colocou nada aparece com R$ 0,00 no saldo família; aviso também para Pix recebido de alguém cadastrado só com o primeiro nome; área "da casa / de cada um" num seletor (em vez de uma caixinha que parecia marcada); conta variável sem histórico compara com o previsto, não com "a média"; layout do celular no limite do cartão.
 - "Ainda dá para passar no cartão": na Divisão, o teto do cartão menos as compras do mês nos cartões da casa (com a fatura aberta importada), e quanto falta do pessoal de quem gasta no cartão.
 - Dia do salário: lista na ordem (investimento de cada um, pessoal de quem paga no débito, contas, reserva da fatura), que fica "feita" sozinha pelo extrato ou à mão; investir primeiro ou no fim do mês.
 - Saldo família: quanto cada pessoa colocou (e a % pela renda), para onde saiu (fatura, contas, pessoas, investimento) e a conferência do saldo do extrato. Pix para alguém da casa pode ser marcado como investimento (caixinha) e entra no guardado.

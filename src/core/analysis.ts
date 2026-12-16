@@ -1,6 +1,6 @@
 import type { AppData, PayRole, Rule, Statement, Tx, TxNote } from './types.ts';
 import { effectiveNotes } from './planning.ts';
-import { INTERNAL_CAT, isInternalTransfer, isSharedSpend, personOf, SHARED_SPEND_CAT } from './people.ts';
+import { INTERNAL_CAT, isBankTestCent, isInternalTransfer, isSharedSpend, personOf, SHARED_SPEND_CAT } from './people.ts';
 import { categorize, DEFAULT_RULES, parseRules, PEOPLE, UNCLASSIFIED } from './categories.ts';
 import { amountDue, splitPayments, type PaymentSplit } from './payments.ts';
 import { detectSubscription } from './subscriptions.ts';
@@ -190,7 +190,7 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
     return v;
   });
 
-  const spendTxs = txs.filter((t) => SPEND_TYPES.has(t.type) && !t.internal);
+  const spendTxs = txs.filter((t) => SPEND_TYPES.has(t.type) && !t.internal && !(st.kind === 'extrato' && isBankTestCent(t)));
   const spend = sum(spendTxs.map((t) => t.amount));
   const instTxs = spendTxs.filter((t) => t.inst && t.type !== 'estorno');
   const instTotal = sum(instTxs.map((t) => t.amount));

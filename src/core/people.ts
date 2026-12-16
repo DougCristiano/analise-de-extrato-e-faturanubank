@@ -70,8 +70,13 @@ export function sharedMovePerson(people: Person[], raw: string): Person | undefi
 
 /** Saída do saldo família para pagar algo que a pessoa fez pelo app dela (não é transferência: é gasto dela). */
 export function isSharedSpend(people: Person[], st: Statement, t: Tx): boolean {
-  // centavos soltos (R$ 0,01) são testes do banco, não gasto
-  return st.kind === 'extrato' && st.source !== 'manual' && t.type === 'compra' && t.amount >= 100 && !!sharedMovePerson(people, t.raw);
+  // R$ 0,01 solto é teste do banco: nem gasto nem transferência (fica fora de tudo, ver isBankTestCent)
+  return st.kind === 'extrato' && st.source !== 'manual' && t.type === 'compra' && t.amount > 1 && !!sharedMovePerson(people, t.raw);
+}
+
+/** "Movimento automático" de R$ 0,01: teste do banco, não conta em lugar nenhum. */
+export function isBankTestCent(t: Pick<Tx, 'raw' | 'amount'>): boolean {
+  return Math.abs(t.amount) <= 1 && isSharedBalanceMove(t);
 }
 
 /** Transferências entre contas da família só valem no extrato (Pix, TED), não em compras do cartão. */

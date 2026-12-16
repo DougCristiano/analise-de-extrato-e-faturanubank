@@ -538,7 +538,7 @@ export function renderBills(host: HouseHost): string {
     ...b.rows.map((r) => ({
       due: r.dueDate ?? '9999',
       html: `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.bill.onCard ? '' : ''}${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
-      <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}${rolled(month, r.bill, r.dueDate)}</td><td class="num right" data-label="Previsto">${brl(r.expected.value)}${r.bill.variable ? `<div class="muted small" title="${esc(r.expected.history.map((h) => `${monthLabel(h.period)}: ${brl(h.value)}`).join('\n'))}">${r.expected.history.length ? `varia · média de ${plural(r.expected.history.length, 'mês', 'meses')}` : 'varia · sem histórico ainda'}</div>${r.state === 'paga' && r.paid > 0 && Math.abs(r.paid - r.expected.value) >= 100 ? `<div class="small ${r.paid > r.expected.value ? 'lvl-text lvl-warn' : 'muted'}">${r.paid > r.expected.value ? `${brl(r.paid - r.expected.value)} acima` : `${brl(r.expected.value - r.paid)} abaixo`} da média</div>` : ''}` : ''}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
+      <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}${rolled(month, r.bill, r.dueDate)}</td><td class="num right" data-label="Previsto">${brl(r.expected.value)}${r.bill.variable ? `<div class="muted small" title="${esc(r.expected.history.map((h) => `${monthLabel(h.period)}: ${brl(h.value)}`).join('\n'))}">${r.expected.history.length ? `varia · média de ${plural(r.expected.history.length, 'mês', 'meses')}` : 'varia · sem histórico ainda'}</div>${r.state === 'paga' && r.paid > 0 && Math.abs(r.paid - r.expected.value) >= 100 ? `<div class="small ${r.paid > r.expected.value ? 'lvl-text lvl-warn' : 'muted'}">${r.paid > r.expected.value ? `${brl(r.paid - r.expected.value)} acima` : `${brl(r.expected.value - r.paid)} abaixo`} ${r.expected.history.length ? 'da média' : 'do previsto'}</div>` : ''}` : ''}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
       <td class="bill-state-cell">${r.bill.onCard ? onCardState(r.bill) : `<div class="bill-state">${billBadge(r.state, !!r.bill.created && month < r.bill.created)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}`}</td></tr>`,
     })),
     ...b.cards.map((c) => ({
@@ -642,14 +642,18 @@ function cardRoomCard(data: AppData, month: string): string {
   const usedPct = c.ceiling > 0 ? Math.min(100, (c.used / c.ceiling) * 100) : 0;
   const over = c.left < 0;
   const bar = `<div class="paybar" role="img" aria-label="${brl(c.used)} de ${brl(c.ceiling)}"><span class="${over ? 'over' : 'used'}" style="width:${usedPct.toFixed(1)}%" data-tip="Já passou: ${brl(c.used)}"></span><span class="open" style="width:${(100 - usedPct).toFixed(1)}%" data-tip="Ainda dá: ${brl(Math.max(0, c.left))}"></span></div>`;
-  const ppl = c.people.length
-    ? `<ul class="list">${c.people.map((p) => `<li class="rcv-person"><span>Pessoal de ${esc(p.name)}</span><span class="num">${brl(p.used)} de ${brl(p.budget)}${p.used > p.budget ? ` ${badge('bad', `passou ${brl(p.used - p.budget)}`)}` : ` <span class="muted small">· ainda ${brl(p.budget - p.used)}</span>`}</span></li>`).join('')}</ul>`
-    : '';
+  const row = (label: string, value: string) => `<li class="cr-row"><span class="cr-label">${label}</span><span class="cr-value num">${value}</span></li>`;
+  const ppl =
+    c.people.length || c.pending.length
+      ? `<ul class="list cr-list">${c.people
+          .map((p) => row(`Pessoal de ${esc(p.name)}`, `${brl(p.used)} de ${brl(p.budget)}${p.used > p.budget ? ` ${badge('bad', `passou ${brl(p.used - p.budget)}`)}` : ` <span class="muted small">· ainda ${brl(p.budget - p.used)}</span>`}`))
+          .join('')}${c.pending.map((b) => row(`${esc(b.name)} <span class="muted small">(vem no cartão, ainda não caiu: já reservado)</span>`, brl(b.value))).join('')}</ul>`
+      : '';
   const note = c.partial
     ? `<p class="muted small">${c.until ? `Compras até ${dateShort(c.until)}.` : 'A fatura deste mês ainda não foi importada.'} Para atualizar, exporte a fatura aberta (OFX ou CSV) no app do Nubank e importe aqui. <button class="btn small" data-action="import">Importar</button></p>`
     : '';
-  return `<section class="card card-room"><header><h2>${over ? 'Passou do limite do cartão' : 'Ainda dá para passar no cartão'} em ${monthLabel(month)}</h2><span class="sub">compras do mês × o que fica no saldo para a fatura</span></header>
-    <div class="kpi-value num ${over ? 'lvl-text lvl-bad' : ''}">${brl(Math.abs(c.left))}${over ? ' acima' : ''}</div>
+  return `<section class="card card-room"><header><h2>${over ? 'Passou do limite do cartão' : 'Ainda dá para passar no cartão'}</h2><span class="sub">compras de ${monthLabel(month)} · a fatura vence em ${monthLabel(addMonths(month, 1))}</span></header>
+    <div class="cr-big num ${over ? 'lvl-text lvl-bad' : ''}">${brl(Math.abs(c.left))}${over ? ' acima' : ''}</div>
     <div class="muted small">já passou ${brl(c.used)} de ${brl(c.ceiling)}</div>
     ${bar}${ppl}${note}
     ${howTo('O limite é o teto do cartão: as contas que vêm no cartão, os gastos da casa no cartão (mercado, farmácia) e o dinheiro pessoal de quem gasta no cartão da casa. Esse dinheiro precisa ficar no saldo até a fatura fechar: gastar a mesma sobra no débito e no cartão é gastar duas vezes. Para o saldo baixar junto com o cartão, dá para antecipar o pagamento da fatura aberta com o saldo, por exemplo uma vez por semana.')}
@@ -670,6 +674,7 @@ function salaryDayCard(data: AppData, month: string): string {
     .join('');
   return `<section class="card salary-day"><header><h2>Dia do salário · ${monthLabel(month)}</h2><span class="sub">${done} de ${sd.steps.length} feitos</span></header>
     <ol class="list sd-list">${items}</ol>
+    ${sd.steps.some((x) => x.key === 'investir') ? '' : '<p class="muted small">Sem % de Investimento na divisão: o passo de investir aparece quando a linha Investimento tiver uma %.</p>'}
     <label class="small">Investir <select data-action="invest-when"><option value="inicio"${sd.investWhen === 'inicio' ? ' selected' : ''}>primeiro, assim que o salário cai</option><option value="fim"${sd.investWhen === 'fim' ? ' selected' : ''}>no fim do mês, depois das contas</option></select></label>
     ${howTo('Os passos ficam “feitos” sozinhos quando o extrato da conta da casa mostra o Pix ou o pagamento; dá para marcar à mão. Investir primeiro garante o guardado. O imposto (IR) só é cobrado sobre o rendimento e no resgate; o risco de investir no começo é precisar resgatar antes de 30 dias, que tem IOF sobre o rendimento. Se o mês costuma apertar, escolha “no fim do mês”. Pix para a caixinha de alguém da casa: marque como investimento no quadro Saldo família.')}
   </section>`;
@@ -706,14 +711,14 @@ function familyCard(data: AppData, month: string): string {
   const bc = balanceCheck(data, today(), rules(data));
   const check = bc
     ? bc.shared && Math.abs(bc.balance) < 10000
-      ? `<p class="muted small">Saldo da conta em ${dateShort(bc.date)}: ${brl(bc.balance)}. O banco puxa da conta de cada um na hora de pagar, então o saldo desta conta fica perto de zero${bc.need ? `: confira se as contas de vocês têm ${brl(bc.need)} (fatura aberta ${brl(bc.openCard)} + contas a pagar ${brl(bc.openBills)})` : ''}.</p>`
-      : callout(bc.balance >= bc.need ? 'good' : 'warn', `Saldo em ${dateShort(bc.date)}: <b>${brl(bc.balance)}</b>. Precisa ter <b>${brl(bc.need)}</b> (fatura aberta ${brl(bc.openCard)} + contas a pagar ${brl(bc.openBills)}): ${bc.balance >= bc.need ? `sobram ${brl(bc.balance - bc.need)}` : `faltam ${brl(bc.need - bc.balance)}: parte do dinheiro da fatura já foi gasta`}.`)
+      ? `<p class="muted small">Saldo no último extrato importado (${dateBR(bc.date)}): ${brl(bc.balance)}. O banco puxa da conta de cada um na hora de pagar, então o saldo desta conta fica perto de zero${bc.need ? `: confira se as contas de vocês têm ${brl(bc.need)} (fatura aberta ${brl(bc.openCard)} + contas a pagar ${brl(bc.openBills)})` : ''}.</p>`
+      : callout(bc.balance >= bc.need ? 'good' : 'warn', `Saldo no último extrato importado (${dateBR(bc.date)}): <b>${brl(bc.balance)}</b>. Precisa ter <b>${brl(bc.need)}</b> (fatura aberta ${brl(bc.openCard)} + contas a pagar ${brl(bc.openBills)}): ${bc.balance >= bc.need ? `sobram ${brl(bc.balance - bc.need)}` : `faltam ${brl(bc.need - bc.balance)}: parte do dinheiro da fatura já foi gasta`}.`)
     : '';
   return `<section class="card family-flow"><header><h2>Saldo família em ${monthLabel(month)}</h2><span class="sub">extrato da conta da casa: entrou ${brl(f.inTotal)} · saiu ${brl(f.outTotal)}</span></header>
     <div class="grid two"><div><h3 class="sub-h">Quem colocou</h3><ul class="list">${ins || '<li class="muted small">Nenhuma entrada das pessoas da casa.</li>'}${f.inOutside ? `<li class="rcv-person"><span>Pix e créditos de fora</span><span class="num">${brl(f.inOutside)}</span></li>` : ''}</ul></div>
     <div><h3 class="sub-h">Para onde saiu</h3><ul class="list">${outs}${toP}</ul></div></div>
     ${check}
-    ${f.maybe.length ? callout('info', `${f.maybe.map((m) => `Pix para <b>${esc(m.name)}</b> (${brl(m.value)})`).join(', ')} ${f.maybe.length === 1 ? 'parece ser' : 'parecem ser'} para alguém da casa, mas a pessoa está cadastrada só com o primeiro nome e o app não arrisca. Coloque o nome completo (ou o nome como aparece no banco) em <button class="btn small" data-action="tab" data-value="familia">Família</button>: aí vira depósito do pessoal (ou investimento) em vez de gasto.`) : ''}
+    ${f.maybe.length ? callout('info', `${f.maybe.map((m) => `Pix ${m.incoming ? 'de' : 'para'} <b>${esc(m.name)}</b> (${brl(m.value)})`).join(', ')} ${f.maybe.length === 1 ? 'parece ser' : 'parecem ser'} de alguém da casa, mas a pessoa está cadastrada só com o primeiro nome e o app não arrisca. Coloque o nome completo (ou o nome como aparece no banco) em <button class="btn small" data-action="tab" data-value="familia">Família</button>: aí o que sai vira depósito do pessoal (ou investimento) em vez de gasto, e o que entra conta como o que a pessoa colocou.`) : ''}
     ${howTo(`${f.shared ? 'Esta conta usa o saldo compartilhado: o banco puxa a parte de cada um na hora de cada pagamento (“Movimento automático”). ' : ''}Transferências entre vocês não são renda nem gasto. O que alguém paga pelo app dele com o saldo família aparece aqui só como valor (a loja fica no extrato da pessoa) e conta como gasto pessoal dela. Pix para alguém da casa conta como depósito do pessoal; se foi para a caixinha dela, marque “investimento” e ele entra no guardado.`)}
   </section>`;
 }
@@ -769,7 +774,7 @@ export function renderPlan(host: HouseHost): string {
       const left = l.real !== undefined && l.pct ? l.total - l.real : undefined;
       const kind =
         l.area && l.area.id !== OTHER_AREA
-          ? `<label class="check small" title="Marcado: cada pessoa gasta a própria parte desta área (vira o depósito dela)"><input type="checkbox" data-action="area-personal" data-key="${esc(l.area.id)}"${l.personal ? ' checked' : ''}> de cada um</label>`
+          ? `<select class="small area-kind" data-action="area-personal" data-key="${esc(l.area.id)}" aria-label="De quem é ${esc(l.name)}" title="De cada um: cada pessoa gasta a própria parte desta área (vira o depósito dela). Da casa: a parte de todos paga o gasto da casa."><option value="casa"${l.personal ? '' : ' selected'}>da casa</option><option value="pessoal"${l.personal ? ' selected' : ''}>de cada um</option></select>`
           : l.id === 'guardar'
             ? `<div class="muted small">guardar: vai para a reserva${buf && buf.choice === 'investir' && buf.left > 0 ? ` · + ${brl(buf.left)} que sobrou das despesas aleatórias` : ''}</div>`
             : l.id === OTHER_AREA
@@ -784,7 +789,7 @@ export function renderPlan(host: HouseHost): string {
   const splitCards = sv.lines
     .map((l) => {
       const left = l.real !== undefined && l.pct ? l.total - l.real : undefined;
-      const kind = l.area && l.area.id !== OTHER_AREA ? `<label class="check small"><input type="checkbox" data-action="area-personal" data-key="${esc(l.area.id)}"${l.personal ? ' checked' : ''}> de cada um (vira o depósito de cada pessoa)</label>` : '';
+      const kind = l.area && l.area.id !== OTHER_AREA ? `<label class="small">Área <select class="small area-kind" data-action="area-personal" data-key="${esc(l.area.id)}" aria-label="De quem é ${esc(l.name)}"><option value="casa"${l.personal ? '' : ' selected'}>da casa</option><option value="pessoal"${l.personal ? ' selected' : ''}>de cada um</option></select> <span class="muted">(de cada um vira o depósito de cada pessoa)</span></label>` : '';
       const people = sv.people
         .map((p, i) => {
           const real = l.realBy?.[i];
@@ -841,7 +846,7 @@ export function renderPlan(host: HouseHost): string {
         <td class="right">${auto ? `<span class="num">${brl(r.allowance ?? 0)}</span>${autoNote(r.person)}` : `<input type="text" class="num right" inputmode="decimal" data-action="allow-amount" data-key="${esc(r.allowanceId)}" value="${money(r.allowance)}" aria-label="Combinado de ${esc(r.name)}">${sug}`}</td>
         <td class="num right">${brl(r.spent)}</td>
         <td class="num right">${r.byHouse ? brl(r.byHouse) : '—'}</td>
-        <td class="num right"><b>${brl(r.deposit ?? 0)}</b></td>
+        <td class="num right">${(house.personalOnCard ?? []).includes(r.person) ? '<span class="muted small" title="Gasta o pessoal no cartão da casa: o dinheiro fica no saldo para a fatura">fica no saldo (cartão)</span>' : `<b>${brl(r.deposit ?? 0)}</b>`}</td>
         <td class="num right">${badge((r.left ?? 0) >= 0 ? 'good' : 'bad', brl(r.left ?? 0))}</td>
         <td class="right">${auto ? '' : `<button class="btn small danger" data-action="allow-del" data-value="${esc(r.allowanceId)}">Remover</button>`}</td></tr>`;
         })
@@ -1504,7 +1509,7 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
     case 'area-personal': {
       const a = ensureHouse(data).areas.find((x) => x.id === el.dataset.key);
       if (!a) return true;
-      if ((el as HTMLInputElement).checked) a.personal = true;
+      if (el instanceof HTMLSelectElement ? el.value === 'pessoal' : (el as HTMLInputElement).checked) a.personal = true;
       else delete a.personal;
       return done(host);
     }

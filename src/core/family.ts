@@ -8,11 +8,12 @@
 import type { AppData, Rule, Statement } from './types.ts';
 import type { TxView } from './analysis.ts';
 import { INCOME_CAT, parseRules, PAYMENT_CAT } from './categories.ts';
-import { houseOf } from './house.ts';
+import { billMatches, houseOf } from './house.ts';
+import { billActive } from './houseplan.ts';
 import { billsView, planView } from './houseplan.ts';
 import { monthView } from './month.ts';
 import { isOpenFatura } from './openbill.ts';
-import { internalCounterpart, isSharedBalanceMove, personName, sharedMovePerson, SHARED_SPEND_CAT } from './people.ts';
+import { internalCounterpart, isBankTestCent, isSharedBalanceMove, personName, sharedMovePerson, SHARED_SPEND_CAT } from './people.ts';
 import { isHouseDoc, personalView } from './personal.ts';
 import { splitView } from './split.ts';
 import { norm, sum } from './text.ts';
@@ -55,7 +56,7 @@ export interface FamilyFlow {
   toPeople: FlowOut[];
   outTotal: number;
   /** Pix que parecem ser para alguém da casa cadastrado só com o primeiro nome */
-  maybe: { person: string; name: string; value: number }[];
+  maybe: { person: string; name: string; value: number; incoming: boolean }[];
 }
 
 const counterpart = (data: AppData, t: TxView) => sharedMovePerson(data.people ?? [], t.raw) ?? internalCounterpart(data.people ?? [], t.raw);
@@ -80,6 +81,7 @@ export function familyFlow(data: AppData, period: string, rules: Rule[] = parseR
   for (const a of docs) {
     for (const t of a.txs) {
       if (isSharedBalanceMove(t)) shared = true;
+      if (isBankTestCent(t)) continue;
       const who = t.internal || t.category === SHARED_SPEND_CAT ? counterpart(data, t) : undefined;
       if (t.amount < 0) {
         // entrada (no extrato, entrada tem valor negativo)
@@ -109,16 +111,18 @@ export function familyFlow(data: AppData, period: string, rules: Rule[] = parseR
       return { person, name: personName(data, person), value, share: peopleIn ? value / peopleIn : 0, ...(sp ? { byIncome: sp.share } : {}) };
     })
     .sort((a, b) => b.value - a.value);
+  // quem tem renda e não colocou nada também aparece (com R$ 0,00), para a parte dela não sumir
+  if (inPeople.length) for (const sp of sv.people) if (sp.income > 0 && !inBy.has(sp.person)) inPeople.push({ person: sp.person, name: sp.name, value: 0, share: 0, byIncome: sp.share });
   // Pix para alguém que tem o primeiro nome de uma pessoa da casa cadastrada só com o primeiro nome:
   // provavelmente é da casa, mas sem o sobrenome o app não arrisca (pode ser outra pessoa)
   const single = (data.people ?? []).filter((p) => p.name.trim().split(/\s+/).length === 1 && !p.aliases.length);
-  const maybe: { person: string; name: string; value: number }[] = [];
+  const maybe: { person: string; name: string; value: number; incoming: boolean }[] = [];
   for (const a of docs)
     for (const t of a.txs) {
-      if (t.internal || t.amount <= 0 || !/\b(pix|transferencia)\b/.test(norm(t.raw))) continue;
+      if (t.internal || !/\b(pix|transferencia)\b/.test(norm(t.raw))) continue;
       const field = norm(t.raw.split(/\s+-\s+/)[1] ?? '');
       const p = single.find((x) => field.split(' ')[0] === norm(x.name));
-      if (p) maybe.push({ person: p.id, name: (t.raw.split(/\s+-\s+/)[1] ?? '').trim(), value: t.amount });
+      if (p) maybe.push({ person: p.id, name: (t.raw.split(/\s+-\s+/)[1] ?? '').trim(), value: Math.abs(t.amount), incoming: t.amount < 0 });
     }
   const toPeople = [...out.values()].sort((a, b) => b.sent + b.app - (a.sent + a.app));
   const outTotal = outCard + outSpend + outInvest + sum(toPeople.map((o) => o.sent + o.app));
@@ -199,6 +203,8 @@ export interface CardRoom {
   left: number;
   /** fatura do mês ainda aberta (ou nem importada): o usado é parcial */
   partial: boolean;
+  /** contas que vêm no cartão e ainda não apareceram nas compras do mês (já reservadas no teto) */
+  pending: { name: string; value: number }[];
   /** compras até esta data */
   until?: string;
   people: { person: string; name: string; budget: number; used: number }[];
@@ -210,6 +216,16 @@ export function cardRoom(data: AppData, period: string, today: string, rules: Ru
   const pv = personalView(data, period, rules);
   const cards = pv.cards.filter((c) => c.st.kind === 'fatura');
   const used = sum(cards.map((c) => c.total));
+  // conta que vem no cartão (escola, assinatura) e ainda não caiu: já está no teto, então reserva o valor
+  const faturasNow = data.statements.filter((s) => s.kind === 'fatura' && s.period === period && isHouseDoc(data, s));
+  const partialNow = !faturasNow.length || faturasNow.some((s) => isOpenFatura(s, today));
+  const onCardPeople = new Set(houseOf(data).personalOnCard ?? []);
+  const cardTxs = cards.flatMap((c) => c.st.txs as TxView[]);
+  const pending = (houseOf(data).bills ?? [])
+    .filter((b) => b.onCard && billActive(data, b, period) && !(b.payer && onCardPeople.has(b.payer)))
+    // sem chave nem trecho não dá para achar na fatura: com a fatura fechada, conta como já lançada
+    .filter((b) => (b.keys.length || (b.match ?? '').length >= 3 ? !cardTxs.some((t) => billMatches(b, t)) : partialNow))
+    .map((b) => ({ name: b.name, value: b.amount }));
   const faturas = data.statements.filter((s) => s.kind === 'fatura' && s.period === period && isHouseDoc(data, s));
   const partial = !faturas.length || faturas.some((s) => isOpenFatura(s, today));
   const last = faturas.flatMap((s) => s.txs.map((t) => t.date)).sort().at(-1);
@@ -219,7 +235,7 @@ export function cardRoom(data: AppData, period: string, today: string, rules: Ru
       const offCard = sum(p.bills.filter((b) => !b.onCard).map((b) => b.amount));
       return { person: p.person, name: p.name, budget: Math.max(0, p.personal - offCard), used: sum(cards.flatMap((c) => c.personal.filter((x) => x.person === p.person).map((x) => x.value))) };
     });
-  return { period, ceiling: sv.ceiling, used, left: sv.ceiling - used, partial, ...(last ? { until: last } : {}), people };
+  return { period, ceiling: sv.ceiling, used, left: sv.ceiling - used - sum(pending.map((x) => x.value)), partial, pending, ...(last ? { until: last } : {}), people };
 }
 
 // ---------------------------------------------------------------------------

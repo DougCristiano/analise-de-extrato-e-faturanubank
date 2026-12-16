@@ -263,7 +263,7 @@ export function planView(data: AppData, period: string, today: string, rules: Ru
     const spent = r?.spent ?? 0;
     const byHouse = r?.byHouse ?? 0;
     const inBills = Math.min(a.amount, r?.byHouseCard ?? 0);
-    return { allowance: a, personName: personName(data, a.person), spent, left: a.amount - spent, byHouse, inBills, deposit: Math.max(0, a.amount - byHouse) };
+    return { allowance: a, personName: personName(data, a.person), spent, left: a.amount - spent, byHouse, inBills, deposit: (house.personalOnCard ?? []).includes(a.person) ? 0 : Math.max(0, a.amount - byHouse) };
   });
   const allowanceTotal = sum(allowances.map((a) => a.allowance.amount));
   const depositTotal = sum(allowances.map((a) => a.deposit));

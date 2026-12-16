@@ -112,6 +112,9 @@ test('limite do cartão: teto − compras do mês; conferência do saldo', () =>
   assertEq(c.ceiling, 100000 + 140000, 'mercado no cartão + lazer da Bia (20% de 7.000)');
   assertEq(c.used, 45000);
   assertEq(c.left, 195000);
+  data.house!.bills = [{ id: 'c:e', name: 'Escola', amount: 80000, keys: [], match: 'ESCOLA', onCard: true }];
+  const c2 = cardRoom(data, '2026-10', '2026-10-25')!;
+  assertEq(`${c2.ceiling}/${c2.pending.length}/${c2.left}`, '320000/1/195000', 'a escola entra no teto e fica reservada até cair na fatura');
   const b = balanceCheck(data, '2026-10-25')!;
   assertEq(`${b.balance}/${b.shared}`, '50000/true');
 });
