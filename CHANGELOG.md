@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Layout (1ª rodada): no celular, tabelas largas (Divisão, dinheiro pessoal, contas cadastradas, rendas, Família, áreas) viram um bloco por linha, sem arrastar para o lado; títulos dos cards em cima da explicação; sub-menu quebra linha em vez de cortar; valores grandes não quebram; explicação do mês embaixo do seletor. No computador, a tabela da Divisão cabe sem rolar. Na Divisão, os números principais vêm primeiro e os primeiros passos depois da tabela.
 - O Painel da casa virou parte da Divisão do salário: primeiros passos no topo e “Gasto por área: compras de …” (com mês anterior, média e últimos meses) depois da tabela das %. Sem a “Sobra livre” duplicada.
 - Cada tela diz qual mês o seletor usa: “mês do pagamento” (Divisão, Contas, Renda) ou “mês das compras” (cartão e extrato).
 - Revisão: o pessoal gasto no cartão da casa sai do depósito no mês em que a fatura vence (antes saía no mês da compra e a casa pagava duas vezes); importar no meio da configuração guarda o que foi digitado; remover pessoa na configuração limpa contas pessoais e o cartão da casa; “Virar conta” de item da fatura já nasce “vem no cartão” e não sugere conta com nome já cadastrado; Próximos meses não soma conta que vem no cartão; avisos na Divisão para cartão da casa sem dono e renda do mês diferente da cadastrada; “Ainda não sei” segue para as contas fixas.

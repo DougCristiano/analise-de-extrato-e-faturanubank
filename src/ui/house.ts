@@ -603,7 +603,7 @@ export function renderPlan(host: HouseHost): string {
   const personalPaid = sum(p.bills.rows.filter((r) => r.bill.payer && !r.bill.onCard && r.state === 'paga').map((r) => r.value));
   const step = (label: string, value: number, sub: string, sign = '−') =>
     `<tr><td><b>${label}</b><div class="muted small">${sub}</div></td><td class="num right">${sign} ${brl(value)}</td><td class="num right muted">${ofIncome(value, p.income.total)}</td></tr>`;
-  const flow = `<section class="card"><header><h2>${monthLabel(month)}</h2></header>
+  const flow = `<section class="card"><header><h2>Do salário ao livre em ${monthLabel(month)}</h2><span class="sub">renda − contas − guardar − dinheiro pessoal</span></header>
     <div class="table-wrap"><table class="data house-plan"><tbody>
       ${step('Renda do mês', p.income.total, p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'recebida', '')}
       ${step('Contas da casa', p.bills.total - p.personalBills, `${p.bills.paid - personalPaid ? `${brl(p.bills.paid - personalPaid)} já pagos` : 'nada pago ainda'}${p.bills.open - (p.personalBills - personalPaid) > 0 ? ` · ${brl(p.bills.open - (p.personalBills - personalPaid))} a pagar` : ''}${p.personalBills ? ' · sem as contas pessoais (estão no dinheiro pessoal)' : ''}${p.bills.missingCard ? ' · <b class="lvl-text lvl-warn">falta importar a fatura do cartão que vence neste mês: ela ainda não está aqui</b>' : ' · inclui a fatura que vence no mês'}`)}
@@ -649,7 +649,7 @@ export function renderPlan(host: HouseHost): string {
     ${splitWarn}
     ${
       sv.people.length
-        ? `<div class="table-wrap"><table class="data house-split"><thead><tr><th>Área</th><th>%</th>${sv.people.map((p) => `<th class="right">${esc(p.name)}<div class="muted small">${brl(p.income)} <button class="btn small" data-action="tab" data-value="renda" title="Editar a renda">editar</button></div></th>`).join('')}<th class="right">Total<div class="muted small">${brl(sv.income)}</div></th><th class="right">Gasto em ${monthLabel(month)}</th><th class="right">Sobra</th></tr></thead><tbody>${splitRows}</tbody>
+        ? `<div class="table-wrap"><table class="data house-split"><thead><tr><th>Área</th><th>%</th>${sv.people.map((p) => `<th class="right">${esc(p.name)}<div class="muted small nowrap">${brl(p.income)}</div><button class="btn small" data-action="tab" data-value="renda" title="Editar a renda">editar</button></th>`).join('')}<th class="right">Total<div class="muted small">${brl(sv.income)}</div></th><th class="right" data-label="Gasto em ${monthLabel(month)}">Gasto<div class="muted small">${monthLabel(month)}</div></th><th class="right">Sobra</th></tr></thead><tbody>${splitRows}</tbody>
       <tfoot><tr><td><b>Total</b>${sv.pctTotal > 0 && sv.pctTotal < 100 ? `<div class="muted small">${fmtPct(sv.pctTotal)}% com área</div>` : ''}</td><td class="num"><b>${fmtPct(Math.max(100, sv.pctTotal))}%</b></td>${sv.people.map((p) => `<td class="num right">${brl(p.income)}</td>`).join('')}<td class="num right">${brl(sv.income)}</td><td colspan="2"></td></tr></tfoot></table></div>`
         : ''
     }
@@ -759,7 +759,7 @@ export function renderPlan(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Cartão da casa</div><div class="kpi-value num">${p.card && ha.size ? brl(p.card.due) : brl(sum(p.bills.cards.map((c) => c.due)))}</div><div class="kpi-sub">${p.card && ha.size ? (p.card.over ? `<b class="lvl-text lvl-bad">${brl(p.card.over)} acima do teto</b> (${brl(p.card.ceiling)})` : `teto ${brl(p.card.ceiling)}`) : 'faturas que vencem no mês'}</div></div>
     <div class="card kpi"><div class="kpi-label">${p.free >= 0 ? 'Livre' : 'Faltou'}</div><div class="kpi-value num">${brl(p.free)}</div><div class="kpi-sub">depois de contas, guardar e dinheiro pessoal</div></div>
   </div>`;
-  return `${head}<div class="stack">${pb.first}${strip}${alertsHtml}${loanNote}${matrix}${pb.spend}${flow}${allowCard}</div>`;
+  return `${head}<div class="stack">${strip}${alertsHtml}${loanNote}${matrix}${pb.first}${pb.spend}${flow}${allowCard}</div>`;
 }
 
 // ---------------------------------------------------------------------------

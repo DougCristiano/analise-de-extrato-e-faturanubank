@@ -311,6 +311,23 @@ function navItem(t: Tab, count = ''): string {
   return `<button class="nav-item" data-action="tab" data-value="${t}" aria-current="${t === tab ? 'page' : 'false'}">${NAV_ICONS[t]}<span class="nav-label">${TAB_LABELS[t]}</span>${count}</button>`;
 }
 
+/** Tabelas que no celular viram um bloco por linha: cada célula ganha o nome da coluna (data-label). */
+const STACK_TABLES = 'table.house-split, table.house-allow, table.house-bill-list, table.fam-people, table.house-sources, table.house-areas, table.house-income, table.house-area-list, table.house-cats, table.fam-docs';
+function labelStackTables(root: HTMLElement): void {
+  for (const t of root.querySelectorAll<HTMLTableElement>(STACK_TABLES)) {
+    t.classList.add('stack-mobile');
+    const heads = [...(t.tHead?.rows[0]?.cells ?? [])].map((th) => th.dataset.label ?? ((th.firstChild?.nodeType === Node.TEXT_NODE ? th.firstChild.textContent : '') || (th.innerText || th.textContent || '').split('\n')[0]).trim());
+    for (const body of [...t.tBodies, ...(t.tFoot ? [t.tFoot] : [])])
+      for (const tr of body.rows) {
+        let col = 0;
+        for (const td of tr.cells) {
+          if (!td.hasAttribute('data-label') && col > 0 && heads[col]) td.dataset.label = heads[col];
+          col += td.colSpan || 1;
+        }
+      }
+  }
+}
+
 function render(): void {
   if (tab === 'casa') tab = 'plano'; // o Painel virou parte da Divisão do salário
   if (vaultLocked()) {
@@ -371,6 +388,7 @@ function render(): void {
 
 /** Tabela maior que a tela (celular): mostra que dá para arrastar para o lado. */
 function markWideTables(): void {
+  labelStackTables(app);
   for (const w of app.querySelectorAll<HTMLElement>('.table-wrap')) w.classList.toggle('has-more', w.scrollWidth > w.clientWidth + 4);
 }
 window.addEventListener('resize', () => markWideTables());
