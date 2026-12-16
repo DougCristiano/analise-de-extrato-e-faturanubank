@@ -2,6 +2,14 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Menu: no computador fica no topo; no celular, as 5 seções ficam numa barra fixa embaixo (ícone + nome) e as telas da seção numa linha que rola de lado.
+- Visual próprio: cor da marca índigo (separada das cores dos gráficos), cards sem sombra, números grandes com "R$" e centavos menores, selects e caixas de marcar com estilo, avisos com ícone por gravidade (info, atenção, problema, ok).
+- Cada área tem uma cor fixa em todo o app (paleta testada para daltonismo, no claro e no escuro).
+- Divisão do salário: gráfico de barras por pessoa (comprimento = renda, pedaços = Guardar e cada área, com valor) e gasto × meta por área com risco na meta e quanto falta ou passou; a tabela detalhada continua, num bloco que abre.
+- Resumo do mês: gráfico "Gasto mês a mês" com o mês escolhido em destaque e a média tracejada.
+- Gráficos de colunas: mês escolhido em destaque, média tracejada, rótulos curtos (mai/26) que não se atropelam no celular.
+- Próximos meses: cores distintas por tipo, gasto variável estimado hachurado e linha da renda.
+- Contas: barra de pago × falta pagar. Assinaturas: quanto cada uma pesa. Guardado: saldo da reserva mês a mês com a meta tracejada.
 - Layout (2ª rodada): Cartão e extrato com 5 itens no menu (Resumo do mês, Fatura ou extrato, Explorar, Visão do ano, Anotar gastos); a fatura/extrato aberto tem o seletor e as abas Resumo, Parcelas, Assinaturas e Transações no topo da tela. Divisão no celular mais curta: as pessoas lado a lado em cada área.
 - Layout (1ª rodada): no celular, tabelas largas (Divisão, dinheiro pessoal, contas cadastradas, rendas, Família, áreas) viram um bloco por linha, sem arrastar para o lado; títulos dos cards em cima da explicação; sub-menu quebra linha em vez de cortar; valores grandes não quebram; explicação do mês embaixo do seletor. No computador, a tabela da Divisão cabe sem rolar. Na Divisão, os números principais vêm primeiro e os primeiros passos depois da tabela.
 - O Painel da casa virou parte da Divisão do salário: primeiros passos no topo e “Gasto por área: compras de …” (com mês anterior, média e últimos meses) depois da tabela das %. Sem a “Sobra livre” duplicada.

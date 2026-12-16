@@ -183,7 +183,7 @@ export function renderExplore(host: ExploreHost): string {
     <p class="note no-print">Clique numa barra para filtrar por ela.</p></section>`;
   const byMonth =
     res.byMonth.length > 1
-      ? `<section class="card"><header><h2>Mês a mês</h2></header>${columns(res.byMonth, { labelFn: (b) => monthLabel(b.label), tipFn: (b) => `${monthLabel(b.label)}\n${brl(b.value)} · ${plural(b.count, 'lançamento')}` })}</section>`
+      ? `<section class="card"><header><h2>Mês a mês</h2></header>${columns(res.byMonth, { labelFn: (b) => monthLabel(b.label), tipFn: (b) => `${monthLabel(b.label)}\n${brl(b.value)} · ${plural(b.count, 'lançamento')}`, mean: true })}</section>`
       : '';
 
   const shown = res.rows.slice(0, ui.limit);

@@ -294,6 +294,8 @@ const SECTIONS: { id: Section; label: string; icon: string; tabs: Tab[] }[] = [
   { id: 'guardado', label: 'Guardado e abas', icon: SAVE_ICON, tabs: ['guardado', 'metas', 'carro', 'aba'] },
   { id: 'config', label: 'Configurações', icon: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'), tabs: ['familia', 'regras', 'historico', 'assistente', 'setup'] },
 ];
+/** nome curto na barra de baixo do celular */
+const SHORT_SECTION: Record<Section, string> = { salario: 'Salário', gastos: 'Cartão', contas: 'Contas', guardado: 'Guardado', config: 'Ajustes' };
 const sectionOf = (t: Tab): Section => SECTIONS.find((s) => s.tabs.includes(t))?.id ?? 'salario';
 /** última tela aberta em cada seção (voltar à seção abre onde parou) */
 const lastInSection: Partial<Record<Section, Tab>> = {};
@@ -386,16 +388,28 @@ function render(): void {
       </div>
     </div>
     <nav class="top-sub nav-sub" aria-label="${esc(secLabel)}">${subNav}</nav>
-  </header>`;
+  </header>
+  <nav class="tabbar" aria-label="Seções">${SECTIONS.map((x) => `<button class="tab-btn" data-action="section" data-value="${x.id}" aria-current="${x.id === sec ? 'page' : 'false'}">${x.icon}<span>${SHORT_SECTION[x.id]}</span></button>`).join('')}</nav>`;
 
   app.innerHTML = `<div class="shell top">${side}<main>${storageBanner(data, tab === 'plano')}${docBar}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
   markWideTables();
   persist();
 }
 
+/** "R$ 1.234,56" nos números grandes: símbolo e centavos menores, o valor inteiro em destaque. */
+function splitMoney(root: HTMLElement): void {
+  for (const el of root.querySelectorAll<HTMLElement>('.kpi-value')) {
+    if (el.children.length) continue;
+    const m = /^(-?)\s*R\$\s*(-?[\d.]+)(,\d{2})$/.exec((el.textContent ?? '').replace(/\u00a0/g, ' ').trim());
+    if (!m) continue;
+    el.innerHTML = `<span class="cur">${m[1]}R$</span>${m[2]}<span class="cents">${m[3]}</span>`;
+  }
+}
+
 /** Tabela maior que a tela (celular): mostra que dá para arrastar para o lado. */
 function markWideTables(): void {
   labelStackTables(app);
+  splitMoney(app);
   for (const w of app.querySelectorAll<HTMLElement>('.table-wrap')) w.classList.toggle('has-more', w.scrollWidth > w.clientWidth + 4);
 }
 window.addEventListener('resize', () => markWideTables());
@@ -601,6 +615,21 @@ function renderHome(): string {
   for (const t of [...new Set(m.alerts)]) attention.push(`<li class="callout ${/não bateu/.test(t) ? 'bad' : 'warn'}"><span class="ico">⚠</span><span>${esc(t)}</span></li>`);
   const attentionCard = attention.length ? `<section class="card"><header><h2>Atenção</h2>${anomalyList.length ? `<span class="sub">↑ fora do padrão</span>` : ''}</header><ul class="list">${attention.join('')}</ul></section>` : '';
 
+  // evolução: o gasto dos últimos 12 meses com documento, o mês escolhido em destaque e a média tracejada
+  const evoPeriods = monthPeriods(data).filter((p) => p <= monthSel!).sort().slice(-12);
+  const evoCard =
+    evoPeriods.length > 1
+      ? `<section class="card span-2"><header><h2>Gasto mês a mês</h2><button class="btn small" data-action="tab" data-value="historico">Por categoria</button></header>
+    ${columns(
+      evoPeriods.map((p) => {
+        const v = p === monthSel ? m : monthView(data, p, rules);
+        return { label: p, value: v.spend, count: 0 };
+      }),
+      { labelFn: (b) => monthLabel(b.label), tipFn: (b) => `${monthLabel(b.label)}\nGasto ${brl(b.value)}`, active: evoPeriods.indexOf(monthSel), mean: true, height: 150 },
+    )}
+  </section>`
+      : '';
+
   const proj = projection(data, monthSel, 6, rules);
   const next = proj.rows[0];
   const projCard = `<section class="card span-2"><header><h2>Próximos meses</h2><button class="btn small" data-action="tab" data-value="projecao">Detalhes</button></header>
@@ -626,6 +655,7 @@ function renderHome(): string {
     <div class="grid home">
       ${homeQuickCard(host)}
       ${budgetCard}
+      ${evoCard}
       ${catCard}
       ${attentionCard}
       ${projCard}
@@ -641,15 +671,15 @@ function projChart(p: Projection, height = 180): string {
     p.rows.map((r) => ({
       label: monthLabel(r.period).replace(/\/\d\d(\d\d)$/, '/$1'),
       parts: [
-        { value: r.installments, name: 'Parcelas', cls: 's1' as const },
-        { value: r.subscriptions, name: 'Assinaturas', cls: 's2' as const },
-        ...(r.car ? [{ value: r.car, name: 'Carro', cls: 's1' as const }] : []),
-        ...(r.bills ? [{ value: r.bills, name: 'Contas da casa', cls: 's2' as const }] : []),
+        { value: r.installments, name: 'Parcelas', cls: 's1' as const, color: 'var(--c1)' },
+        { value: r.subscriptions, name: 'Assinaturas', cls: 's2' as const, color: 'var(--c2)' },
+        ...(r.car ? [{ value: r.car, name: 'Carro', cls: 's1' as const, color: 'var(--c3)' }] : []),
+        ...(r.bills ? [{ value: r.bills, name: 'Contas da casa', cls: 's2' as const, color: 'var(--c4)' }] : []),
         { value: r.variable, name: 'Gasto variável (estimado)', cls: 's3' as const },
       ],
       tip: `${monthLabel(r.period)}\nParcelas: ${brl(r.installments)} (${plural(r.instCount, 'compra')})\nAssinaturas: ${brl(r.subscriptions)}${r.car ? `\nCarro: ${brl(r.car)}` : ''}${r.bills ? `\nContas da casa: ${brl(r.bills)}` : ''}\nVariável estimado: ${brl(r.variable)}\nTotal previsto: ${brl(r.total)}${r.leftover !== undefined ? `\nSobra prevista: ${brl(r.leftover)}` : ''}`,
     })),
-    { height },
+    { height, ...(p.income ? { line: { value: p.income, name: p.incomeFrom === 'cadastro' ? 'Renda prevista' : 'Renda média' } } : {}) },
   );
 }
 
@@ -986,6 +1016,7 @@ function renderSubscriptions(a: Analysis): string {
       ${kpi('Maior assinatura', list[0] ? brl(list[0].value) : '—', list[0] ? esc(list[0].desc) : '')}
     </div>
     ${subAlerts.map((t) => `<div class="callout warn"><span class="ico">⚠</span><span>${esc(t)}</span></div>`).join('')}
+    ${list.length > 1 ? card('Quanto cada uma pesa', hbars(list.map((x) => ({ label: x.desc, value: x.value, count: x.count, hint: `${brl(x.annual)} por ano` })), { total: a.subsMonthly, max: 12 }), 'por mês, da maior para a menor') : ''}
     <section class="card">
       ${list.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Serviço</th><th>Por que foi detectada</th><th class="num">Neste mês</th><th class="num">Por ano</th><th></th></tr></thead><tbody>${rows}</tbody>
       <tfoot><tr><td>Total</td><td></td><td class="num">${brl(a.subsMonthly)}</td><td class="num">${brl(a.subsMonthly * 12)}</td><td></td></tr></tfoot></table></div>` : '<p>Nenhuma assinatura detectada.</p>'}
@@ -1183,7 +1214,7 @@ function renderHistory(): string {
   const label = (s: Statement) => (s.kind === 'fatura' ? monthLabel(s.period) : `${s.startDate ? dateShort(s.startDate) : ''}–${s.endDate ? dateShort(s.endDate) : ''}`);
   const chart = columns(
     rows.map((r) => ({ label: label(r.st), value: r.spend, count: r.st.txs.length, ...(r.docs > 1 ? { hint: `${r.docs} documentos somados` } : {}) })),
-    { tipFn: (b) => `${b.label}\nGasto ${brl(b.value)}`, every: 1 },
+    { tipFn: (b) => `${b.label}\nGasto ${brl(b.value)}`, mean: true },
   );
   const last = rows.slice(-12);
   const catHead = last.map((r) => `<th class="num">${esc(label(r.st))}${r.docs > 1 ? `<div class="muted small">${r.docs} ${r.st.kind === 'fatura' ? 'cartões' : 'contas'}</div>` : ''}</th>`).join('');

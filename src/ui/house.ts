@@ -32,6 +32,7 @@ import { addLoanBill, incomeWhen, type IncomeWhen, targetsFromReal, billsView, e
 import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
+import { areaColor, personBars, stackedColumns, targetBars } from './charts.ts';
 import { fileConnected } from './datafile.ts';
 
 export interface HouseHost {
@@ -325,12 +326,30 @@ function painelBlocks(data: AppData, month: string): { first: string; spend: str
   const hist = historyCard(data, month);
   const spend = `<section class="card" id="gasto-area"><header><h2>Gasto por área: compras de ${monthLabel(month)}</h2><span class="sub">${brl(v.spend)}${inc.total ? ` · ${pct(v.spend, inc.total, 1)} da renda` : ''} · fixo ${brl(v.fixed)} · variável ${brl(v.variable)} · guardado ${brl(v.saved)}</span></header>
     <p class="muted small">Pelo mês da compra: a fatura dessas compras vence em ${monthLabel(addMonths(month, 1))}. Contas e depósito acima são pelo mês do pagamento.</p>
+    ${targetBars(shownAreas.map((r) => ({ label: r.area.name, value: r.value, target: r.area.target && inc.total ? Math.round((inc.total * r.area.target) / 100) : 0, color: areaColor(house.areas, r.area.id), action: 'area-open', key: r.area.id, tip: `${r.area.name}\nGasto ${brl(r.value)}${inc.total ? ` · ${pct(r.value, inc.total, 1)} da renda` : ''}${r.area.target ? `\nMeta ${fmtPct(r.area.target)}% = ${brl(Math.round((inc.total * r.area.target) / 100))}` : ''}${cmp.byArea.get(r.area.id)?.avg !== undefined ? `\nMédia ${brl(cmp.byArea.get(r.area.id)!.avg!)}` : ''}\nClique para detalhar` })))}
+    <details class="how area-table"${shownAreas.length <= 0 ? ' open' : ''}><summary>Tabela: categorias, mês anterior e média</summary>
     <div class="table-wrap"><table class="data house-areas"><thead><tr><th>Área</th><th class="right">Gasto</th><th class="right">% da renda</th><th class="right">Meta</th><th class="right">${cmp.prevPeriod ? monthLabel(cmp.prevPeriod) : 'Mês anterior'}</th><th class="right">Média</th></tr></thead>
-    <tbody>${shownAreas.map((r) => areaRowHtml(r, v, cmp, items, !noFatura)).join('')}</tbody></table></div>
+    <tbody>${shownAreas.map((r) => areaRowHtml(r, v, cmp, items, !noFatura)).join('')}</tbody></table></div></details>
     ${hist ? `<details class="how"><summary>Últimos meses por área</summary>${hist}</details>` : ''}
-    <p class="note">Clique numa área para ver as categorias; clique numa categoria para ver os lançamentos.</p>
+    <p class="note">Clique numa área para detalhar; na tabela, abra a área para ver as categorias.</p>
   </section>`;
   return { first, spend };
+}
+
+/** Barras por pessoa: comprimento = renda; pedaços = Guardar, cada área e o que ficou sem área. */
+function divisionChart(data: AppData, sv: ReturnType<typeof splitView>): string {
+  const areas = houseOf(data).areas;
+  const order = [...sv.lines.filter((l) => l.id === 'guardar'), ...sv.lines.filter((l) => l.id !== 'guardar' && l.id !== 'sem-destino'), ...sv.lines.filter((l) => l.id === 'sem-destino' && l.pct > 0)].filter((l) => l.pct > 0);
+  const color = (id: string) => areaColor(areas, id);
+  const items = order.map((l) => ({ name: `${l.name} ${fmtPct(l.pct)}%`, color: color(l.id) }));
+  return personBars(
+    sv.people.map((p, i) => ({
+      label: p.name,
+      sub: brl(p.income),
+      parts: order.map((l) => ({ name: l.name, value: l.values[i], color: color(l.id), tip: `${p.name} · ${l.name} (${fmtPct(l.pct)}%)\n${brl(l.values[i])} de ${brl(p.income)}${l.personal ? '\nde cada um: vira o depósito dela' : ''}` })),
+    })),
+    items,
+  );
 }
 
 function historyCard(data: AppData, month: string): string {
@@ -532,7 +551,10 @@ export function renderBills(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Sobra depois das contas</div><div class="kpi-value num">${brl(inc.total - b.total)}</div><div class="kpi-sub">renda − contas e faturas do mês (sem guardar nem pessoal: isso fica na <button class="btn small" data-action="tab" data-value="plano">Divisão</button>)</div></div>
   </div>
   ${lateBefore.length ? callout('warn', `Contas de meses anteriores sem pagamento encontrado: ${lateBefore.map((x) => `<button class="btn small" data-action="month" data-value="${x.m}">${monthLabel(x.m)} (${x.n})</button>`).join(' ')}`) : ''}`;
+  const paidPct = b.total > 0 ? Math.min(100, (b.paid / b.total) * 100) : 0;
+  const payBar = b.total > 0 ? `<div class="paybar" role="img" aria-label="${brl(b.paid)} pagos de ${brl(b.total)}"><span class="paid" style="width:${paidPct.toFixed(1)}%" data-tip="Pago: ${brl(b.paid)}"></span><span class="open" style="width:${(100 - paidPct).toFixed(1)}%" data-tip="Falta pagar: ${brl(Math.max(0, b.open))}"></span></div><div class="legend"><span class="lg"><span class="sw" style="background:var(--good)"></span>Pago ${brl(b.paid)}</span><span class="lg"><span class="sw open-sw"></span>Falta ${brl(Math.max(0, b.open))}</span></div>` : '';
   const monthCard = `<section class="card"><header><h2>Vencem em ${monthLabel(month)}</h2><span class="sub"><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta ${brl(b.open)}` : ''}</span></header>
+    ${payBar}
     ${rows.length ? `<div class="table-wrap"><table class="data house-bills"><thead><tr><th>Conta</th><th>Vence</th><th class="right">Previsto</th><th class="right">Pago</th><th>Situação</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="muted">Nada vence neste mês.</p>'}
     ${b.missingCard ? callout('warn', `A fatura do cartão que vence em ${monthLabel(month)} (compras de ${monthLabel(addMonths(month, -1))}) ainda não foi importada, por isso não está nas contas deste mês. <button class="btn small primary" data-action="import">Importar</button>`) : ''}
     <p class="note">A fatura do cartão entra no mês em que vence: as compras de um mês saem do salário do mês seguinte.</p></section>`;
@@ -635,7 +657,7 @@ export function renderPlan(host: HouseHost): string {
             : l.id === 'sem-destino'
               ? `<div class="muted small">${l.pct < 0 ? 'baixe alguma %: falta renda para isso' : 'parte da renda que nenhuma área usa'}</div>`
               : '';
-      return `<tr${l.id === 'sem-destino' && l.pct >= 0 ? ' class="muted"' : ''}><td><b>${esc(l.name)}</b>${kind}</td><td class="nowrap">${pctInput(l)}</td>${sv.people.map((_, i) => cell(l, i)).join('')}<td class="num right"><b>${l.pct ? brl(l.total) : '—'}</b></td><td class="num right">${l.real !== undefined ? brl(l.real) : '—'}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', brl(left)) : '—'}</td></tr>`;
+      return `<tr${l.id === 'sem-destino' && l.pct >= 0 ? ' class="muted"' : ''}><td><b><span class="dot" style="background:${areaColor(house.areas, l.id)}"></span> ${esc(l.name)}</b>${kind}</td><td class="nowrap">${pctInput(l)}</td>${sv.people.map((_, i) => cell(l, i)).join('')}<td class="num right"><b>${l.pct ? brl(l.total) : '—'}</b></td><td class="num right">${l.real !== undefined ? brl(l.real) : '—'}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', brl(left)) : '—'}</td></tr>`;
     })
     .join('');
   const splitWarn = !sv.people.length
@@ -647,6 +669,7 @@ export function renderPlan(host: HouseHost): string {
         : '';
   const matrix = `<section class="card"><header><h2>Para onde vai o salário de cada um</h2><span class="sub">a % de cada área vale para todos; cada um põe esse pedaço da própria renda</span></header>
     ${splitWarn}
+    ${sv.people.length && sv.any ? divisionChart(data, sv) : ''}
     ${
       sv.people.length
         ? `<div class="table-wrap"><table class="data house-split"><thead><tr><th>Área</th><th>%</th>${sv.people.map((p) => `<th class="right">${esc(p.name)}<div class="muted small nowrap">${brl(p.income)}</div><button class="btn small" data-action="tab" data-value="renda" title="Editar a renda">editar</button></th>`).join('')}<th class="right">Total<div class="muted small">${brl(sv.income)}</div></th><th class="right" data-label="Gasto em ${monthLabel(month)}">Gasto<div class="muted small">${monthLabel(month)}</div></th><th class="right">Sobra</th></tr></thead><tbody>${splitRows}</tbody>
@@ -781,6 +804,14 @@ export function renderSavings(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Saldo da reserva</div><div class="kpi-value num">${brl(r.balance)}</div><div class="kpi-sub">${r.goal ? `${pct(r.balance, r.goal)} da meta` : ''}</div></div>
     <div class="card kpi"><div class="kpi-label">Meta da reserva</div><div class="kpi-value num">${r.goal ? brl(r.goal) : 'sem meta'}</div><div class="kpi-sub">${r.goal ? '' : 'defina abaixo, em Reserva · '}${house.saveTarget ? `guardar ${fmtPct(house.saveTarget)}% da renda por mês` : 'quanto guardar por mês: defina abaixo'}</div></div>
   </div>`;
+  const evo = r.months.slice(-12);
+  const balanceChart =
+    evo.length > 1 && (r.goal || evo.some((m) => m.balance > 0))
+      ? `<section class="card"><header><h2>Saldo da reserva mês a mês</h2>${r.goal ? `<span class="sub">tracejado: meta de ${brl(r.goal)}</span>` : ''}</header>${stackedColumns(
+          evo.map((m) => ({ label: monthLabel(m.period), parts: [{ value: Math.max(0, m.balance), name: 'Saldo da reserva', cls: 's1' as const, color: 'var(--c6)' }], tip: `${monthLabel(m.period)}\nSaldo ${brl(m.balance)}\n${m.saved >= 0 ? 'Guardado' : 'Retirado'} no mês: ${brl(Math.abs(m.saved))}` })),
+          { height: 160, ...(r.goal ? { line: { value: r.goal, name: 'Meta' } } : {}) },
+        )}</section>`
+      : '';
   const months = r.months
     .slice()
     .reverse()
@@ -819,7 +850,7 @@ export function renderSavings(host: HouseHost): string {
       <div class="row-actions"><button class="btn primary" data-action="res-add">Lançar</button></div></div>
     ${entries ? `<ul class="list">${entries}</ul>` : ''}
   </section>`;
-  return `${head}<div class="stack">${status}${kpis}
+  return `${head}<div class="stack">${status}${kpis}${balanceChart}
     <section class="card"><header><h2>Mês a mês</h2></header>${months ? `<div class="table-wrap"><table class="data house-save"><thead><tr><th>Mês</th><th class="right">Renda</th><th class="right">Guardado</th><th class="right">% da renda</th><th class="right">Saldo</th><th></th></tr></thead><tbody>${months}</tbody></table></div>` : '<p class="muted">Sem meses ainda.</p>'}</section>
     ${settings}</div>`;
 }
