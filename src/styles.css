@@ -703,3 +703,27 @@ table.house-split th, table.house-split td { padding-left: 6px; padding-right: 6
 table.house-split input[type='number'], table.house-split input[type='text'] { width: 4.2em; }
 table.house-split th .btn.small { margin-top: 2px; }
 .nowrap { white-space: nowrap; }
+/* fatura/extrato aberto: escolher o documento e as abas dele, no topo da tela */
+.doc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+.doc-bar .doc-select { max-width: 100%; width: auto; margin: 0; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 3px; }
+.seg-item { border: 0; background: transparent; border-radius: 7px; padding: 5px 12px; font-weight: 550; color: var(--text-2); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.seg-item:hover { color: var(--text); }
+.seg-item[aria-selected='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.seg-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 600px) { .doc-bar .doc-select { flex: 1 1 100%; } .seg { width: 100%; } .seg-item { flex: 1 1 auto; justify-content: center; padding: 6px 8px; } }
+/* Divisão no celular: 3 colunas por área (pessoas lado a lado), mais curta */
+@media (max-width: 600px) {
+  table.house-split.stack-mobile tr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; padding: 8px 0; }
+  table.house-split.stack-mobile td { font-size: 13px; }
+  table.house-split.stack-mobile td:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  table.house-split.stack-mobile td:nth-child(2) { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; }
+  table.house-split.stack-mobile td:nth-child(2)::before { display: inline; margin: 0; }
+  table.house-split.stack-mobile td .muted.small { font-size: 11px; }
+}
+@media (max-width: 600px) {
+  table.house-split.stack-mobile td, table.house-split.stack-mobile td * { white-space: normal; overflow-wrap: anywhere; }
+  table.house-split.stack-mobile td::before { font-size: 11px; }
+  .seg-item { font-size: 13px; padding: 6px 5px; gap: 4px; }
+  .seg .count { padding: 0 5px; }
+}

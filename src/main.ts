@@ -43,7 +43,7 @@ const TAB_LABELS: Record<Tab, string> = {
   guardado: 'Guardado',
   areas: 'Áreas e metas',
   area: 'Área',
-  inicio: 'Resumo pelos documentos',
+  inicio: 'Resumo do mês',
   lancamentos: 'Anotar gastos',
   familia: 'Família',
   metas: 'Objetivos',
@@ -328,6 +328,9 @@ function labelStackTables(root: HTMLElement): void {
   }
 }
 
+/** barra da fatura/extrato aberto (escolher o documento e as abas dele), montada no render */
+let docBar = '';
+
 function render(): void {
   if (tab === 'casa') tab = 'plano'; // o Painel virou parte da Divisão do salário
   if (vaultLocked()) {
@@ -346,15 +349,15 @@ function render(): void {
     .map((s) => `<option value="${esc(s.id)}"${s.id === st?.id ? ' selected' : ''}>${esc(docTitle(s))} · ${esc(bankLabel(s))}</option>`)
     .join('');
   const count = (n: number) => (n ? `<span class="count">${n}</span>` : '');
+  // a fatura/extrato aberto: um item no menu; Resumo, Transações, Parcelas e Assinaturas viram abas dentro da tela
+  const docTab = DOC_TABS.includes(tab) ? tab : 'resumo';
   const docNav = st
-    ? DOC_TABS.filter((t) => !(t === 'parcelas' && st.kind === 'extrato'))
-        .map((t) =>
-          navItem(
-            t,
-            current && t === 'parcelas' ? count(current.installments.length) : current && t === 'assinaturas' ? count(current.subscriptions.length) : current && t === 'transacoes' ? count(current.txs.length) : '',
-          ),
-        )
-        .join('')
+    ? `<button class="nav-item" data-action="tab" data-value="${docTab}" aria-current="${DOC_TABS.includes(tab) ? 'page' : 'false'}">${NAV_ICONS.resumo}<span class="nav-label">Fatura ou extrato</span></button>`
+    : '';
+  docBar = st && DOC_TABS.includes(tab)
+    ? `<div class="doc-bar"><select class="doc-select" data-action="select-doc" aria-label="Fatura ou extrato aberto">${docOptions}</select><div class="seg" role="tablist">${DOC_TABS.filter((t) => !(t === 'parcelas' && st.kind === 'extrato'))
+        .map((t) => `<button class="seg-item" role="tab" data-action="tab" data-value="${t}" aria-selected="${t === tab}">${TAB_LABELS[t]}${current && t === 'parcelas' ? count(current.installments.length) : current && t === 'assinaturas' ? count(current.subscriptions.length) : current && t === 'transacoes' ? count(current.txs.length) : ''}</button>`)
+        .join('')}</div></div>`
     : '';
 
   const sec = sectionOf(tab);
@@ -363,7 +366,7 @@ function render(): void {
     sec === 'salario'
       ? `${navItem('plano')}${navItem('renda')}${navItem('areas')}${navItem('orcamentos')}`
       : sec === 'gastos'
-        ? `${st ? `<div class="nav-doc"><div class="nav-title">Fatura ou extrato</div><select class="doc-select" data-action="select-doc" aria-label="Fatura ou extrato aberto">${docOptions}</select>${docNav}</div>` : ''}<div class="nav-title">Todos os documentos</div>${navItem('explorar')}${navItem('ano')}${navItem('inicio')}${navItem('lancamentos')}`
+        ? `${navItem('inicio')}${docNav}${navItem('explorar')}${navItem('ano')}${navItem('lancamentos')}`
         : sec === 'contas'
           ? `${navItem('contas')}${navItem('projecao')}`
           : sec === 'guardado'
@@ -381,7 +384,7 @@ function render(): void {
     <div class="side-foot">${ICON_LOCK}<span>${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste computador'}</span>${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}</div>
   </aside>`;
 
-  app.innerHTML = `<div class="shell">${side}<main>${storageBanner(data, tab === 'plano')}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
+  app.innerHTML = `<div class="shell">${side}<main>${storageBanner(data, tab === 'plano')}${docBar}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
   markWideTables();
   persist();
 }
@@ -613,7 +616,7 @@ function renderHome(): string {
     )
     .join('')}</ul></section>`;
 
-  return `<div class="page-head"><div><h1>Resumo pelos documentos</h1><div class="meta">Fatura do cartão e extrato da conta de ${monthLabel(monthSel)} juntos, sem contar o pagamento da fatura duas vezes, por categoria. A visão principal da casa (renda, áreas e metas) é a Divisão do salário.</div></div>${monthPicker()}</div>
+  return `<div class="page-head"><div><h1>Resumo do mês</h1><div class="meta">Fatura do cartão e extrato da conta de ${monthLabel(monthSel)} juntos, sem contar o pagamento da fatura duas vezes, por categoria. A visão principal da casa (renda, áreas e metas) é a Divisão do salário.</div></div>${monthPicker()}</div>
   <div class="stack">
     <div class="grid hero-row">${hero}<div class="grid kpis">${kpis.join('')}</div></div>
     <div class="grid home">

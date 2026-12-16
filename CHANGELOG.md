@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Layout (2ª rodada): Cartão e extrato com 5 itens no menu (Resumo do mês, Fatura ou extrato, Explorar, Visão do ano, Anotar gastos); a fatura/extrato aberto tem o seletor e as abas Resumo, Parcelas, Assinaturas e Transações no topo da tela. Divisão no celular mais curta: as pessoas lado a lado em cada área.
 - Layout (1ª rodada): no celular, tabelas largas (Divisão, dinheiro pessoal, contas cadastradas, rendas, Família, áreas) viram um bloco por linha, sem arrastar para o lado; títulos dos cards em cima da explicação; sub-menu quebra linha em vez de cortar; valores grandes não quebram; explicação do mês embaixo do seletor. No computador, a tabela da Divisão cabe sem rolar. Na Divisão, os números principais vêm primeiro e os primeiros passos depois da tabela.
 - O Painel da casa virou parte da Divisão do salário: primeiros passos no topo e “Gasto por área: compras de …” (com mês anterior, média e últimos meses) depois da tabela das %. Sem a “Sobra livre” duplicada.
 - Cada tela diz qual mês o seletor usa: “mês do pagamento” (Divisão, Contas, Renda) ou “mês das compras” (cartão e extrato).
