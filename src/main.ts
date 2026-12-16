@@ -18,6 +18,7 @@ import { houseOf } from './core/house.ts';
 import { isPersonal } from './core/personal.ts';
 import { autoLinkLoans } from './core/car.ts';
 import { placeStatement } from './core/build.ts';
+import { carryNotes, inferDueDate, inferHolders, isOpenFatura } from './core/openbill.ts';
 import { renderSetup, setupAction, setupFlush, setupImportedEarly, resumeSetup, resetSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
@@ -154,7 +155,7 @@ function selected(): Statement | undefined {
 
 function docTitle(s: Statement): string {
   // a fatura leva o mês das compras; o vencimento é no mês seguinte
-  const base = s.kind === 'fatura' ? `Fatura de ${monthLabel(s.period)}${s.dueDate ? ` (vence ${dateShort(s.dueDate)})` : ''}` : `Extrato ${s.startDate ? dateShort(s.startDate) : ''} – ${s.endDate ? dateBR(s.endDate) : ''}`;
+  const base = s.kind === 'fatura' ? `Fatura de ${monthLabel(s.period)}${s.dueDate ? ` (vence ${dateShort(s.dueDate)})` : ''}${isOpenFatura(s, today()) ? ' · aberta' : ''}` : `Extrato ${s.startDate ? dateShort(s.startDate) : ''} – ${s.endDate ? dateBR(s.endDate) : ''}`;
   // dois documentos iguais no nome (cartões de pessoas diferentes no mesmo mês): diz de quem é, ou quantos lançamentos tem
   const twin = data.statements.some((x) => x.id !== s.id && x.kind === s.kind && x.period === s.period && x.bank === s.bank);
   if (!twin) return base;
@@ -191,10 +192,17 @@ async function importFiles(files: File[]): Promise<void> {
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
         // a fatura de outra pessoa no mesmo mês é outro documento (não substitui a primeira)
-        const placed = placeStatement(data.statements, await importBytes(bytes, f.name, pdfjs));
+        const parsed = await importBytes(bytes, f.name, pdfjs);
+        // fatura aberta (OFX/CSV): vencimento e quem comprou vêm do histórico das faturas em PDF
+        parsed.dueDate = inferDueDate(data.statements, parsed);
+        const guessed = inferHolders(data.statements, parsed);
+        const placed = placeStatement(data.statements, parsed);
         const st = placed.st;
         const replaced = !!placed.replaces;
+        const old = replaced ? data.statements.find((s) => s.id === placed.replaces) : undefined;
+        if (old) data.notes = carryNotes(data.notes, old, st);
         data.statements = data.statements.filter((s) => s.id !== placed.replaces).concat(st);
+        if (guessed && !bulk) toast(`${plural(guessed, 'compra ganhou', 'compras ganharam')} o titular pelo histórico das faturas (o arquivo não diz quem comprou).`, 'info');
         lastId = st.id;
         months.add(st.period);
         if (replaced) updated++;
@@ -804,7 +812,10 @@ function pageHead(a: Analysis, extra = ''): string {
     s.kind === 'extrato' && s.startDate && s.endDate ? `${dateBR(s.startDate)} a ${dateBR(s.endDate)}` : '',
     plural(s.txs.length, 'lançamento'),
   ].filter(Boolean);
-  return `<div class="page-head"><div><h1>${esc(docTitle(s))}</h1><div class="meta">${esc(meta.join(' · '))} · <span title="${esc(s.fileName)}">${esc(s.fileName)}</span></div></div>${extra}</div>`;
+  const open = isOpenFatura(s, today())
+    ? `<div class="callout info open-bill"><span class="ico"></span><span><b>Fatura aberta</b>: compras até ${s.endDate ? dateBR(s.endDate) : 'a data do arquivo'}${s.dueDate ? `, vence ${dateBR(s.dueDate)}` : ''}. Até fechar, pode faltar compra. Exporte de novo quando quiser acompanhar (o arquivo novo substitui este) e, quando fechar, importe o PDF: ele substitui este e mantém suas anotações.${s.txs.some((t) => t.holder) ? ' Quem fez cada compra veio do histórico das faturas; confira em Transações.' : ''}</span></div>`
+    : '';
+  return `<div class="page-head"><div><h1>${esc(docTitle(s))}</h1><div class="meta">${esc(meta.join(' · '))} · <span title="${esc(s.fileName)}">${esc(s.fileName)}</span></div></div>${extra}</div>${open}`;
 }
 
 function kpi(label: string, value: string, sub = ''): string {
@@ -915,7 +926,9 @@ function closingCard(a: Analysis): string {
   }
   let warn = '';
   const prevImported = data.statements.some((s) => s.kind === 'fatura' && s.period === addMonths(a.st.period, -1));
-  if (p.previousBalance === undefined && !p.allocations.length && prevImported) {
+  if (isOpenFatura(a.st, today())) {
+    warn = `<p class="note">Fatura ainda aberta: o total a pagar aparece quando ela fechar e você importar o PDF.</p>`;
+  } else if (p.previousBalance === undefined && !p.allocations.length && prevImported) {
     warn = `<div class="callout info" style="margin-top:10px"><span class="ico">●</span><span>Este arquivo traz só as compras, sem o saldo da fatura anterior e sem os pagamentos, então o total a pagar não aparece aqui. O gasto do período acima está certo. Para o total exato, importe o PDF desta fatura.</span></div>`;
   } else if (p.previousBalance === undefined) {
     warn = `<div class="callout warn" style="margin-top:10px"><span class="ico">⚠</span><span>Não sei o saldo da fatura anterior, então não dá para separar o que foi pagamento dela e o que foi adiantamento${

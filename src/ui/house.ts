@@ -32,6 +32,7 @@ import { addLoanBill, incomeWhen, type IncomeWhen, targetsFromReal, billsView, e
 import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
+import { isOpenFatura } from '../core/openbill.ts';
 import { areaColor, personBars, stackedColumns, targetBars } from './charts.ts';
 import { fileConnected } from './datafile.ts';
 
@@ -534,7 +535,7 @@ export function renderBills(host: HouseHost): string {
     })),
     ...b.cards.map((c) => ({
       due: c.dueDate,
-      html: `<tr><td><div class="desc">Fatura do cartão${cardOwner(data, c.st)}</div><div class="muted small">compras de ${monthLabel(c.st.period)}${c.estimated ? ' · valor estimado' : ''}</div></td>
+      html: `<tr><td><div class="desc">Fatura do cartão${cardOwner(data, c.st)}</div><div class="muted small">compras de ${monthLabel(c.st.period)}${isOpenFatura(c.st, today()) ? ` · <b>aberta</b>: parcial, compras até ${c.st.endDate ? dateShort(c.st.endDate) : '?'}` : c.estimated ? ' · valor estimado' : ''}</div></td>
       <td data-label="Vence">${dateBR(c.dueDate)}</td><td class="num right" data-label="Previsto">${brl(c.due)}</td><td class="num right" data-label="Pago">${c.paid ? brl(c.paid) : '—'}</td><td class="bill-state-cell">${badge(STATE_BADGE[c.state], STATE_TEXT_BILL[c.state])}</td></tr>`,
     })),
   ]
@@ -803,7 +804,7 @@ export function renderPlan(host: HouseHost): string {
   const strip = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Depositar em ${monthLabel(month)}</div><div class="kpi-value num">${depRows.length ? brl(pv.depositTotal) : '—'}</div><div class="kpi-sub">${depRows.length ? depRows.map((r) => `${esc(r.name)} ${brl(r.deposit ?? 0)}`).join(' · ') : 'marque uma área como “de cada um” na tabela abaixo'}</div></div>
     <div class="card kpi"><div class="kpi-label">Contas a pagar</div><div class="kpi-value num">${brl(Math.max(0, p.bills.open))}</div><div class="kpi-sub">de ${brl(p.bills.total)} no mês · <button class="btn small" data-action="tab" data-value="contas">Ver contas</button></div></div>
-    <div class="card kpi"><div class="kpi-label">Cartão da casa</div><div class="kpi-value num">${p.card && ha.size ? brl(p.card.due) : brl(sum(p.bills.cards.map((c) => c.due)))}</div><div class="kpi-sub">${p.card && ha.size ? (p.card.over ? `<b class="lvl-text lvl-bad">${brl(p.card.over)} acima do teto</b> (${brl(p.card.ceiling)})` : `teto ${brl(p.card.ceiling)}`) : 'faturas que vencem no mês'}</div></div>
+    <div class="card kpi"><div class="kpi-label">Cartão da casa${p.bills.cards.some((c) => isOpenFatura(c.st, today())) ? ' <span class="badge info">aberta · parcial</span>' : ''}</div><div class="kpi-value num">${p.card && ha.size ? brl(p.card.due) : brl(sum(p.bills.cards.map((c) => c.due)))}</div><div class="kpi-sub">${p.card && ha.size ? (p.card.over ? `<b class="lvl-text lvl-bad">${brl(p.card.over)} acima do teto</b> (${brl(p.card.ceiling)})` : `teto ${brl(p.card.ceiling)}`) : 'faturas que vencem no mês'}</div></div>
     <div class="card kpi"><div class="kpi-label">${p.free >= 0 ? 'Livre' : 'Faltou'}</div><div class="kpi-value num">${brl(p.free)}</div><div class="kpi-sub">depois de contas, guardar e dinheiro pessoal</div></div>
   </div>`;
   return `${head}<div class="stack">${strip}${alertsHtml}${loanNote}${matrix}${pb.first}${pb.spend}${flow}${allowCard}</div>`;

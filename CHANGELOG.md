@@ -2,6 +2,8 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Fatura aberta (o Nubank só exporta OFX/CSV dela): o app completa o vencimento pelo histórico das faturas, põe o titular de cada compra quando o histórico deixa claro (parcela de compra já vista, loja de uma pessoa só), e marca a fatura como "aberta · parcial" no Resumo, nas Contas e na Divisão.
+- Exportar a fatura aberta de novo substitui a anterior; quando o PDF fechado chega, ele substitui o OFX/CSV e as anotações (pessoa, etiquetas, divisão) seguem a mesma compra, mesmo com a ordem e a descrição diferentes.
 - Orçamentos: no computador a tabela fica do tamanho do conteúdo (colunas juntas e barra de uso com largura fixa), em vez de esticar na tela toda.
 - Telas largas (monitor grande): o conteúdo usa a largura toda, sem as faixas vazias dos lados; só os textos longos têm largura limitada para ler bem.
 - Apagar tudo (e "Apagar tudo e começar de novo" na tela da senha) agora volta para a configuração inicial da casa, do primeiro passo, em vez de cair numa Divisão vazia.

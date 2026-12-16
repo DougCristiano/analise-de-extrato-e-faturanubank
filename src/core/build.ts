@@ -109,7 +109,8 @@ export function dateRange(txs: Tx[]): { startDate?: string; endDate?: string } {
  * atualizado (ex.: fatura aberta exportada de novo) e substitui o anterior.
  */
 export function placeStatement(existing: Statement[], st: Statement): { st: Statement; replaces?: string } {
-  const sig = (t: Tx) => `${t.date}|${t.amount}|${t.raw}`;
+  // data e valor (a descrição muda um pouco entre PDF, CSV e OFX do mesmo documento)
+  const sig = (t: Tx) => `${t.date}|${t.amount}`;
   const mine = new Set(st.txs.map(sig));
   const same = existing.filter((s) => s.id === st.id || s.id.startsWith(`${st.id}~`));
   for (const s of same) {

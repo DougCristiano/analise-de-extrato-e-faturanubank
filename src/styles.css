@@ -986,3 +986,4 @@ table.house-split td:first-child label.check { display: flex; margin-top: 3px; f
   table.budgets td.b-use, table.budgets th:last-child { width: 300px; }
 }
 @media (min-width: 601px) { .card:has(> .table-wrap > table.budgets) { width: fit-content; max-width: 100%; } }
+.open-bill { margin: -4px 0 16px; }
