@@ -732,6 +732,19 @@ function mergeNote(house: ReturnType<typeof houseOf>): string {
 /** arredonda para cima, em R$ 10 (sugestão de combinado) */
 const roundTen = (c: number) => Math.ceil(c / 1000) * 1000;
 /** Explicação recolhida: “Como funciona”, aberta só quando a pessoa quer ler. */
+/** bloco secundário que abre com um toque */
+const fold = (title: string, sub: string, html: string) =>
+  `<details class="fold"><summary><span class="fold-t">${title}</span><span class="fold-s">${sub}</span></summary><div class="fold-body">${html}</div></details>`;
+
+/** Saldo família numa tela própria (Análise). */
+export function renderFamilyMoney(host: HouseHost): string {
+  const data = host.data();
+  const month = host.month();
+  const head = `<div class="page-head"><div><h1>Saldo família</h1><div class="meta">O extrato da conta da casa: quem colocou dinheiro, para onde saiu e se o saldo cobre a fatura e as contas.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  const card = month ? familyCard(data, month) : '';
+  return `${head}<div class="stack">${card || `<section class="card"><p class="muted">Importe o extrato da conta da casa (OFX ou PDF do Nubank) para ver quem colocou dinheiro no saldo e para onde ele saiu.</p><p><button class="btn primary" data-action="import">Importar extrato</button></p></section>`}</div>`;
+}
+
 const howTo = (html: string) => `<details class="how"><summary>Como funciona</summary><p class="note">${html}</p></details>`;
 /** 12.5 → "12,5" */
 const fmtPct = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
@@ -929,7 +942,16 @@ export function renderPlan(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Cartão da casa${p.bills.cards.some((c) => isOpenFatura(c.st, today())) ? ' <span class="badge info">aberta · parcial</span>' : ''}</div><div class="kpi-value num">${p.card && ha.size ? brl(p.card.due) : brl(sum(p.bills.cards.map((c) => c.due)))}</div><div class="kpi-sub">${p.card && ha.size ? (p.card.over ? `<b class="lvl-text lvl-bad">${brl(p.card.over)} acima do teto</b> (${brl(p.card.ceiling)})` : `teto ${brl(p.card.ceiling)}`) : 'faturas que vencem no mês'}</div></div>
     <div class="card kpi"><div class="kpi-label">${p.free >= 0 ? 'Livre' : 'Faltou'}</div><div class="kpi-value num">${brl(p.free)}</div><div class="kpi-sub">depois de contas, guardar e dinheiro pessoal</div></div>
   </div>`;
-  return `${head}<div class="stack">${strip}${alertsHtml}${loanNote}${cardRoomCard(data, month)}${matrix}${salaryDayCard(data, month)}${pb.first}${pb.spend}${flow}${familyCard(data, month)}${allowCard}</div>`;
+  // o essencial à vista; o resto abre com um toque (nada some, só fica guardado)
+  const room = cardRoom(data, month, today(), rules(data));
+  const folds = [
+    room ? fold('Quanto ainda dá para passar no cartão', `${room.left >= 0 ? 'ainda' : 'passou'} ${brl(Math.abs(room.left))} · compras de ${monthLabel(month)}`, cardRoomCard(data, month)) : '',
+    pb.spend ? fold('Gasto por área', `compras de ${monthLabel(month)}`, pb.spend) : '',
+    fold('Do salário ao livre', `${p.free >= 0 ? 'livre' : 'faltou'} ${brl(Math.abs(p.free))}`, flow),
+    fold('Dinheiro pessoal e cartão da casa', pv.depositTotal ? `depositar ${brl(pv.depositTotal)}` : 'quanto cada um pode gastar', allowCard),
+  ].join('');
+  const famLink = familyFlow(data, month, rules(data)).docs.length ? `<p class="note center"><button class="btn small ghost" data-action="tab" data-value="saldo">Ver o saldo família: quem colocou e para onde saiu</button></p>` : '';
+  return `${head}<div class="stack">${strip}${alertsHtml}${loanNote}${pb.first}${matrix}${salaryDayCard(data, month)}<div class="folds">${folds}</div>${famLink}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1258,7 +1280,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       return done(host);
     }
     case 'bill-mark': {
-      const month = host.month();
+      const month = el.dataset.month ?? host.month();
       if (!month) return true;
       const house = ensureHouse(data);
       const row = ((house.billPaid ??= {})[month] ??= {});

@@ -11,7 +11,8 @@ import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
-import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, houseMoneyConfig, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
+import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, houseMoneyConfig, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderFamilyMoney, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
+import { PLUS_ICON, renderToday, TODAY_ICON } from './ui/today.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { houseOf } from './core/house.ts';
@@ -31,9 +32,11 @@ import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/up
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
-type Tab = 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras' | 'aba' | 'setup';
+type Tab = 'hoje' | 'saldo' | 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras' | 'aba' | 'setup';
 
 const TAB_LABELS: Record<Tab, string> = {
+  hoje: 'Hoje',
+  saldo: 'Saldo família',
   casa: "Divisão do salário",
   ano: 'Visão do ano',
   explorar: 'Explorar gastos',
@@ -79,7 +82,7 @@ let data: AppData = vaultDetect() ? emptyData() : loadData();
 const prefs = loadPrefs();
 let selectedId: string | undefined = prefs.selectedId;
 // o painel da casa é a tela inicial (quem parou no antigo Início volta para ele)
-let tab: Tab = (prefs.tab as Tab) in TAB_LABELS && prefs.tab !== 'inicio' && prefs.tab !== 'setup' ? (prefs.tab as Tab) : 'plano';
+let tab: Tab = (prefs.tab as Tab) in TAB_LABELS && prefs.tab !== 'inicio' && prefs.tab !== 'setup' ? (prefs.tab as Tab) : 'hoje';
 // casa nova (sem nada): começa pela configuração guiada
 if (!vaultDetect() && shouldSetup(data)) {
   tab = 'setup';
@@ -265,6 +268,8 @@ const ICON_THEME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
 
 const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV_ICONS: Record<Tab, string> = {
+  hoje: TODAY_ICON,
+  saldo: svg('<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/>'),
   casa: HOUSE_ICON,
   ano: YEAR_ICON,
   explorar: EXPLORE_ICON,
@@ -293,23 +298,23 @@ const NAV_ICONS: Record<Tab, string> = {
 };
 const DOC_TABS: Tab[] = ['resumo', 'parcelas', 'assinaturas', 'transacoes'];
 
-/** As 5 seções do menu: cada tela pertence a uma; só as telas da seção aberta aparecem no menu. */
-type Section = 'salario' | 'gastos' | 'contas' | 'guardado' | 'config';
+/** As 4 seções do menu: cada tela pertence a uma; só as telas da seção aberta aparecem no menu. */
+type Section = 'hoje' | 'mes' | 'analise' | 'ajustes';
+const GEAR_ICON = svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>');
 const SECTIONS: { id: Section; label: string; icon: string; tabs: Tab[] }[] = [
-  { id: 'salario', label: 'Salário', icon: PLAN_ICON, tabs: ['plano', 'renda', 'areas', 'area', 'orcamentos'] },
-  { id: 'gastos', label: 'Cartão e extrato', icon: EXPLORE_ICON, tabs: ['resumo', 'parcelas', 'assinaturas', 'transacoes', 'explorar', 'ano', 'inicio', 'lancamentos'] },
-  { id: 'contas', label: 'Contas', icon: BILLS_ICON, tabs: ['contas', 'projecao'] },
-  { id: 'guardado', label: 'Guardado e abas', icon: SAVE_ICON, tabs: ['guardado', 'metas', 'carro', 'aba'] },
-  { id: 'config', label: 'Configurações', icon: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'), tabs: ['familia', 'regras', 'historico', 'assistente', 'setup'] },
+  { id: 'hoje', label: 'Hoje', icon: TODAY_ICON, tabs: ['hoje', 'lancamentos'] },
+  { id: 'mes', label: 'Mês', icon: PLAN_ICON, tabs: ['plano', 'contas', 'renda', 'guardado', 'metas', 'orcamentos', 'projecao', 'area'] },
+  { id: 'analise', label: 'Análise', icon: EXPLORE_ICON, tabs: ['resumo', 'parcelas', 'assinaturas', 'transacoes', 'inicio', 'explorar', 'ano', 'saldo', 'carro', 'aba'] },
+  { id: 'ajustes', label: 'Ajustes', icon: GEAR_ICON, tabs: ['familia', 'areas', 'regras', 'historico', 'assistente', 'setup'] },
 ];
 /** nome curto na barra de baixo do celular */
-const SHORT_SECTION: Record<Section, string> = { salario: 'Salário', gastos: 'Cartão', contas: 'Contas', guardado: 'Guardado', config: 'Ajustes' };
-const sectionOf = (t: Tab): Section => SECTIONS.find((s) => s.tabs.includes(t))?.id ?? 'salario';
+const SHORT_SECTION: Record<Section, string> = { hoje: 'Hoje', mes: 'Mês', analise: 'Análise', ajustes: 'Ajustes' };
+const sectionOf = (t: Tab): Section => SECTIONS.find((s) => s.tabs.includes(t))?.id ?? 'hoje';
 /** última tela aberta em cada seção (voltar à seção abre onde parou) */
 const lastInSection: Partial<Record<Section, Tab>> = {};
 
 /** Telas que a pessoa pode tirar do menu (Configurações → Telas do menu). O carro só aparece se existe ou não foi escondido. */
-const OPTIONAL_TABS: Tab[] = ['guardado', 'carro', 'familia', 'lancamentos', 'ano', 'explorar', 'projecao', 'inicio', 'orcamentos', 'metas', 'assistente'];
+const OPTIONAL_TABS: Tab[] = ['saldo', 'guardado', 'carro', 'familia', 'lancamentos', 'ano', 'explorar', 'projecao', 'inicio', 'orcamentos', 'metas', 'assistente'];
 function tabHidden(t: Tab): boolean {
   if (t === tab) return false;
   if (t === 'carro' && (data.cars ?? []).length) return false;
@@ -373,17 +378,16 @@ function render(): void {
   const sec = sectionOf(tab);
   lastInSection[sec] = tab;
   const subNav =
-    sec === 'salario'
-      ? `${navItem('plano')}${navItem('renda')}${navItem('areas')}${navItem('orcamentos')}`
-      : sec === 'gastos'
-        ? `${navItem('inicio')}${docNav}${navItem('explorar')}${navItem('ano')}${navItem('lancamentos')}`
-        : sec === 'contas'
-          ? `${navItem('contas')}${navItem('projecao')}`
-          : sec === 'guardado'
-            ? `${navItem('guardado')}${navItem('metas')}${navItem('carro')}<div class="nav-title">Minhas abas</div>${trackNav(data, tab)}`
-            : `${navItem('familia')}${navItem('regras')}${navItem('historico')}${navItem('assistente')}${navItem('setup')}`;
+    sec === 'hoje'
+      ? `${navItem('hoje')}${navItem('lancamentos')}`
+      : sec === 'mes'
+        ? `${navItem('plano')}${navItem('contas')}${navItem('renda')}${navItem('guardado')}${navItem('metas')}${navItem('orcamentos')}${navItem('projecao')}`
+        : sec === 'analise'
+          ? `${navItem('inicio')}${docNav}${navItem('explorar')}${navItem('ano')}${navItem('saldo')}${navItem('carro')}${trackNav(data, tab)}`
+          : `${navItem('familia')}${navItem('areas')}${navItem('regras')}${navItem('historico')}${navItem('assistente')}${navItem('setup')}`;
   // menu no topo: marca, as 5 seções e as ações numa linha; as telas da seção aberta na linha de baixo
   const secLabel = SECTIONS.find((x) => x.id === sec)?.label ?? '';
+  const tabBtns = SECTIONS.map((x) => `<button class="tab-btn" data-action="section" data-value="${x.id}" aria-current="${x.id === sec ? 'page' : 'false'}">${x.icon}<span>${SHORT_SECTION[x.id]}</span></button>`);
   const side = `<header class="topbar">
     <div class="top-row">
       <div class="brand">${ICON_LOGO}<span>Raio-X da Fatura</span></div>
@@ -391,15 +395,16 @@ function render(): void {
       <div class="top-actions">
         <span class="top-safe" title="${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste aparelho: nada é enviado'}">${ICON_LOCK}<span class="top-safe-label">${vaultEnabled() ? 'Protegido' : 'Só neste aparelho'}</span></span>
         ${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}
-        <button class="btn small primary top-import" data-action="import" title="Importar faturas e extratos">${ICON_UPLOAD}<span>Importar</span></button>
+        <button class="btn small primary top-add" data-action="quick-add" title="Anotar um gasto (tecla N)">${PLUS_ICON}<span>Anotar</span></button>
+        <button class="btn small top-import" data-action="import" title="Importar faturas e extratos">${ICON_UPLOAD}<span>Importar</span></button>
         <button class="btn icon small side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
       </div>
     </div>
     <nav class="top-sub nav-sub" aria-label="${esc(secLabel)}">${subNav}</nav>
   </header>
-  <nav class="tabbar" aria-label="Seções">${SECTIONS.map((x) => `<button class="tab-btn" data-action="section" data-value="${x.id}" aria-current="${x.id === sec ? 'page' : 'false'}">${x.icon}<span>${SHORT_SECTION[x.id]}</span></button>`).join('')}</nav>`;
+  <nav class="tabbar" aria-label="Seções">${tabBtns.slice(0, 2).join('')}<button class="tab-btn tab-add" data-action="quick-add" aria-label="Anotar um gasto"><span class="tab-add-dot">${PLUS_ICON}</span><span>Anotar</span></button>${tabBtns.slice(2).join('')}</nav>`;
 
-  app.innerHTML = `<div class="shell top">${side}<main>${storageBanner(data, tab === 'plano')}${docBar}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
+  app.innerHTML = `<div class="shell top">${side}<main>${storageBanner(data, tab === 'hoje')}${docBar}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
   markWideTables();
   persist();
 }
@@ -441,6 +446,8 @@ function emptyState(): string {
 }
 
 function renderTab(st: Statement | undefined): string {
+  if (tab === 'hoje') return renderToday(host, today());
+  if (tab === 'saldo') return renderFamilyMoney(host);
   if (tab === 'casa') return renderHouse(host);
   if (tab === 'ano') return renderYear(host);
   if (tab === 'explorar') return renderExplore(host);
@@ -504,6 +511,7 @@ function monthHint(): string {
   if (!monthSel) return '';
   if (CASH_TABS.includes(tab)) return `mês do pagamento: o salário de ${monthLabel(monthSel)} paga as contas e a fatura que vencem nele (compras de ${monthLabel(addMonths(monthSel, -1))})`;
   if (tab === 'projecao') return `projeção a partir de ${monthLabel(monthSel)}`;
+  if (tab === 'saldo') return `extrato da conta da casa em ${monthLabel(monthSel)}`;
   return `mês das compras: a fatura dessas compras vence em ${monthLabel(addMonths(monthSel, 1))}`;
 }
 
@@ -1361,7 +1369,7 @@ app.addEventListener('click', async (e) => {
     case 'section': {
       const x = SECTIONS.find((s) => s.id === value);
       if (!x) break;
-      const first = x.id === 'gastos' ? (selected() ? 'resumo' : 'explorar') : x.tabs[0];
+      const first = x.id === 'analise' ? (selected() ? 'resumo' : 'explorar') : x.tabs[0];
       const last = lastInSection[x.id];
       tab = last && !(DOC_TABS.includes(last) && !selected()) && !(data.hiddenTabs ?? []).includes(last) ? last : first;
       rulesDraft = null;
@@ -1369,6 +1377,14 @@ app.addEventListener('click', async (e) => {
       window.scrollTo(0, 0);
       break;
     }
+    case 'quick-add':
+      if (!document.getElementById('q-text')) {
+        tab = 'hoje';
+        render();
+      }
+      document.querySelector('.hj-quick, .quick-card, #q-text')?.scrollIntoView({ block: 'center' });
+      focusQuick();
+      break;
     case 'tab':
       tab = value as Tab;
       rulesDraft = null;
@@ -1872,7 +1888,7 @@ window.addEventListener('keydown', (e) => {
   if (!quickShortcut(e) || document.querySelector('dialog[open]')) return;
   e.preventDefault();
   if (!document.getElementById('q-text')) {
-    tab = 'lancamentos';
+    tab = 'hoje';
     render();
     window.scrollTo(0, 0);
   }

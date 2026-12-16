@@ -2,6 +2,11 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Nova tela **Hoje** (abre o app): quanto ainda dá para gastar no cartão (e quanto cada pessoa ainda pode), anotar gasto ou entrada, contas que vencem nos próximos 10 dias com botão “Paguei”, progresso do dia do salário e os últimos gastos com nomes curtos.
+- Menu enxuto em 4 seções: **Hoje**, **Mês** (divisão, contas, renda, guardado, objetivos, orçamentos, próximos meses), **Análise** (fatura/extrato, resumo, explorar, ano, saldo família, carro, abas) e **Ajustes** (família, áreas, dados, arquivos, assistente, configurar). Nenhuma tela saiu do app.
+- Botão **Anotar** sempre à mão: no meio da barra de baixo no celular e no topo no PC (tecla N continua).
+- Divisão do salário mais leve: o essencial à vista; cartão, gasto por área, do salário ao livre e dinheiro pessoal ficam em blocos que abrem com um toque. Saldo família ganhou tela própria em Análise.
+
 - Correções da rodada de testes: R$ 0,01 de teste do banco fica fora de tudo; quem gasta o pessoal no cartão da casa não aparece mais com "depositar" (o dinheiro fica no saldo para a fatura); conta que vem no cartão e ainda não caiu fica reservada no "ainda dá para passar"; quem tem renda e não colocou nada aparece com R$ 0,00 no saldo família; aviso também para Pix recebido de alguém cadastrado só com o primeiro nome; área "da casa / de cada um" num seletor (em vez de uma caixinha que parecia marcada); conta variável sem histórico compara com o previsto, não com "a média"; layout do celular no limite do cartão.
 - "Ainda dá para passar no cartão": na Divisão, o teto do cartão menos as compras do mês nos cartões da casa (com a fatura aberta importada), e quanto falta do pessoal de quem gasta no cartão.
 - Dia do salário: lista na ordem (investimento de cada um, pessoal de quem paga no débito, contas, reserva da fatura), que fica "feita" sozinha pelo extrato ou à mão; investir primeiro ou no fim do mês.
