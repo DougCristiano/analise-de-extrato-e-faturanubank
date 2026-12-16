@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Contas da casa: resumo no topo (falta pagar, renda do mês, sobra depois das contas), aviso com atalho para meses anteriores com contas sem pagamento, vencimento empurrado explicado (“dia 10 cai no sábado: próximo dia útil”), “Quem paga” e “vem no cartão” já no cadastro de conta nova, explicações em “Como funciona”.
 - Resumo de cada fatura/extrato mostra quanto é da casa e quanto é pessoal de cada pessoa (com “ver” que abre as transações filtradas) e compara a fatura da casa com o teto; filtro “Só da casa / Só pessoal” em Transações.
 - Conta marcada “vem no cartão” não soma de novo nas contas do mês (já está na fatura); aviso quando falta dinheiro no mês; total da divisão mostra 100% com a parte sem área.
 - Divisão do salário abre com 4 números do mês (depositar, contas a pagar, cartão × teto, livre) e os avisos do mês; explicações recolhidas em “Como funciona”; tela escondida não reabre pela seção.

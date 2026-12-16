@@ -5,7 +5,7 @@ import { parseRules } from '../core/categories.ts';
 import { isHouseDoc, personalCats, personalTxs, personalView } from '../core/personal.ts';
 import { autoAllowances, splitView } from '../core/split.ts';
 import { personName } from '../core/people.ts';
-import { parseWhen, whenLabel } from '../core/businessday.ts';
+import { expectedDate, parseWhen, whenLabel } from '../core/businessday.ts';
 import { whenSelect } from './when.ts';
 import { brl, dateBR, dateShort, monthLabel, pct, plural } from '../core/format.ts';
 import {
@@ -413,6 +413,16 @@ export function renderIncome(host: HouseHost): string {
 // Contas da casa
 // ---------------------------------------------------------------------------
 
+/** "dia 7 cai no sábado: passa para o próximo dia útil" quando o vencimento foi empurrado. */
+function rolled(month: string, bill: { day?: number; dayRule?: string }, due: string | undefined): string {
+  if (!due || !bill.day || bill.dayRule) return '';
+  const fixed = expectedDate(month, bill.day);
+  if (!fixed || fixed === due) return '';
+  const wd = new Date(`${fixed}T12:00:00`).getDay();
+  const why = wd === 6 ? 'cai no sábado' : wd === 0 ? 'cai no domingo' : 'é feriado';
+  return `<div class="muted small">dia ${Number(fixed.slice(8))} ${why}: próximo dia útil</div>`;
+}
+
 export function renderBills(host: HouseHost): string {
   const data = host.data();
   const month = host.month();
@@ -440,9 +450,11 @@ export function renderBills(host: HouseHost): string {
     <label>Trecho no extrato<input type="text" id="bill-match" placeholder="ex.: ENEL" maxlength="80"></label>
     <label>Vale de <span class="muted small">(opcional)</span><input type="month" id="bill-from"></label>
     <label>Até <span class="muted small">(opcional)</span><input type="month" id="bill-until"></label>
+    <label>Quem paga<select id="bill-payer"><option value="">A casa</option>${(data.people ?? []).map((x) => `<option value="${esc(x.id)}">Pessoal de ${esc(x.name)}</option>`).join('')}</select></label>
+    <label class="check"><input type="checkbox" id="bill-oncard"> vem no cartão</label>
     <div class="row-actions"><button class="btn primary" data-action="bill-add">Adicionar</button></div></div>`;
   const setup = `<section class="card"><header><h2>Contas cadastradas</h2></header>${list}<h3 class="sub-h">Nova conta</h3>${form}
-    <p class="note">“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. Sem trecho (nem loja), a conta não fica “paga” sozinha: use “Marcar paga”. “Quem paga”: conta pessoal (academia, plano) sai do dinheiro pessoal da pessoa escolhida, não da casa. “Vem no cartão”: entra no teto do cartão da casa. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.</p></section>`;
+    ${howTo(`“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. Sem trecho (nem loja), a conta não fica “paga” sozinha: use “Marcar paga”. “Quem paga”: conta pessoal (academia, plano) sai do dinheiro pessoal da pessoa escolhida, não da casa. “Vem no cartão”: entra no teto do cartão da casa. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.<br>Vencimento no fim de semana ou feriado passa para o próximo dia útil (como o banco faz).`)}</section>`;
   if (!month) return `${head}<div class="stack">${setup}</div>`;
   const b = billsView(data, month, today(), rl);
   const markBtn = (r: (typeof b.rows)[number]) =>
@@ -456,7 +468,7 @@ export function renderBills(host: HouseHost): string {
     ...b.rows.map((r) => ({
       due: r.dueDate ?? '9999',
       html: `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
-      <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}</td><td class="num right" data-label="Previsto">${brl(r.bill.amount)}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
+      <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}${rolled(month, r.bill, r.dueDate)}</td><td class="num right" data-label="Previsto">${brl(r.bill.amount)}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
       <td class="bill-state-cell">${r.bill.onCard ? `${badge('muted', 'vem na fatura do cartão')}<div class="muted small">não soma de novo: já está na fatura</div>` : `<div class="bill-state">${billBadge(r.state, !!r.bill.created && month < r.bill.created)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}`}</td></tr>`,
     })),
     ...b.cards.map((c) => ({
@@ -467,6 +479,21 @@ export function renderBills(host: HouseHost): string {
   ]
     .sort((x, y) => (x.due < y.due ? -1 : x.due > y.due ? 1 : 0))
     .map((x) => x.html);
+  const inc = houseView(data, month, rl).income;
+  const lateBefore = Array.from({ length: 6 }, (_, k) => addMonths(month, -(k + 1)))
+    .map((m) => {
+      const v = billsView(data, m, today(), rl);
+      const late = [...v.rows.filter((r) => !r.bill.onCard && (r.state === 'atrasada' || (r.state === 'sem extrato' && !(r.bill.created && m < r.bill.created)))), ...v.cards.filter((c) => c.state === 'atrasada')];
+      return { m, n: late.length };
+    })
+    // só meses que já têm documentos (antes do primeiro, não dá para saber o que foi pago)
+    .filter((x) => x.n && data.statements.some((st) => st.period <= x.m));
+  const strip = `<div class="grid kpis">
+    <div class="card kpi"><div class="kpi-label">Falta pagar em ${monthLabel(month)}</div><div class="kpi-value num">${brl(Math.max(0, b.open))}</div><div class="kpi-sub">${brl(b.paid)} pagos de ${brl(b.total)}</div></div>
+    <div class="card kpi"><div class="kpi-label">Renda do mês</div><div class="kpi-value num">${brl(inc.total)}</div><div class="kpi-sub">${inc.pending ? `${brl(inc.pending)} ainda não caiu` : 'tudo recebido'} · <button class="btn small" data-action="tab" data-value="renda">Ver renda</button></div></div>
+    <div class="card kpi"><div class="kpi-label">Sobra depois das contas</div><div class="kpi-value num">${brl(inc.total - b.total)}</div><div class="kpi-sub">renda − contas e faturas do mês (sem guardar nem pessoal: isso fica na <button class="btn small" data-action="tab" data-value="plano">Divisão</button>)</div></div>
+  </div>
+  ${lateBefore.length ? callout('warn', `Contas de meses anteriores sem pagamento encontrado: ${lateBefore.map((x) => `<button class="btn small" data-action="month" data-value="${x.m}">${monthLabel(x.m)} (${x.n})</button>`).join(' ')}`) : ''}`;
   const monthCard = `<section class="card"><header><h2>Vencem em ${monthLabel(month)}</h2><span class="sub"><b class="num">${brl(b.paid)}</b> pagos de <b class="num">${brl(b.total)}</b>${b.open > 0 ? ` · falta ${brl(b.open)}` : ''}</span></header>
     ${rows.length ? `<div class="table-wrap"><table class="data house-bills"><thead><tr><th>Conta</th><th>Vence</th><th class="right">Previsto</th><th class="right">Pago</th><th>Situação</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="muted">Nada vence neste mês.</p>'}
     ${b.missingCard ? callout('warn', `A fatura do cartão que vence em ${monthLabel(month)} (compras de ${monthLabel(addMonths(month, -1))}) ainda não foi importada, por isso não está nas contas deste mês. <button class="btn small primary" data-action="import">Importar</button>`) : ''}
@@ -479,7 +506,7 @@ export function renderBills(host: HouseHost): string {
         )
         .join('')}</ul></section>`
     : '';
-  return `${head}<div class="stack">${monthCard}${sugCard}${setup}</div>`;
+  return `${head}<div class="stack">${strip}${monthCard}${sugCard}${setup}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -957,7 +984,9 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       const from = /^\d{4}-\d{2}$/.test(val('bill-from')) ? val('bill-from') : '';
       const until = /^\d{4}-\d{2}$/.test(val('bill-until')) ? val('bill-until') : '';
       if (from && until && from > until) return fail('O “até” está antes do “vale de”.');
-      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...when, ...(match ? { match } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}) });
+      const payer = (data.people ?? []).some((x) => x.id === val('bill-payer')) ? val('bill-payer') : '';
+      const onCard = (document.getElementById('bill-oncard') as HTMLInputElement | null)?.checked;
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...when, ...(match ? { match } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}), ...(payer ? { payer } : {}), ...(onCard ? { onCard: true } : {}) });
       toast(`Conta “${name}” adicionada${from || until ? ` (vale ${from ? `de ${monthLabel(from)}` : ''}${until ? ` até ${monthLabel(until)}` : ''})` : ''}.`);
       return done(host);
     }
