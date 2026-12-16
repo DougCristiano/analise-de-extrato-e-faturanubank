@@ -10,6 +10,7 @@ import { whenSelect } from './when.ts';
 import { brl, dateBR, dateShort, monthLabel, pct, plural } from '../core/format.ts';
 import {
   areaOf,
+  billMatches,
   ensureHouse,
   fixedCats,
   houseOf,
@@ -54,7 +55,7 @@ export const PLAN_ICON = svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.
 export const SAVE_ICON = svg('<path d="M5 11a7 7 0 0 1 13-3.5h2v4h-1.5A7 7 0 0 1 15 17v3h-3v-2h-2v2H7v-3.5A7 7 0 0 1 5 11z"/><circle cx="15" cy="10" r="1"/>');
 
 /** Telas que usam o mês do pagamento (o seletor oferece também o mês seguinte). */
-export const CASH_TABS = ['contas', 'plano'];
+export const CASH_TABS = ['contas', 'plano', 'renda'];
 
 const ui = { area: '' };
 
@@ -419,7 +420,11 @@ function rolled(month: string, bill: { day?: number; dayRule?: string }, due: st
   const fixed = expectedDate(month, bill.day);
   if (!fixed || fixed === due) return '';
   const wd = new Date(`${fixed}T12:00:00`).getDay();
-  const why = wd === 6 ? 'cai no sábado' : wd === 0 ? 'cai no domingo' : 'é feriado';
+  const weekend = wd === 6 || wd === 0;
+  const nextMon = new Date(`${fixed}T12:00:00`);
+  nextMon.setDate(nextMon.getDate() + (wd === 6 ? 2 : 1));
+  const monIso = `${nextMon.getFullYear()}-${String(nextMon.getMonth() + 1).padStart(2, '0')}-${String(nextMon.getDate()).padStart(2, '0')}`;
+  const why = weekend ? `cai no ${wd === 6 ? 'sábado' : 'domingo'}${due > monIso ? ' e a segunda é feriado' : ''}` : 'é feriado';
   return `<div class="muted small">dia ${Number(fixed.slice(8))} ${why}: próximo dia útil</div>`;
 }
 
@@ -463,13 +468,21 @@ export function renderBills(host: HouseHost): string {
       : r.state === 'paga'
         ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>`
         : `<button class="btn small${r.state === 'atrasada' || (r.state === 'sem extrato' && !(r.bill.created && month < r.bill.created)) ? ' primary' : ''}" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`;
+  // conta que vem no cartão: procura na fatura da casa que vence neste mês
+  const cardTxs = b.cards.flatMap((c) => personalTxs(data, c.st.period, rl).filter((t) => t.st.id === c.st.id).map((t) => t.tx));
+  const onCardState = (bill: (typeof b.rows)[number]['bill']) => {
+    const hit = cardTxs.filter((t) => billMatches(bill, t));
+    if (hit.length) return `${badge('good', 'achada na fatura')}<div class="muted small">${hit.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')} · já soma na fatura</div>`;
+    if (b.cards.length) return `${badge('warn', 'não achei na fatura')}<div class="muted small">deveria vir na fatura deste mês; não soma de novo aqui. Confira o “Trecho no extrato” (ex.: nome da loja) em Contas cadastradas.</div>`;
+    return `${badge('muted', 'vem na fatura do cartão')}<div class="muted small">a fatura que vence neste mês ainda não foi importada; o valor entra junto com ela</div>`;
+  };
   // tudo pelo vencimento; sem dia vai para o fim
   const rows = [
     ...b.rows.map((r) => ({
       due: r.dueDate ?? '9999',
-      html: `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
+      html: `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.bill.onCard ? '' : ''}${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
       <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}${rolled(month, r.bill, r.dueDate)}</td><td class="num right" data-label="Previsto">${brl(r.bill.amount)}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
-      <td class="bill-state-cell">${r.bill.onCard ? `${badge('muted', 'vem na fatura do cartão')}<div class="muted small">não soma de novo: já está na fatura</div>` : `<div class="bill-state">${billBadge(r.state, !!r.bill.created && month < r.bill.created)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}`}</td></tr>`,
+      <td class="bill-state-cell">${r.bill.onCard ? onCardState(r.bill) : `<div class="bill-state">${billBadge(r.state, !!r.bill.created && month < r.bill.created)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}`}</td></tr>`,
     })),
     ...b.cards.map((c) => ({
       due: c.dueDate,
@@ -669,6 +682,8 @@ export function renderPlan(host: HouseHost): string {
     : `<p class="muted small">${ha.size || !Object.keys(data.owners ?? {}).length ? 'Nenhuma fatura da casa com compras neste mês.' : 'Marque em Família de quem são o cartão e a conta da casa para ver a fatura separada.'}</p>`;
   const ceilingHtml = sv.ceiling
     ? `<div><h3 class="sub-h">Teto do cartão: ${brl(sv.ceiling)}</h3><ul class="list">${sv.ceilingItems.map((i) => `<li class="rcv-person"><span>${esc(i.label)}</span><span class="num">${brl(i.value)}</span></li>`).join('')}</ul>${
+        !house.cardExtra ? '<p class="muted small">O teto ainda não tem o mercado, a farmácia e outros gastos da casa feitos no cartão: sem isso a fatura quase sempre passa. Preencha “Outros gastos da casa no cartão” em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p>' : ''
+      }${
         !ha.size
           ? '<p class="muted small">Marque em Família de quem é o cartão da casa para comparar o teto com a fatura.</p>'
           : p.card
@@ -1317,6 +1332,7 @@ export function docSplitCard(data: AppData, st: Statement): string {
       teto = total > sv.ceiling
         ? callout('bad', `Esta fatura tem ${brl(total)} em compras: <b>${brl(total - sv.ceiling)} acima do teto</b> do cartão da casa (${brl(sv.ceiling)}).`)
         : callout('good', `Dentro do teto do cartão da casa: ${brl(total)} de ${brl(sv.ceiling)}.`);
+    if (sv.ceiling && !houseOf(data).cardExtra) teto += '<p class="muted small">O teto ainda não inclui mercado, farmácia e outros gastos da casa no cartão: preencha “Outros gastos da casa no cartão” em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p>';
   }
   return `<section class="card"><header><h2>Da casa × pessoal</h2><span class="sub">pelas áreas “de cada um” e pelo que foi marcado em cada lançamento</span></header>
     <ul class="list">${lines}</ul>${teto}

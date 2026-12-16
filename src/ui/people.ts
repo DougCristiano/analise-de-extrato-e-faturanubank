@@ -84,7 +84,7 @@ function docsTable(data: AppData, host: FamilyHost): string {
   if (!sts.length) return '<p class="muted">Importe faturas e extratos para dizer de quem é cada um.</p>';
   return `<div class="table-wrap"><table class="data fam-docs"><thead><tr><th>Documento</th><th>De quem é</th></tr></thead><tbody>${sts
     .map(
-      (s) => `<tr><td><div class="desc">${esc(host.docTitle(s.id))}</div><div class="muted small">${s.kind === 'fatura' ? 'de quem é este cartão (compras sem nome reconhecido ficam com essa pessoa)' : 'de quem é esta conta (as entradas viram renda dessa pessoa)'}</div></td><td>${ownerSelect(data, s.id)}</td></tr>`,
+      (s) => `<tr><td><div class="desc">${esc(host.docTitle(s.id))}</div><div class="muted small">arquivo ${esc(s.fileName)} · ${s.txs.length} lançamentos · ${s.kind === 'fatura' ? 'de quem é este cartão (compras sem nome reconhecido ficam com essa pessoa)' : 'de quem é esta conta (as entradas viram renda dessa pessoa)'}</div></td><td>${ownerSelect(data, s.id)}</td></tr>`,
     )
     .join('')}</tbody></table></div>`;
 }

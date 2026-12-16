@@ -321,7 +321,7 @@ function render(): void {
   current = st ? analyze(st, { data }) : null;
   if (current && tab === 'parcelas' && st!.kind === 'extrato') tab = 'resumo';
   const periods = pickerPeriods();
-  if (!monthSel || !periods.includes(monthSel)) monthSel = monthPeriods(data)[0] ?? periods[0];
+  if (!monthSel || !periods.includes(monthSel)) monthSel = monthPeriods(data)[0] ?? (periods.includes(today().slice(0, 7)) ? today().slice(0, 7) : periods[0]);
 
   const docOptions = sortedStatements()
     .map((s) => `<option value="${esc(s.id)}"${s.id === st?.id ? ' selected' : ''}>${esc(docTitle(s))} · ${esc(bankLabel(s))}</option>`)
@@ -1298,7 +1298,10 @@ app.addEventListener('click', async (e) => {
     case 'doc-scope': {
       // do card “Da casa × pessoal”: abre as transações do documento filtradas
       resetFilters();
-      const [scope, person] = value.split(':');
+      // ids de pessoa têm “:” (p:xxx): só o primeiro separa escopo e pessoa
+      const i = value.indexOf(':');
+      const scope = i < 0 ? value : value.slice(0, i);
+      const person = i < 0 ? '' : value.slice(i + 1);
       filters.scope = scope;
       if (person) filters.person = person;
       tab = 'transacoes';

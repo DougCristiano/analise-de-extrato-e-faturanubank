@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Correções do teste: “ver” do pessoal agora filtra a pessoa; sem documentos, as telas abrem no mês de hoje; Renda segue o mês escolhido; conta “vem no cartão” diz se foi achada na fatura do mês; aviso quando o teto do cartão não tem os outros gastos da casa; vencimento explica feriado depois do fim de semana; Família mostra arquivo e nº de lançamentos de cada documento.
 - Configuração inicial em 4 passos: Pessoas e renda; Metas por área (com “de cada um”, guardado hoje e, opcional, carro/animais/filhos); Contas fixas (com quem paga, vem no cartão e de quem é o cartão da casa); Documentos. Ao terminar, abre a Divisão do salário.
 - Dinheiro da casa × pessoal (cartão da casa, quem gasta no cartão, outros gastos, categorias pessoais) configurado num lugar só, em Família; a Divisão mostra um resumo com atalho.
 - Contas da casa: resumo no topo (falta pagar, renda do mês, sobra depois das contas), aviso com atalho para meses anteriores com contas sem pagamento, vencimento empurrado explicado (“dia 10 cai no sábado: próximo dia útil”), “Quem paga” e “vem no cartão” já no cadastro de conta nova, explicações em “Como funciona”.
