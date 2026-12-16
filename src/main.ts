@@ -372,19 +372,23 @@ function render(): void {
           : sec === 'guardado'
             ? `${navItem('guardado')}${navItem('metas')}${navItem('carro')}<div class="nav-title">Minhas abas</div>${trackNav(data, tab)}`
             : `${navItem('familia')}${navItem('regras')}${navItem('historico')}${navItem('assistente')}${navItem('setup')}`;
-  const side = `<aside class="sidebar">
-    <div class="side-top">
+  // menu no topo: marca, as 5 seções e as ações numa linha; as telas da seção aberta na linha de baixo
+  const secLabel = SECTIONS.find((x) => x.id === sec)?.label ?? '';
+  const side = `<header class="topbar">
+    <div class="top-row">
       <div class="brand">${ICON_LOGO}<span>Raio-X da Fatura</span></div>
-      <button class="btn primary side-import" data-action="import" title="Importar faturas e extratos">${ICON_UPLOAD}<span class="nav-label">Importar</span></button>
-      <button class="btn icon side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
+      <nav class="top-sections" aria-label="Seções">${SECTIONS.map((x) => `<button class="top-sec" data-action="section" data-value="${x.id}" aria-current="${x.id === sec ? 'page' : 'false'}">${x.label}</button>`).join('')}</nav>
+      <div class="top-actions">
+        <span class="top-safe" title="${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste aparelho: nada é enviado'}">${ICON_LOCK}<span class="top-safe-label">${vaultEnabled() ? 'Protegido' : 'Só neste aparelho'}</span></span>
+        ${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}
+        <button class="btn small primary top-import" data-action="import" title="Importar faturas e extratos">${ICON_UPLOAD}<span>Importar</span></button>
+        <button class="btn icon small side-theme" data-action="theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${ICON_THEME}</button>
+      </div>
     </div>
-    <nav class="nav" aria-label="Seções">
-      ${SECTIONS.map((x) => `<div class="nav-group nav-sections"><button class="nav-item nav-section" data-action="section" data-value="${x.id}" aria-current="${x.id === sec ? 'page' : 'false'}">${x.icon}<span class="nav-label">${x.label}</span></button></div>${x.id === sec ? `<div class="nav-group nav-sub" aria-label="${esc(x.label)}">${subNav}</div>` : ''}`).join('')}
-    </nav>
-    <div class="side-foot">${ICON_LOCK}<span>${vaultEnabled() ? 'Protegido por senha' : 'Tudo fica neste computador'}</span>${vaultEnabled() ? '<button class="btn small" data-action="vault-lock" title="Bloquear agora">Bloquear</button>' : ''}</div>
-  </aside>`;
+    <nav class="top-sub nav-sub" aria-label="${esc(secLabel)}">${subNav}</nav>
+  </header>`;
 
-  app.innerHTML = `<div class="shell">${side}<main>${storageBanner(data, tab === 'plano')}${docBar}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
+  app.innerHTML = `<div class="shell top">${side}<main>${storageBanner(data, tab === 'plano')}${docBar}${renderTab(st)}</main></div><div class="drop-overlay" id="drop"><div>Solte os arquivos para importar</div></div>`;
   markWideTables();
   persist();
 }
