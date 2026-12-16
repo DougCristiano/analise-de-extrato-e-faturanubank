@@ -752,7 +752,8 @@ table.house-split th .btn.small { margin-top: 2px; }
 .top-sub .nav-item svg { width: 15px; height: 15px; opacity: .8; }
 .top-sub .nav-item:hover { background: none; color: var(--text); }
 .top-sub .nav-item[aria-current='page'] { background: none; color: var(--accent-text); border-bottom-color: var(--accent); }
-.shell.top main { max-width: 1440px; margin: 0 auto; }
+.shell.top main { max-width: none; margin: 0; }
+.page-head .meta, .card > p.note, .card > p.muted { max-width: 120ch; }
 @media (max-width: 860px) {
   .top-row { gap: 6px 10px; padding: 8px 12px; }
   .topbar .brand span, .top-safe-label { display: none; }
