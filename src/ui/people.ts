@@ -105,6 +105,26 @@ function holdersCard(data: AppData): string {
     <p class="note">Escolher uma pessoa aqui adiciona o nome ou o final do cartão ao cadastro dela.</p></section>`;
 }
 
+/** Tira a pessoa e tudo que aponta para ela (rendas, donos, anotações, quem paga, cartão da casa). */
+export function forgetPerson(data: AppData, id: string): void {
+  data.people = (data.people ?? []).filter((x) => x.id !== id);
+  for (const [k, v] of Object.entries(data.owners ?? {})) if (v === id) delete data.owners![k];
+  for (const n of Object.values(data.notes ?? {})) if (n.person === id) delete n.person;
+  if (data.house) {
+    const gone = new Set(data.house.incomes.filter((s) => s.person === id).map((s) => s.id));
+    data.house.incomes = data.house.incomes.filter((s) => !gone.has(s.id));
+    for (const [k, v] of Object.entries(data.house.incomeKeys)) if (gone.has(v)) delete data.house.incomeKeys[k];
+    for (const m of Object.values(data.house.received)) for (const g of gone) delete m[g];
+    data.house.allowances = (data.house.allowances ?? []).filter((a) => a.person !== id);
+    for (const b of data.house.bills ?? []) if (b.payer === id) delete b.payer;
+    for (const k of ['houseAccounts', 'personalOnCard'] as const) {
+      const list = (data.house[k] ?? []).filter((x) => x !== id);
+      if (list.length) data.house[k] = list;
+      else delete data.house[k];
+    }
+  }
+}
+
 export function renderFamily(host: FamilyHost): string {
   const data = host.data();
   const people = data.people ?? [];
@@ -182,27 +202,14 @@ export function familyAction(action: string, el: HTMLElement, host: FamilyHost):
       return true;
     }
     case 'fam-del': {
+      // (a limpeza fica em forgetPerson, usada também na configuração inicial)
       const p = data.people?.find((x) => x.id === el.dataset.value);
       if (!p) return true;
       const paid = (data.house?.bills ?? []).filter((b) => b.payer === p.id);
-      const msg = `Remover ${p.name}? As rendas cadastradas dessa pessoa são apagadas. Os lançamentos anotados para ela voltam para o dono do cartão ou do documento (ou ficam sem pessoa definida).${paid.length ? ` As contas pessoais que ela paga (${paid.map((b) => b.name).join(', ')}) voltam a ser contas da casa.` : ''}`;
+      const lastHouse = (data.house?.houseAccounts ?? []).length === 1 && data.house!.houseAccounts![0] === p.id;
+      const msg = `Remover ${p.name}? As rendas cadastradas dessa pessoa são apagadas.${lastHouse ? ' Ela é a dona do cartão da casa: sem ninguém marcado, todos os cartões passam a contar como da casa (marque outro em “Dinheiro da casa e pessoal”).' : ''} Os lançamentos anotados para ela voltam para o dono do cartão ou do documento (ou ficam sem pessoa definida).${paid.length ? ` As contas pessoais que ela paga (${paid.map((b) => b.name).join(', ')}) voltam a ser contas da casa.` : ''}`;
       if (!confirm(msg)) return true;
-      data.people = data.people!.filter((x) => x.id !== p.id);
-      for (const [k, v] of Object.entries(data.owners ?? {})) if (v === p.id) delete data.owners![k];
-      for (const n of Object.values(data.notes ?? {})) if (n.person === p.id) delete n.person;
-      if (data.house) {
-        const gone = new Set(data.house.incomes.filter((s) => s.person === p.id).map((s) => s.id));
-        data.house.incomes = data.house.incomes.filter((s) => !gone.has(s.id));
-        for (const [k, v] of Object.entries(data.house.incomeKeys)) if (gone.has(v)) delete data.house.incomeKeys[k];
-        for (const m of Object.values(data.house.received)) for (const id of gone) delete m[id];
-        data.house.allowances = (data.house.allowances ?? []).filter((a) => a.person !== p.id);
-        for (const b of data.house.bills ?? []) if (b.payer === p.id) delete b.payer;
-        for (const k of ['houseAccounts', 'personalOnCard'] as const) {
-          const list = (data.house[k] ?? []).filter((x) => x !== p.id);
-          if (list.length) data.house[k] = list;
-          else delete data.house[k];
-        }
-      }
+      forgetPerson(data, p.id);
       host.persist();
       host.rerender();
       return true;

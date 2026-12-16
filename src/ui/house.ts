@@ -515,7 +515,7 @@ export function renderBills(host: HouseHost): string {
   const sugCard = sug.length
     ? `<section class="card"><header><h2>Gastos fixos que podem virar conta</h2><span class="sub">compras de ${monthLabel(month)}</span></header><ul class="list">${sug
         .map(
-          (s) => `<li class="rcv-person"><span>${esc(s.name)} <span class="muted">· dia ${s.day}</span></span><span class="row-actions"><span class="num">${brl(s.amount)}</span><button class="btn small" data-action="bill-from" data-key="${esc(s.key)}" data-name="${esc(s.name)}" data-amount="${s.amount}" data-day="${s.day}">Virar conta</button></span></li>`,
+          (s) => `<li class="rcv-person"><span>${esc(s.name)} <span class="muted">· dia ${s.day}</span></span><span class="row-actions"><span class="num">${brl(s.amount)}</span><button class="btn small" data-action="bill-from" data-key="${esc(s.key)}" data-name="${esc(s.name)}" data-amount="${s.amount}" data-day="${s.day}"${s.card ? ' data-card="1"' : ''}>Virar conta</button></span></li>`,
         )
         .join('')}</ul></section>`
     : '';
@@ -705,7 +705,7 @@ export function renderPlan(host: HouseHost): string {
         ? `<div class="goal-form"><label>Pessoa<select id="allow-person">${personOptions(data, '')}</select></label><label>Combinado por mês<input type="text" id="allow-amount" inputmode="decimal" placeholder="0,00"></label><div class="row-actions"><button class="btn primary" data-action="allow-add">Adicionar</button></div></div>`
         : `<p class="note">Ainda não há pessoas cadastradas. Cadastre em <button class="btn small" data-action="tab" data-value="renda">Renda</button> ou em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p>`
     }
-    ${howTo(`<b>Gasto pessoal</b> = gastos nas categorias pessoais (em Família), no mês da compra, de quem fez a compra (portador do cartão, dono do extrato ou a pessoa escolhida no lançamento). <b>Pago pela casa</b> = a parte que veio no cartão ou na conta da casa (ou de outra pessoa): a casa já vai pagar, então sai do depósito. <b>Depositar</b> = combinado − pago pela casa. Um lançamento pode ser marcado como “da casa” ou “pessoal” ao anotar.`)}
+    ${howTo(`<b>Gasto pessoal</b> = gastos nas categorias pessoais (em Família), no mês da compra, de quem fez a compra (portador do cartão, dono do extrato ou a pessoa escolhida no lançamento). <b>Pago pela casa</b> = o pessoal que está na fatura do cartão da casa que vence neste mês (compras do mês anterior) ou no extrato da conta da casa deste mês: a casa já paga, então sai do depósito. <b>Depositar</b> = combinado − pago pela casa. Um lançamento pode ser marcado como “da casa” ou “pessoal” ao anotar.`)}
   </section>
   <section class="card"><header><h2>Cartão da casa em ${monthLabel(month)}</h2><span class="sub">o que é obrigatório e o que é pessoal de cada um</span></header>
     ${ceilingHtml}
@@ -717,6 +717,13 @@ export function renderPlan(host: HouseHost): string {
     .join('');
   // sem o "Primeiros passos" (fica no Painel)
   const alertsTop = monthNotes(data, month, houseView(data, month, rules(data)), p.bills, rules(data)).slice(1).filter(Boolean);
+  if ((data.people ?? []).length > 1 && !(house.houseAccounts ?? []).length && Object.keys(data.owners ?? {}).length)
+    alertsTop.unshift(callout('warn', `Ninguém está marcado como dono do cartão da casa, então <b>todas</b> as faturas (inclusive as pessoais de cada um) entram nas contas da casa. <button class="btn small" data-action="tab" data-value="familia">Marcar em Família</button>`));
+  {
+    const reg = sum(house.incomes.map((x) => x.amount));
+    if (reg && p.income.total && Math.abs(p.income.total - reg) >= 100)
+      alertsTop.push(callout('info', `A renda de ${monthLabel(month)} (${brl(p.income.total)}, pelo que caiu ou foi digitado) é diferente da cadastrada (${brl(reg)}). A tabela das áreas usa a cadastrada; o Livre usa a do mês.`));
+  }
   if (p.free < 0) alertsTop.unshift(callout('bad', `<b>Faltam ${brl(-p.free)}</b> em ${monthLabel(month)}: contas, guardar e dinheiro pessoal passam da renda do mês. Baixe alguma % na tabela abaixo ou reveja as contas.`));
   const alertsHtml = alertsTop.length > 3 ? `${alertsTop.slice(0, 3).join('')}<details class="how"><summary>Mais ${plural(alertsTop.length - 3, 'aviso', 'avisos')}</summary>${alertsTop.slice(3).join('')}</details>` : alertsTop.join('');
   const depRows = pv.rows.filter((r) => r.allowance !== undefined);
@@ -960,7 +967,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
     case 'area-del': {
       const house = ensureHouse(data);
       const a = house.areas.find((x) => x.id === el.dataset.value);
-      if (!a || a.id === OTHER_AREA || !confirm(`Remover a área “${a.name}”? As categorias dela vão para Outros.`)) return true;
+      if (!a || a.id === OTHER_AREA || !confirm(`Remover a área “${a.name}”? As categorias dela vão para Outros.${a.personal ? ' Ela é “de cada um”: sem ela, o dinheiro pessoal de cada pessoa deixa de ser calculado pela %.' : ''}`)) return true;
       house.areas = house.areas.filter((x) => x.id !== a.id);
       const gone = new Set((house.items ?? []).filter((i) => i.area === a.id).map((i) => i.id));
       house.items = (house.items ?? []).filter((i) => !gone.has(i.id));
@@ -1019,8 +1026,8 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
     case 'bill-from': {
       const d = el.dataset;
       const day = Number(d.day);
-      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: (d.name ?? 'Conta').slice(0, 60), amount: Number(d.amount) || 0, keys: [d.key!], created: today().slice(0, 7), ...(day >= 1 && day <= 31 ? { day } : {}) });
-      toast(`“${d.name}” virou conta da casa.`);
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: (d.name ?? 'Conta').slice(0, 60), amount: Number(d.amount) || 0, keys: [d.key!], created: today().slice(0, 7), ...(day >= 1 && day <= 31 ? { day } : {}), ...(d.card ? { onCard: true } : {}) });
+      toast(`“${d.name}” virou conta da casa${d.card ? ' (vem no cartão: não soma de novo, já está na fatura)' : ''}.`);
       return done(host);
     }
     case 'bill-del': {

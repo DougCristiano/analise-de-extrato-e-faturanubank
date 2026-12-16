@@ -160,6 +160,8 @@ export interface BillSuggestion {
   name: string;
   amount: number;
   day: number;
+  /** veio de fatura de cartão: a conta nasce como “vem no cartão” */
+  card?: boolean;
 }
 
 /** Nome curto para a conta: no extrato, o que vem depois de "Pagamento de boleto efetuado - " / "Pix - ". */
@@ -173,10 +175,13 @@ export function billName(t: TxView): string {
 /** Gastos fixos do mês que ainda não são conta da casa (para virar conta com um clique). */
 export function suggestBills(data: AppData, v: HouseView): BillSuggestion[] {
   const bills = houseOf(data).bills ?? [];
+  const names = new Set(bills.map((b) => norm(b.name)));
+  const cardKeys = new Set(v.month.docs.filter((a) => a.st.kind === 'fatura').flatMap((a) => a.spendTxs.map((t) => t.key)));
   const map = new Map<string, BillSuggestion>();
   for (const h of v.txs) {
-    if (!h.fixed || bills.some((b) => billMatches(b, h.tx))) continue;
-    const s = map.get(h.tx.key) ?? { key: h.tx.key, name: billName(h.tx), amount: 0, day: +h.tx.date.slice(8, 10) };
+    // já é conta (pelo trecho/loja ou pelo nome): não sugere de novo
+    if (!h.fixed || bills.some((b) => billMatches(b, h.tx)) || names.has(norm(billName(h.tx)))) continue;
+    const s = map.get(h.tx.key) ?? { key: h.tx.key, name: billName(h.tx), amount: 0, day: +h.tx.date.slice(8, 10), ...(cardKeys.has(h.tx.key) ? { card: true } : {}) };
     s.amount += h.value;
     map.set(h.tx.key, s);
   }

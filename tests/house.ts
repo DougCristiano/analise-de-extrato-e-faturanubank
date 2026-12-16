@@ -299,13 +299,19 @@ test('dinheiro pessoal: pessoal no cartão da casa sai do depósito; no próprio
   // a Renner no cartão da casa foi da Tainara; o Outback foi jantar da família (da casa)
   const tx = (st: typeof casa, d: string) => st.txs.find((t) => t.desc.includes(d))!.id;
   data.notes = { [tx(casa, 'Renner')]: { person: 'p2' }, [tx(casa, 'Outback')]: { scope: 'casa' } };
+  // gasto pelo mês da compra (nov); o que a casa paga, pelo vencimento da fatura (dez)
   const v = personalView(data, '2026-11');
+  const vd = personalView(data, '2026-12');
   const d = v.rows.find((r) => r.person === 'p1')!;
   const t = v.rows.find((r) => r.person === 'p2')!;
-  assertEq([d.spent, d.byHouse, d.deposit], [8000, 8000, 22000], 'Douglas: cinema no cartão da casa');
-  assertEq([t.spent, t.byHouse, t.deposit, t.left], [26000, 20000, 20000, 14000], 'Tainara: Renner no cartão da casa sai do depósito; cinema no dela não');
-  assertEq(v.depositTotal, 42000);
-  const plan = planView(data, '2026-11', '2026-11-30');
+  assertEq([d.spent, d.byHouse, d.deposit], [8000, 0, 30000], 'nov: a fatura com o cinema só é paga em dez');
+  assertEq([t.spent, t.left], [26000, 14000]);
+  const dd = vd.rows.find((r) => r.person === 'p1')!;
+  const td = vd.rows.find((r) => r.person === 'p2')!;
+  assertEq([dd.byHouse, dd.deposit], [8000, 22000], 'Douglas: cinema no cartão da casa sai do depósito de dez');
+  assertEq([td.byHouse, td.deposit], [20000, 20000], 'Tainara: Renner no cartão da casa sai do depósito; cinema no dela não');
+  assertEq(vd.depositTotal, 42000);
+  const plan = planView(data, '2026-12', '2026-12-30');
   assertEq(plan.depositTotal, 42000);
   assertEq(plan.free, plan.income.total - plan.bills.total - plan.saveGoal - 42000, 'o Livre desconta o depósito, não o combinado (o resto já está na fatura)');
   const card = v.cards.find((c) => c.st.id === casa.id)!;
@@ -316,7 +322,7 @@ test('dinheiro pessoal: pessoal no cartão da casa sai do depósito; no próprio
   assertEq(billsView(data, '2026-12', '2026-12-01').cards.map((c) => c.st.id), [casa.id]);
   // gasto do Douglas no cartão dela: não é pago pela casa (ela paga com o dinheiro dela)
   data.notes![tx(dela, 'Cinemark')] = { person: 'p1' };
-  const v2 = personalView(data, '2026-11');
+  const v2 = personalView(data, '2026-12');
   assertEq(v2.rows.find((r) => r.person === 'p1')!.deposit, 22000, 'depósito do Douglas não cai');
   delete data.notes![tx(dela, 'Cinemark')];
   const kept = sanitize(JSON.parse(JSON.stringify(data)));
@@ -443,8 +449,9 @@ test('divisão por área e pessoa: mesma % para todos, valor pela renda; área d
   assertEq([cida.personal, cida.billsTotal, cida.free], [200000, 30000, 170000], 'a academia da Ana sai do pessoal da Cida');
   const al = effectiveAllowances(data, '2026-11');
   assertEq(al.map((a) => [a.person, a.amount]), [['p1', 80000], ['p2', 400000], ['p3', 170000]]);
-  const pv = personalView(data, '2026-11');
-  assertEq(pv.rows.find((r) => r.person === 'p1')!.deposit, 80000 - 28000, 'o pessoal da Ana no cartão da casa sai do depósito');
+  assertEq(personalView(data, '2026-11').rows.find((r) => r.person === 'p1')!.deposit, 80000, 'nov: a fatura ainda não foi paga');
+  const pv = personalView(data, '2026-12');
+  assertEq(pv.rows.find((r) => r.person === 'p1')!.deposit, 80000 - 28000, 'o pessoal da Ana no cartão da casa sai do depósito do mês em que a fatura vence');
   // teto: internet + outros da casa + academia (paga pela Cida, que não gasta no cartão) + pessoal da Bia
   assertEq(sv.ceiling, 10000 + 150000 + 30000 + 400000);
   const kept = sanitize(JSON.parse(JSON.stringify(data))).house!;

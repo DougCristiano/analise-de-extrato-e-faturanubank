@@ -1,6 +1,7 @@
 // Configuração inicial guiada: pessoas, renda, guardado hoje, "vocês têm…", contas fixas, metas por área e importar.
 // ("Vocês têm…" vem antes das contas: sem filhos a Escola nem aparece; com carro a parcela já está na lista.)
 // Cada passo grava ao avançar; todos podem ser pulados e refeitos depois (Configurações → Refazer a configuração inicial).
+import { forgetPerson } from './people.ts';
 import type { AppData, Bill, Car } from '../core/types.ts';
 import { brl, decimalBR } from '../core/format.ts';
 import { ensureHouse, houseOf, OTHER_AREA, SUGGESTED_SAVE, SUGGESTED_TARGETS } from '../core/house.ts';
@@ -567,10 +568,10 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       if (!saveIncome(data)) return true;
       const house = houseOf(data);
       const n = house.incomes.filter((x) => x.person === v).length;
-      if (!confirm(`Remover ${p.name}${n ? ` e ${n === 1 ? 'a renda cadastrada' : `as ${n} rendas cadastradas`}` : ''}?`)) return true;
-      data.people = (data.people ?? []).filter((x) => x.id !== v);
-      if (!data.people.length) delete data.people;
-      if (n) ensureHouse(data).incomes = house.incomes.filter((x) => x.person !== v);
+      const paid = (house.bills ?? []).filter((b) => b.payer === v);
+      if (!confirm(`Remover ${p.name}${n ? ` e ${n === 1 ? 'a renda cadastrada' : `as ${n} rendas cadastradas`}` : ''}?${paid.length ? ` As contas pessoais dela (${paid.map((b) => b.name).join(', ')}) voltam a ser da casa.` : ''}`)) return true;
+      forgetPerson(data, v);
+      if (!(data.people ?? []).length) delete data.people;
       host.persist();
       break;
     }
@@ -650,9 +651,8 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       for (const a of house.areas) delete a.target;
       delete house.saveTarget;
       host.persist();
-      ui.step = STEPS.length - 1;
-      lsSet(SETUP_KEY, '1');
-      toast('Sem metas por enquanto. Depois de alguns meses de faturas, o Painel oferece metas pelo que vocês gastam.', 'info');
+      ui.step = 2; // segue para as contas fixas
+      toast('Sem metas por enquanto. Depois de alguns meses de faturas, o Painel oferece metas pelo que vocês gastam. Agora, as contas fixas.', 'info');
       break;
     }
     default:
@@ -683,9 +683,14 @@ export function setupInput(el: HTMLInputElement, data: AppData): void {
   if (note) note.textContent = sumNote(total);
 }
 
-/** Importou no 1º passo (antes de configurar): a configuração fica para depois e o app vai para o painel. */
-export function setupImportedEarly(): boolean {
-  if (ui.step !== 0) return false;
+/** Antes de importar no meio da configuração: guarda o que já foi digitado no passo (a tela é redesenhada). */
+export function setupFlush(data: AppData): void {
+  if (ui.step < STEPS.length - 1) SAVERS[ui.step](data);
+}
+
+/** Importou no 1º passo sem ninguém cadastrado: a configuração fica para depois e o app vai para o painel. */
+export function setupImportedEarly(data: AppData): boolean {
+  if (ui.step !== 0 || (data.people ?? []).length) return false;
   markDone();
   return true;
 }

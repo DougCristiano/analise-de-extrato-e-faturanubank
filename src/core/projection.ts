@@ -84,7 +84,8 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
   const carHist = (v: ReturnType<typeof monthView>) => (hasCar ? sum(v.byCategory.filter((b) => CAR_CATS.includes(b.label)).map((b) => b.value)) : 0);
   // Contas da casa: o previsto de cada uma entra no comprometido; o que elas já pagaram nas faturas/extratos sai do variável
   const subTxs = cur.docs.flatMap((a) => a.spendTxs).filter((t) => t.sub);
-  const bills = (houseOf(data).bills ?? []).filter((b) => !billCar(data, b) && !subTxs.some((t) => billMatches(b, t)));
+  // conta que vem no cartão já está no gasto do cartão (variável/assinaturas): não soma de novo
+  const bills = (houseOf(data).bills ?? []).filter((b) => !b.onCard && !billCar(data, b) && !subTxs.some((t) => billMatches(b, t)));
   const billHist = (v: ReturnType<typeof monthView>) => sum(v.docs.flatMap((a) => a.spendTxs).filter((t) => !t.sub && bills.some((b) => billMatches(b, t))).map((t) => t.amount));
   const variable = Math.max(0, Math.round(sum(views.map((v) => v.spend - v.instTotal - v.subsMonthly - carHist(v) - billHist(v))) / views.length));
   // renda: meses com extrato entre os 3 últimos com dados (com ou sem fatura)

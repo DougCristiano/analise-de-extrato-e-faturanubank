@@ -91,7 +91,7 @@ export interface PersonalRow {
   allowanceId?: string;
   /** gasto pessoal no mês, em qualquer cartão ou conta */
   spent: number;
-  /** parte dele paga pelo dinheiro da casa (cartão/conta da casa, ou de outra pessoa) */
+  /** pessoal pago pelo dinheiro da casa NESTE mês de pagamento (fatura que vence no mês + extrato do mês) */
   byHouse: number;
   /** a parte de byHouse que veio em fatura de cartão (já está nas contas da casa, pela fatura) */
   byHouseCard: number;
@@ -152,12 +152,19 @@ export function personalView(data: AppData, period: string, rules: Rule[] = pars
   const people = data.people ?? [];
   const allowances = effectiveAllowances(data, period);
   const ids = [...new Set([...people.map((p) => p.id)])];
+  // o que a casa paga neste mês: faturas pelo VENCIMENTO (compras do mês anterior) e extratos pelo mês
+  const dueFaturas = data.statements.filter((st) => st.kind === 'fatura' && st.dueDate?.slice(0, 7) === period);
+  const cashTxs = [
+    ...txs.filter((t) => t.st.kind !== 'fatura' || !t.st.dueDate),
+    ...[...new Set(dueFaturas.map((st) => st.period))].flatMap((p) => (p === period ? txs : personalTxs(data, p, rules)).filter((t) => dueFaturas.some((st) => st.id === t.st.id))),
+  ];
   const rows: PersonalRow[] = ids
     .map((id) => {
       const mine = txs.filter((t) => t.personal && t.person === id);
       const spent = sum(mine.map((t) => t.value));
-      const byHouse = sum(mine.filter((t) => t.byHouse).map((t) => t.value));
-      const byHouseCard = sum(mine.filter((t) => t.byHouse && t.st.kind === 'fatura').map((t) => t.value));
+      const paid = cashTxs.filter((t) => t.personal && t.person === id && t.byHouse);
+      const byHouse = sum(paid.map((t) => t.value));
+      const byHouseCard = sum(paid.filter((t) => t.st.kind === 'fatura').map((t) => t.value));
       const al = allowances.find((a) => a.person === id);
       const hist = prevTxs.map((list) => sum(list.filter((t) => t.personal && t.person === id).map((t) => t.value)));
       const withData = hist.filter((x) => x > 0);

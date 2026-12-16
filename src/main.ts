@@ -18,7 +18,7 @@ import { houseOf } from './core/house.ts';
 import { isPersonal } from './core/personal.ts';
 import { autoLinkLoans } from './core/car.ts';
 import { placeStatement } from './core/build.ts';
-import { renderSetup, setupAction, setupImportedEarly, resumeSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
+import { renderSetup, setupAction, setupFlush, setupImportedEarly, resumeSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
@@ -172,6 +172,7 @@ function bankLabel(s: Statement): string {
 
 async function importFiles(files: File[]): Promise<void> {
   if (!files.length) return;
+  if (tab === 'setup') setupFlush(data); // o que foi digitado no passo não se perde
   const overlay = document.createElement('div');
   overlay.className = 'loading';
   overlay.textContent = `Lendo ${plural(files.length, 'arquivo')}…`;
@@ -215,7 +216,7 @@ async function importFiles(files: File[]): Promise<void> {
       if (linked.length) toast(`Parcela do carro reconhecida no extrato: ${linked.join('; ')}.`, 'ok');
       selectedId = lastId;
       monthSel = data.statements.find((s) => s.id === lastId)?.period;
-      if (tab === 'regras' || tab === 'historico' || (tab === 'setup' && setupImportedEarly())) tab = 'casa';
+      if (tab === 'regras' || tab === 'historico' || (tab === 'setup' && setupImportedEarly(data))) tab = 'casa';
       resetFilters();
       persist();
       render();
@@ -569,7 +570,7 @@ function renderHome(): string {
   const next = proj.rows[0];
   const projCard = `<section class="card span-2"><header><h2>Próximos meses</h2><button class="btn small" data-action="tab" data-value="projecao">Detalhes</button></header>
     ${projChart(proj, 140)}
-    <p class="note">Em ${monthLabel(next.period)} já estão comprometidos <b>${brl(next.committed)}</b> (parcelas + assinaturas)${proj.income ? `, ${pct(next.committed, proj.income)} da renda ${proj.incomeFrom === 'cadastro' ? 'prevista' : 'média'}` : ''}; com o gasto variável de costume, a previsão é <b>${brl(next.total)}</b>.</p>
+    <p class="note">Em ${monthLabel(next.period)} já estão comprometidos <b>${brl(next.committed)}</b> (parcelas, assinaturas, carro e contas da casa)${proj.income ? `, ${pct(next.committed, proj.income)} da renda ${proj.incomeFrom === 'cadastro' ? 'prevista' : 'média'}` : ''}; com o gasto variável de costume, a previsão é <b>${brl(next.total)}</b>.</p>
   </section>`;
 
   const docsCard = `<section class="card"><header><h2>Documentos do mês</h2></header><ul class="list doc-list">${m.docs
