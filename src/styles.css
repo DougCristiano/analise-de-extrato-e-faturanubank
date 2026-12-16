@@ -987,3 +987,20 @@ table.house-split td:first-child label.check { display: flex; margin-top: 3px; f
 }
 @media (min-width: 601px) { .card:has(> .table-wrap > table.budgets) { width: fit-content; max-width: 100%; } }
 .open-bill { margin: -4px 0 16px; }
+
+/* Saldo família, dia do salário e limite do cartão */
+.paybar .used { background: var(--accent); border-radius: 4px 0 0 4px; }
+.paybar .over { background: var(--bad); border-radius: 4px 0 0 4px; }
+.card-room .kpi-value { margin-top: 2px; }
+.sd-list { list-style: none; padding: 0; margin: 0 0 8px; }
+.sd-step { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.sd-step label.check { align-items: flex-start; gap: 8px; }
+.sd-step.ok b { text-decoration: line-through; text-decoration-color: var(--text-3); }
+.sd-step .num { white-space: nowrap; }
+.family-flow details summary { cursor: pointer; list-style: none; }
+.family-flow details summary::-webkit-details-marker { display: none; }
+.family-flow select { max-width: 13em; }
+.buffer-box { margin-top: 12px; }
+.card-room .rcv-person { flex-wrap: wrap; }
+.card-room .rcv-person > span:first-child { white-space: nowrap; }
+.card-room .rcv-person > span.num { margin-left: auto; text-align: right; }

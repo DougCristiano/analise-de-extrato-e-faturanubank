@@ -3,7 +3,7 @@
 import type { AppData, Area, Bill, Household, IncomeSource, Rule } from './types.ts';
 import type { Bar, TxView } from './analysis.ts';
 import { INCOME_CAT, INVEST_CAT, PAYMENT_CAT, PEOPLE, REFUND_CAT, UNCLASSIFIED, parseRules } from './categories.ts';
-import { INTERNAL_CAT, personName } from './people.ts';
+import { INTERNAL_CAT, personName, SHARED_SPEND_CAT } from './people.ts';
 import { monthView, type MonthView } from './month.ts';
 import { othersShare } from './planning.ts';
 import { norm, sum } from './text.ts';
@@ -112,6 +112,11 @@ export function ensureHouse(data: AppData): Household {
 /** Área de cada categoria; categorias sem área caem em "Outros". */
 export function areaOf(areas: Area[], category: string): Area {
   for (const a of areas) if (a.categories.includes(category)) return a;
+  // gasto pelo app de cada um com o saldo família: é pessoal, cai na área "de cada um"
+  if (category === SHARED_SPEND_CAT) {
+    const p = areas.find((a) => a.personal);
+    if (p) return p;
+  }
   return areas.find((a) => a.id === OTHER_AREA) ?? areas[areas.length - 1];
 }
 
@@ -330,7 +335,9 @@ function addBar(list: Bar[], label: string, value: number): void {
 /** Guardado no mês: aplicações − resgates dos extratos (se ligado) + lançamentos da reserva. */
 export function savedIn(data: AppData, period: string, m: MonthView): { auto: number; manual: number; total: number; txs: TxView[] } {
   const r = houseOf(data).reserve;
-  const txs = r?.fromStatements === false ? [] : m.docs.flatMap((a) => a.txs).filter((t) => t.type === 'investimento' && t.date.slice(0, 7) === period);
+  const kinds = houseOf(data).transferKind ?? {};
+  // aplicações do extrato + Pix para a caixinha de alguém da casa marcado como investimento
+  const txs = r?.fromStatements === false ? [] : m.docs.flatMap((a) => a.txs).filter((t) => (t.type === 'investimento' || (t.internal && t.amount > 0 && kinds[t.id] === 'investimento')) && t.date.slice(0, 7) === period);
   const auto = sum(txs.map((t) => t.amount));
   const manual = sum((r?.entries ?? []).filter((e) => e.date.slice(0, 7) === period).map((e) => e.amount));
   return { auto, manual, total: auto + manual, txs };

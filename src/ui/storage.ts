@@ -207,6 +207,16 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
   {
     const bc = Object.fromEntries(Object.entries(obj(h.bufferChoice)).filter(([k, v]) => /^\d{4}-\d{2}$/.test(k) && v === 'acumular')) as Record<string, 'acumular'>;
     if (Object.keys(bc).length) out.bufferChoice = bc;
+    const tk = Object.fromEntries(Object.entries(obj(h.transferKind)).filter(([k, v]) => k.length <= 200 && (v === 'investimento' || v === 'deposito'))) as Record<string, 'investimento' | 'deposito'>;
+    if (Object.keys(tk).length) out.transferKind = tk;
+    if (h.investWhen === 'fim') out.investWhen = 'fim';
+    const sd = Object.fromEntries(
+      Object.entries(obj(h.salaryDone))
+        .filter(([k, v]) => /^\d{4}-\d{2}$/.test(k) && Array.isArray(v))
+        .map(([k, v]) => [k, [...new Set((v as unknown[]).filter((x): x is string => typeof x === 'string' && x.length <= 80))].slice(0, 20)])
+        .filter(([, v]) => (v as string[]).length),
+    ) as Record<string, string[]>;
+    if (Object.keys(sd).length) out.salaryDone = sd;
   }
   if (Array.isArray(h.personalOnCard)) {
     const oc = [...new Set(h.personalOnCard.filter((c): c is string => typeof c === 'string' && people.has(c)))];

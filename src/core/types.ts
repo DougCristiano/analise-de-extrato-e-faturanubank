@@ -250,6 +250,12 @@ export interface Household {
   saveTarget?: number;
   /** sobra das despesas aleatórias por mês (AAAA-MM): 'acumular' = fica para o mês seguinte; sem = vai para investimento */
   bufferChoice?: Record<string, 'acumular'>;
+  /** Pix do saldo família para alguém da casa: id do lançamento → 'investimento' (caixinha da pessoa) ou 'deposito' */
+  transferKind?: Record<string, 'investimento' | 'deposito'>;
+  /** dia do salário: investir no início (padrão) ou no fim do mês */
+  investWhen?: 'inicio' | 'fim';
+  /** passos do dia do salário marcados à mão, por mês (AAAA-MM) */
+  salaryDone?: Record<string, string[]>;
   /** pessoas cujo dinheiro pessoal é gasto no cartão da casa (entra no teto do cartão); as outras recebem depósito */
   personalOnCard?: string[];
   /** outros gastos da casa que vêm no cartão (mercado, farmácia…), por mês, em centavos: entra no teto do cartão */

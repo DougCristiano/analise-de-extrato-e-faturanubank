@@ -14,7 +14,7 @@ import type { TxView } from './analysis.ts';
 import { parseRules } from './categories.ts';
 import { houseOf, NOT_SPEND } from './house.ts';
 import { basePeriods, monthView } from './month.ts';
-import { NO_PERSON, personName } from './people.ts';
+import { NO_PERSON, personName, SHARED_SPEND_CAT } from './people.ts';
 import { othersShare } from './planning.ts';
 import { addMonths, sum } from './text.ts';
 import { effectiveAllowances } from './split.ts';
@@ -36,7 +36,7 @@ export function personalCats(house: Household): string[] {
 export function isPersonal(house: Household, t: TxView): boolean {
   if (t.note?.scope === 'casa') return false;
   if (t.note?.scope === 'pessoal') return true;
-  return personalCats(house).includes(t.category);
+  return t.category === SHARED_SPEND_CAT || personalCats(house).includes(t.category);
 }
 
 /**

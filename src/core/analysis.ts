@@ -1,6 +1,6 @@
 import type { AppData, PayRole, Rule, Statement, Tx, TxNote } from './types.ts';
 import { effectiveNotes } from './planning.ts';
-import { INTERNAL_CAT, isInternalTransfer, personOf } from './people.ts';
+import { INTERNAL_CAT, isInternalTransfer, isSharedSpend, personOf, SHARED_SPEND_CAT } from './people.ts';
 import { categorize, DEFAULT_RULES, parseRules, PEOPLE, UNCLASSIFIED } from './categories.ts';
 import { amountDue, splitPayments, type PaymentSplit } from './payments.ts';
 import { detectSubscription } from './subscriptions.ts';
@@ -178,7 +178,7 @@ export function analyze(st: Statement, ctx: AnalysisContext): Analysis {
     const note = notes.get(t.id);
     const fixed = t.type === 'pagamento' || t.type === 'fatura' || t.type === 'investimento';
     const internal = !fixed && !note?.category && isInternalTransfer(family, st, t);
-    const category = internal ? INTERNAL_CAT : (!fixed && note?.category) || carLoanCategory(data, t, categorize(t, catCtx));
+    const category = internal ? INTERNAL_CAT : (!fixed && note?.category) || (isSharedSpend(family, st, t) ? SHARED_SPEND_CAT : carLoanCategory(data, t, categorize(t, catCtx)));
     const info = detectSubscription(t, st, all, data.subs, category, !internal && !fixed && (!!note?.category || data.overrides?.[t.key] !== undefined));
     const v: TxView = { ...t, category, sub: info.sub };
     if (note) v.note = note;

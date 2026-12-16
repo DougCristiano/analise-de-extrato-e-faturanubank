@@ -2,6 +2,10 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- "Ainda dá para passar no cartão": na Divisão, o teto do cartão menos as compras do mês nos cartões da casa (com a fatura aberta importada), e quanto falta do pessoal de quem gasta no cartão.
+- Dia do salário: lista na ordem (investimento de cada um, pessoal de quem paga no débito, contas, reserva da fatura), que fica "feita" sozinha pelo extrato ou à mão; investir primeiro ou no fim do mês.
+- Saldo família: quanto cada pessoa colocou (e a % pela renda), para onde saiu (fatura, contas, pessoas, investimento) e a conferência do saldo do extrato. Pix para alguém da casa pode ser marcado como investimento (caixinha) e entra no guardado.
+- Saldo compartilhado: o que alguém paga pelo app dele com o saldo família ("Movimento automático" de saída) agora conta como gasto pessoal dessa pessoa, em vez de sumir como transferência. Centavos de teste do banco ficam de fora.
 - 4 grandes áreas, como na planilha: Casa, Lazer (de cada um), Despesas aleatórias e Investimento (o antigo Guardar). As categorias viram as subáreas; a configuração inicial sugere Casa 50%, Lazer 20%, Despesas aleatórias 10% e Investimento 20%.
 - "Juntar em 4 áreas" (Divisão e Áreas e metas) para quem já tinha as áreas antigas: as % somam, as categorias, os itens e os combinados vão junto, e nenhum lançamento muda. Dá para criar outras áreas depois.
 - Despesas aleatórias: a Divisão mostra quanto sobrou no mês e você escolhe, a cada mês, se a sobra vai para investimento (padrão) ou fica para o mês seguinte.

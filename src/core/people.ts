@@ -53,11 +53,32 @@ export function isSharedBalanceMove(t: Pick<Tx, 'raw'>): boolean {
   return /^movimento automatico para realizacao de transacao compartilhada\b/.test(norm(t.raw));
 }
 
+/** Gasto que alguém fez pelo app dele com o saldo família: aqui só aparece o valor, a loja fica no extrato da pessoa. */
+export const SHARED_SPEND_CAT = 'Gasto pelo saldo família';
+
+/** Pessoa de um "Movimento automático … compartilhada - Nome Sobrenome - CPF …" (o nome vem num campo próprio). */
+export function sharedMovePerson(people: Person[], raw: string): Person | undefined {
+  if (!isSharedBalanceMove({ raw })) return undefined;
+  const name = tokens(raw.split(/\s+-\s+/)[1] ?? '');
+  if (!name.length) return undefined;
+  const keys = (p: Person) => nameKeys(p);
+  return (
+    people.find((p) => keys(p).some((k) => k.length > 1 && name[0] === k[0] && name.includes(k[k.length - 1]))) ??
+    people.find((p) => keys(p).some((k) => name[0] === k[0]))
+  );
+}
+
+/** Saída do saldo família para pagar algo que a pessoa fez pelo app dela (não é transferência: é gasto dela). */
+export function isSharedSpend(people: Person[], st: Statement, t: Tx): boolean {
+  // centavos soltos (R$ 0,01) são testes do banco, não gasto
+  return st.kind === 'extrato' && st.source !== 'manual' && t.type === 'compra' && t.amount >= 100 && !!sharedMovePerson(people, t.raw);
+}
+
 /** Transferências entre contas da família só valem no extrato (Pix, TED), não em compras do cartão. */
 export function isInternalTransfer(people: Person[], st: Statement, t: Tx): boolean {
   if (st.kind !== 'extrato' || st.source === 'manual') return false;
   if (t.type !== 'compra' && t.type !== 'receita') return false;
-  if (isSharedBalanceMove(t)) return true;
+  if (isSharedBalanceMove(t)) return !isSharedSpend(people, st, t);
   if (!people.length) return false;
   if (!/\b(pix|transferencia|ted|doc)\b/.test(norm(t.raw))) return false;
   return !!internalCounterpart(people, t.raw);
@@ -70,6 +91,7 @@ export function personOf(data: AppData, st: Statement, t: Tx, note?: TxNote): st
   if (note?.person && people.some((p) => p.id === note.person)) return note.person;
   const byHolder = st.kind === 'fatura' ? personByHolder(people, t.holder, t.card) : undefined;
   if (byHolder) return byHolder.id;
+  if (isSharedSpend(people, st, t)) return sharedMovePerson(people, t.raw)!.id;
   const owner = data.owners?.[st.id];
   return owner && people.some((p) => p.id === owner) ? owner : NO_PERSON;
 }

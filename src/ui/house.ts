@@ -38,6 +38,7 @@ import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
 import { isOpenFatura } from '../core/openbill.ts';
+import { balanceCheck, cardRoom, familyFlow, salaryDay } from '../core/family.ts';
 import { areaColor, personBars, stackedColumns, targetBars } from './charts.ts';
 import { fileConnected } from './datafile.ts';
 
@@ -634,6 +635,89 @@ function bufferBox(data: AppData, month: string, sv: ReturnType<typeof splitView
   return `<div class="buffer-box"><h3 class="sub-h"><span class="dot" style="background:${areaColor(houseOf(data).areas, OTHER_AREA)}"></span> ${name} em ${monthLabel(month)}</h3><p class="small">${body}</p></div>`;
 }
 
+/** Quanto ainda dá para passar no cartão no mês (teto − compras do mês nos cartões da casa). */
+function cardRoomCard(data: AppData, month: string): string {
+  const c = cardRoom(data, month, today(), rules(data));
+  if (!c) return '';
+  const usedPct = c.ceiling > 0 ? Math.min(100, (c.used / c.ceiling) * 100) : 0;
+  const over = c.left < 0;
+  const bar = `<div class="paybar" role="img" aria-label="${brl(c.used)} de ${brl(c.ceiling)}"><span class="${over ? 'over' : 'used'}" style="width:${usedPct.toFixed(1)}%" data-tip="Já passou: ${brl(c.used)}"></span><span class="open" style="width:${(100 - usedPct).toFixed(1)}%" data-tip="Ainda dá: ${brl(Math.max(0, c.left))}"></span></div>`;
+  const ppl = c.people.length
+    ? `<ul class="list">${c.people.map((p) => `<li class="rcv-person"><span>Pessoal de ${esc(p.name)}</span><span class="num">${brl(p.used)} de ${brl(p.budget)}${p.used > p.budget ? ` ${badge('bad', `passou ${brl(p.used - p.budget)}`)}` : ` <span class="muted small">· ainda ${brl(p.budget - p.used)}</span>`}</span></li>`).join('')}</ul>`
+    : '';
+  const note = c.partial
+    ? `<p class="muted small">${c.until ? `Compras até ${dateShort(c.until)}.` : 'A fatura deste mês ainda não foi importada.'} Para atualizar, exporte a fatura aberta (OFX ou CSV) no app do Nubank e importe aqui. <button class="btn small" data-action="import">Importar</button></p>`
+    : '';
+  return `<section class="card card-room"><header><h2>${over ? 'Passou do limite do cartão' : 'Ainda dá para passar no cartão'} em ${monthLabel(month)}</h2><span class="sub">compras do mês × o que fica no saldo para a fatura</span></header>
+    <div class="kpi-value num ${over ? 'lvl-text lvl-bad' : ''}">${brl(Math.abs(c.left))}${over ? ' acima' : ''}</div>
+    <div class="muted small">já passou ${brl(c.used)} de ${brl(c.ceiling)}</div>
+    ${bar}${ppl}${note}
+    ${howTo('O limite é o teto do cartão: as contas que vêm no cartão, os gastos da casa no cartão (mercado, farmácia) e o dinheiro pessoal de quem gasta no cartão da casa. Esse dinheiro precisa ficar no saldo até a fatura fechar: gastar a mesma sobra no débito e no cartão é gastar duas vezes. Para o saldo baixar junto com o cartão, dá para antecipar o pagamento da fatura aberta com o saldo, por exemplo uma vez por semana.')}
+  </section>`;
+}
+
+/** Ordem do dia do salário: o que sai primeiro e o que fica. */
+function salaryDayCard(data: AppData, month: string): string {
+  const sd = salaryDay(data, month, today(), rules(data));
+  if (!sd.steps.length) return '';
+  const done = sd.steps.filter((x) => x.ok).length;
+  const items = sd.steps
+    .map((x, i) => {
+      const val = x.key === 'reserva' ? brl(x.expected) : x.done > 0 && !x.ok ? `${brl(x.done)} de ${brl(x.expected)}` : brl(x.expected);
+      const auto = x.ok && !x.manual ? ' <span class="badge good">feito pelo extrato</span>' : '';
+      return `<li class="sd-step${x.ok ? ' ok' : ''}"><label class="check"><input type="checkbox" data-action="salary-mark" data-key="${esc(x.key)}" data-value="${esc(month)}"${x.ok ? ' checked' : ''}${x.ok && !x.manual ? ' disabled' : ''}> <span><b>${i + 1}. ${esc(x.label)}</b>${auto}<div class="muted small">${esc(x.hint)}</div></span></label><span class="num">${val}</span></li>`;
+    })
+    .join('');
+  return `<section class="card salary-day"><header><h2>Dia do salário · ${monthLabel(month)}</h2><span class="sub">${done} de ${sd.steps.length} feitos</span></header>
+    <ol class="list sd-list">${items}</ol>
+    <label class="small">Investir <select data-action="invest-when"><option value="inicio"${sd.investWhen === 'inicio' ? ' selected' : ''}>primeiro, assim que o salário cai</option><option value="fim"${sd.investWhen === 'fim' ? ' selected' : ''}>no fim do mês, depois das contas</option></select></label>
+    ${howTo('Os passos ficam “feitos” sozinhos quando o extrato da conta da casa mostra o Pix ou o pagamento; dá para marcar à mão. Investir primeiro garante o guardado. O imposto (IR) só é cobrado sobre o rendimento e no resgate; o risco de investir no começo é precisar resgatar antes de 30 dias, que tem IOF sobre o rendimento. Se o mês costuma apertar, escolha “no fim do mês”. Pix para a caixinha de alguém da casa: marque como investimento no quadro Saldo família.')}
+  </section>`;
+}
+
+/** Saldo família: quem colocou quanto, para onde saiu e a conferência do saldo. */
+function familyCard(data: AppData, month: string): string {
+  const f = familyFlow(data, month, rules(data));
+  if (!f.docs.length || (!f.inPeople.length && !f.toPeople.length)) return '';
+  const kinds = houseOf(data).transferKind ?? {};
+  const ins = f.inPeople
+    .map((p) => `<li class="rcv-person"><span>${esc(p.name)} <span class="muted small">· ${Math.round(p.share * 100)}% do que as pessoas colocaram${p.byIncome !== undefined ? `; pela renda seria ${Math.round(p.byIncome * 100)}%` : ''}</span></span><span class="num">${brl(p.value)}</span></li>`)
+    .join('');
+  const outs = [
+    ['Fatura do cartão', f.outCard],
+    ['Contas e gastos', f.outSpend],
+    ['Investimento (aplicações)', f.outInvest],
+  ]
+    .filter(([, v]) => (v as number) > 0)
+    .map(([l, v]) => `<li class="rcv-person"><span>${l}</span><span class="num">${brl(v as number)}</span></li>`)
+    .join('');
+  const toP = f.toPeople
+    .map((o) => {
+      const lines = o.txs
+        .map((t) =>
+          t.internal
+            ? `<li class="rcv-person small"><span>${dateShort(t.date)} · Pix ${brl(t.amount)}</span><select data-action="transfer-kind" data-key="${esc(t.id)}" aria-label="O que foi este Pix"><option value="deposito"${kinds[t.id] !== 'investimento' ? ' selected' : ''}>depósito do pessoal</option><option value="investimento"${kinds[t.id] === 'investimento' ? ' selected' : ''}>investimento (caixinha)</option></select></li>`
+            : `<li class="rcv-person small"><span>${dateShort(t.date)} · gasto pelo app dela</span><span class="num">${brl(t.amount)}</span></li>`,
+        )
+        .join('');
+      return `<li><details><summary class="rcv-person"><span>Para ${esc(o.name)}${o.app ? ` <span class="muted small">· ${brl(o.app)} gastos pelo app dela</span>` : ''}${o.invest ? ` <span class="muted small">· ${brl(o.invest)} investimento</span>` : ''}</span><span class="num">${brl(o.sent + o.app)}</span></summary><ul class="list">${lines}</ul></details></li>`;
+    })
+    .join('');
+  const bc = balanceCheck(data, today(), rules(data));
+  const check = bc
+    ? bc.shared && Math.abs(bc.balance) < 10000
+      ? `<p class="muted small">Saldo da conta em ${dateShort(bc.date)}: ${brl(bc.balance)}. O banco puxa da conta de cada um na hora de pagar, então o saldo desta conta fica perto de zero${bc.need ? `: confira se as contas de vocês têm ${brl(bc.need)} (fatura aberta ${brl(bc.openCard)} + contas a pagar ${brl(bc.openBills)})` : ''}.</p>`
+      : callout(bc.balance >= bc.need ? 'good' : 'warn', `Saldo em ${dateShort(bc.date)}: <b>${brl(bc.balance)}</b>. Precisa ter <b>${brl(bc.need)}</b> (fatura aberta ${brl(bc.openCard)} + contas a pagar ${brl(bc.openBills)}): ${bc.balance >= bc.need ? `sobram ${brl(bc.balance - bc.need)}` : `faltam ${brl(bc.need - bc.balance)}: parte do dinheiro da fatura já foi gasta`}.`)
+    : '';
+  return `<section class="card family-flow"><header><h2>Saldo família em ${monthLabel(month)}</h2><span class="sub">extrato da conta da casa: entrou ${brl(f.inTotal)} · saiu ${brl(f.outTotal)}</span></header>
+    <div class="grid two"><div><h3 class="sub-h">Quem colocou</h3><ul class="list">${ins || '<li class="muted small">Nenhuma entrada das pessoas da casa.</li>'}${f.inOutside ? `<li class="rcv-person"><span>Pix e créditos de fora</span><span class="num">${brl(f.inOutside)}</span></li>` : ''}</ul></div>
+    <div><h3 class="sub-h">Para onde saiu</h3><ul class="list">${outs}${toP}</ul></div></div>
+    ${check}
+    ${f.maybe.length ? callout('info', `${f.maybe.map((m) => `Pix para <b>${esc(m.name)}</b> (${brl(m.value)})`).join(', ')} ${f.maybe.length === 1 ? 'parece ser' : 'parecem ser'} para alguém da casa, mas a pessoa está cadastrada só com o primeiro nome e o app não arrisca. Coloque o nome completo (ou o nome como aparece no banco) em <button class="btn small" data-action="tab" data-value="familia">Família</button>: aí vira depósito do pessoal (ou investimento) em vez de gasto.`) : ''}
+    ${howTo(`${f.shared ? 'Esta conta usa o saldo compartilhado: o banco puxa a parte de cada um na hora de cada pagamento (“Movimento automático”). ' : ''}Transferências entre vocês não são renda nem gasto. O que alguém paga pelo app dele com o saldo família aparece aqui só como valor (a loja fica no extrato da pessoa) e conta como gasto pessoal dela. Pix para alguém da casa conta como depósito do pessoal; se foi para a caixinha dela, marque “investimento” e ele entra no guardado.`)}
+  </section>`;
+}
+
 /** Quem ainda está com as áreas antigas: oferece juntar em 4. */
 function mergeNote(house: ReturnType<typeof houseOf>): string {
   if (!needsMerge(house)) return '';
@@ -840,7 +924,7 @@ export function renderPlan(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Cartão da casa${p.bills.cards.some((c) => isOpenFatura(c.st, today())) ? ' <span class="badge info">aberta · parcial</span>' : ''}</div><div class="kpi-value num">${p.card && ha.size ? brl(p.card.due) : brl(sum(p.bills.cards.map((c) => c.due)))}</div><div class="kpi-sub">${p.card && ha.size ? (p.card.over ? `<b class="lvl-text lvl-bad">${brl(p.card.over)} acima do teto</b> (${brl(p.card.ceiling)})` : `teto ${brl(p.card.ceiling)}`) : 'faturas que vencem no mês'}</div></div>
     <div class="card kpi"><div class="kpi-label">${p.free >= 0 ? 'Livre' : 'Faltou'}</div><div class="kpi-value num">${brl(p.free)}</div><div class="kpi-sub">depois de contas, guardar e dinheiro pessoal</div></div>
   </div>`;
-  return `${head}<div class="stack">${strip}${alertsHtml}${loanNote}${matrix}${pb.first}${pb.spend}${flow}${allowCard}</div>`;
+  return `${head}<div class="stack">${strip}${alertsHtml}${loanNote}${cardRoomCard(data, month)}${matrix}${salaryDayCard(data, month)}${pb.first}${pb.spend}${flow}${familyCard(data, month)}${allowCard}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1310,6 +1394,37 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
       }
       if (t) a.target = t;
       else delete a.target;
+      return done(host, true);
+    }
+    case 'salary-mark': {
+      const house = ensureHouse(data);
+      const m = el.dataset.value ?? '';
+      const k = el.dataset.key ?? '';
+      if (!/^\d{4}-\d{2}$/.test(m) || !k) return true;
+      const set = new Set(house.salaryDone?.[m] ?? []);
+      if ((el as HTMLInputElement).checked) set.add(k);
+      else set.delete(k);
+      house.salaryDone ??= {};
+      if (set.size) house.salaryDone[m] = [...set];
+      else delete house.salaryDone[m];
+      if (!Object.keys(house.salaryDone).length) delete house.salaryDone;
+      return done(host, true);
+    }
+    case 'invest-when': {
+      const house = ensureHouse(data);
+      if (el.value === 'fim') house.investWhen = 'fim';
+      else delete house.investWhen;
+      return done(host, true);
+    }
+    case 'transfer-kind': {
+      const house = ensureHouse(data);
+      const id = el.dataset.key ?? '';
+      if (!id) return true;
+      if (el.value === 'investimento') (house.transferKind ??= {})[id] = 'investimento';
+      else if (house.transferKind) {
+        delete house.transferKind[id];
+        if (!Object.keys(house.transferKind).length) delete house.transferKind;
+      }
       return done(host, true);
     }
     case 'buffer-choice': {
