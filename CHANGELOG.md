@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Contas de valor variável (luz, água, gás): marque "valor varia" e o previsto do mês passa a ser a média dos últimos pagamentos (até 3, nos últimos 6 meses); quando paga, mostra o valor real e quanto ficou acima ou abaixo da média. Luz, Água e Gás já vêm marcadas; a projeção usa a média.
 - Fatura aberta (o Nubank só exporta OFX/CSV dela): o app completa o vencimento pelo histórico das faturas, põe o titular de cada compra quando o histórico deixa claro (parcela de compra já vista, loja de uma pessoa só), e marca a fatura como "aberta · parcial" no Resumo, nas Contas e na Divisão.
 - Exportar a fatura aberta de novo substitui a anterior; quando o PDF fechado chega, ele substitui o OFX/CSV e as anotações (pessoa, etiquetas, divisão) seguem a mesma compra, mesmo com a ordem e a descrição diferentes.
 - Orçamentos: no computador a tabela fica do tamanho do conteúdo (colunas juntas e barra de uso com largura fixa), em vez de esticar na tela toda.

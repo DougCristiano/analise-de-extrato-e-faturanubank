@@ -488,12 +488,13 @@ export function renderBills(host: HouseHost): string {
         .bills!.map(
           (b) => `<tr>
         <td><input type="text" data-action="bill-edit" data-field="name" data-key="${esc(b.id)}" value="${esc(b.name)}" maxlength="60" aria-label="Nome da conta"></td>
-        <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="bill-edit" data-field="amount" data-key="${esc(b.id)}" value="${money(b.amount)}" aria-label="Valor de ${esc(b.name)}"></td>
+        <td class="right"><input type="text" class="num right" inputmode="decimal" data-action="bill-edit" data-field="amount" data-key="${esc(b.id)}" value="${money(b.amount)}" aria-label="Valor de ${esc(b.name)}">${b.variable ? '<div class="muted small">varia: vale até achar pagamentos; depois, a média</div>' : ''}</td>
         <td>${whenSelect(`data-action="bill-edit" data-field="day" data-key="${esc(b.id)}"`, b.day, b.dayRule, 'Vencimento')}</td>
         <td><span class="row-actions"><span class="muted small">de</span><input type="month" data-action="bill-edit" data-field="from" data-key="${esc(b.id)}" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"${b.car ? ' title="Parcela do carro: já vale só da 1ª à última parcela"' : ''}><span class="muted small">até</span><input type="month" data-action="bill-edit" data-field="until" data-key="${esc(b.id)}" value="${esc(b.until ?? '')}" aria-label="Vale até"></span></td>
         <td><input type="text" data-action="bill-edit" data-field="match" data-key="${esc(b.id)}" value="${esc(b.match ?? '')}" placeholder="${b.keys.length ? `reconhecida pela loja` : 'ex.: ENEL'}" maxlength="80" aria-label="Trecho da descrição"></td>
         <td><select data-action="bill-edit" data-field="payer" data-key="${esc(b.id)}" aria-label="Quem paga ${esc(b.name)}"><option value="">A casa</option>${(data.people ?? []).map((x) => `<option value="${esc(x.id)}"${x.id === b.payer ? ' selected' : ''}>Pessoal de ${esc(x.name)}</option>`).join('')}</select>
-          <label class="check small"><input type="checkbox" data-action="bill-edit" data-field="onCard" data-key="${esc(b.id)}"${b.onCard ? ' checked' : ''}> vem no cartão</label></td>
+          <label class="check small"><input type="checkbox" data-action="bill-edit" data-field="onCard" data-key="${esc(b.id)}"${b.onCard ? ' checked' : ''}> vem no cartão</label>
+          <label class="check small" title="Luz, água, gás: o previsto vira a média dos últimos pagamentos"><input type="checkbox" data-action="bill-edit" data-field="variable" data-key="${esc(b.id)}"${b.variable ? ' checked' : ''}> valor varia</label></td>
         <td class="right"><button class="btn small danger" data-action="bill-del" data-value="${esc(b.id)}">Remover</button></td></tr>`,
         )
         .join('')}</tbody></table></div>`
@@ -506,6 +507,7 @@ export function renderBills(host: HouseHost): string {
     <label>Até <span class="muted small">(opcional)</span><input type="month" id="bill-until"></label>
     <label>Quem paga<select id="bill-payer"><option value="">A casa</option>${(data.people ?? []).map((x) => `<option value="${esc(x.id)}">Pessoal de ${esc(x.name)}</option>`).join('')}</select></label>
     <label class="check"><input type="checkbox" id="bill-oncard"> vem no cartão</label>
+    <label class="check" title="Luz, água, gás: o previsto vira a média dos últimos pagamentos"><input type="checkbox" id="bill-variable"> valor varia</label>
     <div class="row-actions"><button class="btn primary" data-action="bill-add">Adicionar</button></div></div>`;
   const setup = `<section class="card"><header><h2>Contas cadastradas</h2></header>${list}<h3 class="sub-h">Nova conta</h3>${form}
     ${howTo(`“Trecho no extrato” é um pedaço da descrição do pagamento (ex.: o nome da empresa ou de quem recebe o aluguel). Contas criadas pelas sugestões são reconhecidas pela loja. Sem trecho (nem loja), a conta não fica “paga” sozinha: use “Marcar paga”. “Quem paga”: conta pessoal (academia, plano) sai do dinheiro pessoal da pessoa escolhida, não da casa. “Vem no cartão”: entra no teto do cartão da casa. “Vale de / até” é para contas que começam ou acabam num mês (escola, contrato); vazio = todo mês.<br>Vencimento no fim de semana ou feriado passa para o próximo dia útil (como o banco faz).`)}</section>`;
@@ -530,7 +532,7 @@ export function renderBills(host: HouseHost): string {
     ...b.rows.map((r) => ({
       due: r.dueDate ?? '9999',
       html: `<tr><td><div class="desc">${esc(r.bill.name)}</div>${r.bill.onCard ? '' : ''}${r.txs.length ? `<div class="muted small">${r.txs.map((t) => `${dateShort(t.date)} ${esc(t.desc)} ${brl(t.amount)}`).join('; ')}</div>` : ''}</td>
-      <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}${rolled(month, r.bill, r.dueDate)}</td><td class="num right" data-label="Previsto">${brl(r.bill.amount)}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
+      <td data-label="Vence">${r.dueDate ? dateBR(r.dueDate) : '—'}${rolled(month, r.bill, r.dueDate)}</td><td class="num right" data-label="Previsto">${brl(r.expected.value)}${r.bill.variable ? `<div class="muted small" title="${esc(r.expected.history.map((h) => `${monthLabel(h.period)}: ${brl(h.value)}`).join('\n'))}">${r.expected.history.length ? `varia · média de ${plural(r.expected.history.length, 'mês', 'meses')}` : 'varia · sem histórico ainda'}</div>${r.state === 'paga' && r.paid > 0 && Math.abs(r.paid - r.expected.value) >= 100 ? `<div class="small ${r.paid > r.expected.value ? 'lvl-text lvl-warn' : 'muted'}">${r.paid > r.expected.value ? `${brl(r.paid - r.expected.value)} acima` : `${brl(r.expected.value - r.paid)} abaixo`} da média</div>` : ''}` : ''}</td><td class="num right" data-label="Pago">${r.state !== 'paga' ? (r.paid ? `— <div class="muted small">o extrato mostra ${brl(r.paid)}, mas você marcou como não paga</div>` : '—') : r.paid ? brl(r.paid) : `${brl(r.value)} <span class="muted small">(sem lançamento)</span>`}</td>
       <td class="bill-state-cell">${r.bill.onCard ? onCardState(r.bill) : `<div class="bill-state">${billBadge(r.state, !!r.bill.created && month < r.bill.created)}${r.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${markBtn(r)}`}</td></tr>`,
     })),
     ...b.cards.map((c) => ({
@@ -1096,7 +1098,8 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       if (from && until && from > until) return fail('O “até” está antes do “vale de”.');
       const payer = (data.people ?? []).some((x) => x.id === val('bill-payer')) ? val('bill-payer') : '';
       const onCard = (document.getElementById('bill-oncard') as HTMLInputElement | null)?.checked;
-      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...when, ...(match ? { match } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}), ...(payer ? { payer } : {}), ...(onCard ? { onCard: true } : {}) });
+      const variable = (document.getElementById('bill-variable') as HTMLInputElement | null)?.checked || /^(luz|energia|agua|água|gas|gás)\b/i.test(name);
+      (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...when, ...(match ? { match } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}), ...(payer ? { payer } : {}), ...(onCard ? { onCard: true } : {}), ...(variable ? { variable: true } : {}) });
       toast(`Conta “${name}” adicionada${from || until ? ` (vale ${from ? `de ${monthLabel(from)}` : ''}${until ? ` até ${monthLabel(until)}` : ''})` : ''}.`);
       return done(host);
     }
@@ -1314,6 +1317,9 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
       } else if (f === 'onCard') {
         if ((el as HTMLInputElement).checked) b.onCard = true;
         else delete b.onCard;
+      } else if (f === 'variable') {
+        if ((el as HTMLInputElement).checked) b.variable = true;
+        else delete b.variable;
       }
       return done(host, true);
     }

@@ -187,6 +187,7 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
       ...(typeof b.created === 'string' && /^\d{4}-\d{2}$/.test(b.created) ? { created: b.created } : {}),
       ...(typeof b.payer === 'string' && people.has(b.payer) ? { payer: b.payer } : {}),
       ...(b.onCard === true ? { onCard: true } : {}),
+      ...(b.variable === true ? { variable: true } : {}),
     }));
   if (bills.length) out.bills = bills;
   const billIds = new Set(bills.map((b) => b.id));

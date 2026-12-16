@@ -29,12 +29,12 @@ const PETS_CAT = 'Pets e veterinário';
 
 const ui = { step: 0, extraPeople: 0, extraBills: 2, car: '' as '' | 'sim' | 'nao', pets: '' as '' | 'sim' | 'nao', kids: '' as '' | 'sim' | 'nao' };
 
-const BILL_PRESETS: { name: string; day?: number; ph: string; range?: boolean; kids?: boolean }[] = [
+const BILL_PRESETS: { name: string; day?: number; ph: string; range?: boolean; kids?: boolean; variable?: boolean }[] = [
   { name: 'Aluguel', ph: '1.800,00' },
   { name: 'Condomínio', ph: '600,00' },
-  { name: 'Luz', ph: '250,00' },
-  { name: 'Água', ph: '120,00' },
-  { name: 'Gás', ph: '90,00' },
+  { name: 'Luz', variable: true, ph: '250,00' },
+  { name: 'Água', variable: true, ph: '120,00' },
+  { name: 'Gás', variable: true, ph: '90,00' },
   { name: 'Internet', ph: '110,00' },
   { name: 'Celular', ph: '60,00' },
   { name: 'Plano de saúde', ph: '900,00' },
@@ -162,12 +162,13 @@ function payerSel(data: AppData, cur?: string): string {
 function stepBills(data: AppData): string {
   const bills = houseOf(data).bills ?? [];
   const has = (n: string) => bills.some((b) => norm(b.name) === norm(n));
-  const row = (b: { id?: string; name: string; amount?: number; day?: number; dayRule?: DayRule; from?: string; until?: string; ph?: string; range?: boolean; payer?: string; onCard?: boolean }) => `<div class="setup-row setup-bill"${b.id ? ` data-id="${esc(b.id)}"` : ''}>
+  const row = (b: { id?: string; name: string; amount?: number; day?: number; dayRule?: DayRule; from?: string; until?: string; ph?: string; range?: boolean; payer?: string; onCard?: boolean; variable?: boolean }) => `<div class="setup-row setup-bill"${b.id ? ` data-id="${esc(b.id)}"` : ''}>
       <input type="text" class="sb-name" value="${esc(b.name)}" placeholder="outra conta" maxlength="60" aria-label="Conta">
       <input type="text" class="sb-amount num" inputmode="decimal" value="${money(b.amount)}" placeholder="${esc(b.ph ?? '0,00')}" aria-label="Valor de ${esc(b.name || 'outra conta')}">
       ${whenSelect('class="sb-day"', b.day, b.dayRule, 'Vencimento', 'vence')}
       ${b.range || b.from || b.until ? `<span class="setup-range"><span class="muted small">de</span><input type="month" class="sb-from" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"><span class="muted small">até</span><input type="month" class="sb-until" value="${esc(b.until ?? '')}" aria-label="Vale até"></span>` : ''}
       ${payerSel(data, b.payer)}<label class="check small"><input type="checkbox" class="sb-oncard"${b.onCard ? ' checked' : ''}> vem no cartão</label>
+      <label class="check small" title="Luz, água, gás: o valor muda todo mês. O app usa a média dos últimos pagamentos como previsto."><input type="checkbox" class="sb-variable"${b.variable ? ' checked' : ''}> valor varia</label>
       ${b.id ? `<button class="btn small" data-action="setup-bill-del" data-value="${esc(b.id)}" aria-label="Remover ${esc(b.name)}">×</button>` : ''}
     </div>`;
   const presets = BILL_PRESETS.filter((p) => !has(p.name) && !(p.kids && ui.kids === 'nao'));
@@ -370,7 +371,8 @@ function saveBills(data: AppData): boolean {
     if (from && until && from > until) return fail(`${name || 'Conta'}: o “até” está antes do “de”.`, row.querySelector('.sb-until') as HTMLElement);
     const payer = (row.querySelector('.sb-payer') as HTMLSelectElement | null)?.value ?? '';
     const onCard = !!(row.querySelector('.sb-oncard') as HTMLInputElement | null)?.checked;
-    const extra = { ...when, ...(/^\d{4}-\d{2}$/.test(from) ? { from } : {}), ...(/^\d{4}-\d{2}$/.test(until) ? { until } : {}), ...(payer && (data.people ?? []).some((x) => x.id === payer) ? { payer } : {}), ...(onCard ? { onCard: true } : {}) };
+    const variable = !!(row.querySelector('.sb-variable') as HTMLInputElement | null)?.checked;
+    const extra = { ...(variable ? { variable: true } : {}), ...when, ...(/^\d{4}-\d{2}$/.test(from) ? { from } : {}), ...(/^\d{4}-\d{2}$/.test(until) ? { until } : {}), ...(payer && (data.people ?? []).some((x) => x.id === payer) ? { payer } : {}), ...(onCard ? { onCard: true } : {}) };
     const id = row.dataset.id;
     const cur = id ? bills.find((b) => b.id === id) : undefined;
     if (cur) {
@@ -386,6 +388,7 @@ function saveBills(data: AppData): boolean {
       delete cur.until;
       delete cur.payer;
       delete cur.onCard;
+      delete cur.variable;
       Object.assign(cur, extra);
     } else if (amount && name) bills.push({ id: newId('c'), name, amount, keys: [], created: thisMonth(), ...extra });
     else if (amount && !name) return fail('Dê um nome à conta.', row.querySelector('.sb-name') as HTMLElement);

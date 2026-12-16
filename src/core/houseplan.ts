@@ -25,8 +25,31 @@ import { billMatches, ensureHouse, houseOf, houseView, type HouseIncome, type Ho
 /** 'sem extrato': venceu, mas não há extrato do mês para saber se foi paga (não acusa atraso sem prova) */
 export type BillState = 'paga' | 'a pagar' | 'atrasada' | 'sem extrato';
 
+/** Quanto esperar de uma conta no mês: o valor fixo, ou (conta variável) a média do que foi pago nos últimos meses. */
+export interface BillExpected {
+  value: number;
+  /** pagamentos usados na média (mais recente primeiro); vazio = sem histórico, vale o valor digitado */
+  history: { period: string; value: number }[];
+}
+
+export function billExpected(data: AppData, bill: Bill, period: string, rules: Rule[] = parseRules(data.rulesText).rules): BillExpected {
+  if (!bill.variable) return { value: bill.amount, history: [] };
+  const history: { period: string; value: number }[] = [];
+  // até 3 pagamentos achados nos 6 meses anteriores
+  for (let k = 1; k <= 6 && history.length < 3; k++) {
+    const p = addMonths(period, -k);
+    if (!hasPeriod(data, p)) continue;
+    const v = sum(txsDatedIn(data, p, rules).filter((t) => billMatches(bill, t)).map((t) => t.amount));
+    if (v > 0) history.push({ period: p, value: v });
+  }
+  if (!history.length) return { value: bill.amount, history };
+  return { value: Math.round(sum(history.map((h) => h.value)) / history.length), history };
+}
+
 export interface BillRow {
   bill: Bill;
+  /** previsto do mês (conta variável: média dos últimos pagamentos) */
+  expected: BillExpected;
   state: BillState;
   /** quanto foi pago no mês (achado nos documentos) */
   paid: number;
@@ -127,8 +150,9 @@ export function billsView(data: AppData, period: string, today: string, rules: R
     if (mark === true || (mark !== false && found.length)) state = 'paga';
     // no mês do cadastro não acusa atraso: a conta pode ter sido paga antes de existir no app
     else state = dueDate && today > dueDate && bill.created !== period ? (hasExtrato ? 'atrasada' : 'sem extrato') : 'a pagar';
-    const value = state === 'paga' && paid > 0 ? paid : bill.amount;
-    return { bill, state, paid, txs: found, manual: mark !== undefined, dueDate, value };
+    const expected = billExpected(data, bill, period, rules);
+    const value = state === 'paga' && paid > 0 ? paid : expected.value;
+    return { bill, expected, state, paid, txs: found, manual: mark !== undefined, dueDate, value };
   });
   // faturas do cartão que vencem neste mês
   const cardPay = txs.filter((t) => t.type === 'fatura').reduce((s, t) => s + t.amount, 0);

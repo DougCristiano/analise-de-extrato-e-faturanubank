@@ -7,7 +7,7 @@ import { monthPeriods, monthView } from './month.ts';
 import { addMonths, sum } from './text.ts';
 import { costPlanned, loanPlanned } from './car.ts';
 import { billMatches, houseOf } from './house.ts';
-import { billActive, billCar } from './houseplan.ts';
+import { billActive, billCar, billExpected } from './houseplan.ts';
 
 /** Categorias que o previsto do carro cobre (saem do variável para não contar duas vezes). */
 const CAR_CATS = ['Automóvel'];
@@ -86,6 +86,8 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
   const subTxs = cur.docs.flatMap((a) => a.spendTxs).filter((t) => t.sub);
   // conta que vem no cartão já está no gasto do cartão (variável/assinaturas): não soma de novo
   const bills = (houseOf(data).bills ?? []).filter((b) => !b.onCard && !billCar(data, b) && !subTxs.some((t) => billMatches(b, t)));
+  // conta variável (luz, água): projeta a média dos últimos pagamentos
+  const billAmt = new Map(bills.map((b) => [b.id, b.variable ? billExpected(data, b, addMonths(period, 1), rules).value : b.amount]));
   const billHist = (v: ReturnType<typeof monthView>) => sum(v.docs.flatMap((a) => a.spendTxs).filter((t) => !t.sub && bills.some((b) => billMatches(b, t))).map((t) => t.amount));
   const variable = Math.max(0, Math.round(sum(views.map((v) => v.spend - v.instTotal - v.subsMonthly - carHist(v) - billHist(v))) / views.length));
   // renda: meses com extrato entre os 3 últimos com dados (com ou sem fatura)
@@ -103,7 +105,7 @@ export function projection(data: AppData, period: string, months = 6, rules: Rul
     const installments = sum(active.map((i) => i.value));
     const p = addMonths(period, k);
     const car = carPlannedMonth(data, p);
-    const billsP = sum(bills.filter((b) => billActive(data, b, p)).map((b) => b.amount));
+    const billsP = sum(bills.filter((b) => billActive(data, b, p)).map((b) => billAmt.get(b.id) ?? b.amount));
     const committed = installments + subscriptions + car + billsP;
     const total = committed + variable;
     rows.push({

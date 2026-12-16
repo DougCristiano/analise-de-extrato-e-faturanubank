@@ -285,6 +285,8 @@ export interface Bill {
   until?: string;
   /** mês AAAA-MM em que a conta foi cadastrada: nesse mês não acusa "atrasada" (pode ter sido paga antes) */
   created?: string;
+  /** valor muda todo mês (luz, água, gás): o previsto é a média do que foi pago nos últimos meses */
+  variable?: boolean;
 }
 
 export interface Allowance {
