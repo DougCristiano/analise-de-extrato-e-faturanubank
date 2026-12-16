@@ -18,7 +18,7 @@ import { houseOf } from './core/house.ts';
 import { isPersonal } from './core/personal.ts';
 import { autoLinkLoans } from './core/car.ts';
 import { placeStatement } from './core/build.ts';
-import { renderSetup, setupAction, setupFlush, setupImportedEarly, resumeSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
+import { renderSetup, setupAction, setupFlush, setupImportedEarly, resumeSetup, resetSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
@@ -1581,10 +1581,12 @@ app.addEventListener('click', async (e) => {
         vaultForget();
         data = emptyData();
         selectedId = undefined;
-        tab = 'plano';
+        monthSel = undefined;
+        resetSetup();
+        tab = 'setup';
         saveData(data);
         render();
-        toast('Tudo apagado. Você pode importar um backup em Regras.', 'info');
+        toast('Tudo apagado. Vamos configurar a casa do zero (ou importe um backup em Configurações).', 'info');
       }
       break;
     case 'vault-lock':
@@ -1643,9 +1645,12 @@ app.addEventListener('click', async (e) => {
         void fileForget();
         data = emptyData();
         selectedId = undefined;
-        tab = 'plano';
+        monthSel = undefined;
+        resetSetup();
+        tab = 'setup';
+        saveData(data);
         render();
-        toast('Tudo apagado.', 'info');
+        toast('Tudo apagado. Vamos configurar a casa do zero.', 'info');
       }
       break;
   }

@@ -86,6 +86,15 @@ export function resumeSetup(): boolean {
   }
 }
 
+/** Depois de apagar tudo: esquece que a casa já foi configurada, para a configuração inicial abrir de novo. */
+export function resetSetup(): void {
+  for (const k of [SETUP_KEY, STEP_KEY, 'raiox:passos:fechado', 'raiox:backup:first', 'raiox:backup:last', 'raiox:backup:snooze', 'raiox:data:anterior']) lsSet(k, null);
+  ui.car = '';
+  ui.pets = '';
+  ui.kids = '';
+  startSetup();
+}
+
 export function startSetup(): void {
   ui.step = 0;
   ui.extraPeople = 0;

@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Apagar tudo (e "Apagar tudo e começar de novo" na tela da senha) agora volta para a configuração inicial da casa, do primeiro passo, em vez de cair numa Divisão vazia.
 - Gráficos com escala certa: renda ou meta muito acima das colunas vira uma nota "acima do gráfico" em vez de achatar as colunas.
 - Barras por pessoa com os valores de cada área escritos embaixo (dá para ler a parte de quem ganha menos).
 - Celular: Divisão com um cartão por área que abre (no lugar da tabela empilhada); filtros das transações num botão "Filtros"; a tela atual fica centralizada na linha de telas.
