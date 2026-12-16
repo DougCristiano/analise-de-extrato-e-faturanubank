@@ -60,4 +60,23 @@ export function installTooltip(): void {
     if (current) place(e);
   });
   document.addEventListener('scroll', () => tip.classList.remove('show'), true);
+  // toque (celular): tocar num gráfico mostra a dica acima do item; tocar fora esconde
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    const t = (e.target as Element | null)?.closest?.('[data-tip]') ?? null;
+    if (!t) {
+      current = null;
+      tip.classList.remove('show');
+      return;
+    }
+    current = t;
+    tip.textContent = t.getAttribute('data-tip');
+    tip.classList.add('show');
+    const box = t.getBoundingClientRect();
+    const r = tip.getBoundingClientRect();
+    const x = Math.min(window.innerWidth - r.width - 8, Math.max(8, box.left + box.width / 2 - r.width / 2));
+    const y = box.top - r.height - 8 >= 8 ? box.top - r.height - 8 : Math.min(window.innerHeight - r.height - 8, box.bottom + 8);
+    tip.style.left = `${x}px`;
+    tip.style.top = `${y}px`;
+  });
 }

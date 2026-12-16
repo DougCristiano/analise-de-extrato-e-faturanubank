@@ -192,8 +192,12 @@ function firstSteps(data: AppData, unclassified: number | undefined): string {
   ];
   const done = steps.filter(([ok]) => ok).length;
   if (done === steps.length) return '';
+  const list = `<ol class="steps">${steps.map(([ok, text, btn]) => `<li class="${ok ? 'done' : ''}"><span>${ok ? '✓ ' : ''}${text}</span>${ok ? '' : btn}</li>`).join('')}</ol>`;
+  // quase tudo feito: vira uma linha que abre, para não ocupar a tela
+  if (done >= steps.length - 2)
+    return `<details class="card first-steps no-print compact"><summary><b>Primeiros passos</b> <span class="muted small">${done} de ${steps.length} feitos · falta ${steps.filter(([ok]) => !ok).map(([, t]) => t.split(':')[0].split('(')[0].trim().toLowerCase()).join('; ')}</span></summary>${list}<p><button class="btn small" data-action="onboard-hide">Esconder de vez</button></p></details>`;
   return `<section class="card first-steps no-print"><header><h2>Primeiros passos</h2><span class="sub">${done} de ${steps.length} feitos</span><button class="btn small" data-action="onboard-hide">Esconder</button></header>
-    <ol class="steps">${steps.map(([ok, text, btn]) => `<li class="${ok ? 'done' : ''}"><span>${ok ? '✓ ' : ''}${text}</span>${ok ? '' : btn}</li>`).join('')}</ol></section>`;
+    ${list}</section>`;
 }
 
 /** Avisos do mês (renda que não caiu, contas atrasadas, metas estouradas…): no Painel e no topo da Divisão. */
@@ -660,6 +664,23 @@ export function renderPlan(host: HouseHost): string {
       return `<tr${l.id === 'sem-destino' && l.pct >= 0 ? ' class="muted"' : ''}><td><b><span class="dot" style="background:${areaColor(house.areas, l.id)}"></span> ${esc(l.name)}</b>${kind}</td><td class="nowrap">${pctInput(l)}</td>${sv.people.map((_, i) => cell(l, i)).join('')}<td class="num right"><b>${l.pct ? brl(l.total) : '—'}</b></td><td class="num right">${l.real !== undefined ? brl(l.real) : '—'}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', brl(left)) : '—'}</td></tr>`;
     })
     .join('');
+  // celular: um cartão por área que abre (a tabela larga vira uma pilha enorme)
+  const splitCards = sv.lines
+    .map((l) => {
+      const left = l.real !== undefined && l.pct ? l.total - l.real : undefined;
+      const kind = l.area && l.area.id !== OTHER_AREA ? `<label class="check small"><input type="checkbox" data-action="area-personal" data-key="${esc(l.area.id)}"${l.personal ? ' checked' : ''}> de cada um (vira o depósito de cada pessoa)</label>` : '';
+      const people = sv.people
+        .map((p, i) => {
+          const real = l.realBy?.[i];
+          return `<li><span>${esc(p.name)}</span><span class="num">${l.pct ? brl(l.values[i]) : '—'}${real !== undefined && (l.pct || real) ? `<span class="muted small"> · ${l.personal ? 'gastou' : l.id === 'guardar' ? 'guardou' : 'parte no gasto'} ${brl(real)}</span>` : ''}</span></li>`;
+        })
+        .join('');
+      return `<details class="split-card"><summary><span class="dot" style="background:${areaColor(house.areas, l.id)}"></span><b>${esc(l.name)}</b><span class="num sc-pct">${fmtPct(l.pct)}%</span><span class="num sc-total">${l.pct ? brl(l.total) : '—'}</span></summary>
+        <div class="sc-body">${l.id === 'sem-destino' ? '' : `<label class="sc-input">% da renda de cada um ${pctInput(l)}</label>`}${kind}
+        <ul class="sc-people">${people}</ul>
+        <div class="sc-foot small">${l.real !== undefined ? `Gasto em ${monthLabel(month)}: <b class="num">${brl(l.real)}</b>` : ''}${left !== undefined ? ` · ${badge(left >= 0 ? 'good' : 'bad', `${left >= 0 ? 'sobra' : 'passou'} ${brl(Math.abs(left))}`)}` : ''}</div></div></details>`;
+    })
+    .join('');
   const splitWarn = !sv.people.length
     ? callout('info', `Cadastre a renda de cada pessoa em <button class="btn small" data-action="tab" data-value="renda">Renda</button>: a divisão usa a renda de cada um.`)
     : sv.pctTotal > 100
@@ -672,7 +693,7 @@ export function renderPlan(host: HouseHost): string {
     ${sv.people.length && sv.any ? divisionChart(data, sv) : ''}
     ${
       sv.people.length
-        ? `<div class="table-wrap"><table class="data house-split"><thead><tr><th>Área</th><th>%</th>${sv.people.map((p) => `<th class="right">${esc(p.name)}<div class="muted small nowrap">${brl(p.income)}</div><button class="btn small" data-action="tab" data-value="renda" title="Editar a renda">editar</button></th>`).join('')}<th class="right">Total<div class="muted small">${brl(sv.income)}</div></th><th class="right" data-label="Gasto em ${monthLabel(month)}">Gasto<div class="muted small">${monthLabel(month)}</div></th><th class="right">Sobra</th></tr></thead><tbody>${splitRows}</tbody>
+        ? `<div class="split-cards">${splitCards}<div class="split-cards-total small">Total <b class="num">${fmtPct(Math.max(100, sv.pctTotal))}%</b> · ${sv.people.map((p) => `${esc(p.name)} <b class="num">${brl(p.income)}</b>`).join(' · ')}</div></div><div class="table-wrap split-table"><table class="data house-split"><thead><tr><th>Área</th><th>%</th>${sv.people.map((p) => `<th class="right">${esc(p.name)}<div class="muted small nowrap">${brl(p.income)}</div><button class="btn small" data-action="tab" data-value="renda" title="Editar a renda">editar</button></th>`).join('')}<th class="right">Total<div class="muted small">${brl(sv.income)}</div></th><th class="right" data-label="Gasto em ${monthLabel(month)}">Gasto<div class="muted small">${monthLabel(month)}</div></th><th class="right">Sobra</th></tr></thead><tbody>${splitRows}</tbody>
       <tfoot><tr><td><b>Total</b>${sv.pctTotal > 0 && sv.pctTotal < 100 ? `<div class="muted small">${fmtPct(sv.pctTotal)}% com área</div>` : ''}</td><td class="num"><b>${fmtPct(Math.max(100, sv.pctTotal))}%</b></td>${sv.people.map((p) => `<td class="num right">${brl(p.income)}</td>`).join('')}<td class="num right">${brl(sv.income)}</td><td colspan="2"></td></tr></tfoot></table></div>`
         : ''
     }
@@ -774,7 +795,10 @@ export function renderPlan(host: HouseHost): string {
       alertsTop.push(callout('info', `A renda de ${monthLabel(month)} (${brl(p.income.total)}, pelo que caiu ou foi digitado) é diferente da cadastrada (${brl(reg)}). A tabela das áreas usa a cadastrada; o Livre usa a do mês.`));
   }
   if (p.free < 0) alertsTop.unshift(callout('bad', `<b>Faltam ${brl(-p.free)}</b> em ${monthLabel(month)}: contas, guardar e dinheiro pessoal passam da renda do mês. Baixe alguma % na tabela abaixo ou reveja as contas.`));
-  const alertsHtml = alertsTop.length > 3 ? `${alertsTop.slice(0, 3).join('')}<details class="how"><summary>Mais ${plural(alertsTop.length - 3, 'aviso', 'avisos')}</summary>${alertsTop.slice(3).join('')}</details>` : alertsTop.join('');
+  // problemas (vermelho) sempre à vista; o resto vira um aviso só, que abre
+  const bads = alertsTop.filter((x) => x.includes('callout bad'));
+  const rest = alertsTop.filter((x) => !x.includes('callout bad'));
+  const alertsHtml = bads.join('') + (rest.length > 1 ? `<details class="alerts-group"><summary class="callout warn"><span class="ico"></span><span><b>${plural(rest.length, 'pendência', 'pendências')}</b> em ${monthLabel(month)} · toque para ver</span></summary><div class="stack">${rest.join('')}</div></details>` : rest.join(''));
   const depRows = pv.rows.filter((r) => r.allowance !== undefined);
   const strip = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Depositar em ${monthLabel(month)}</div><div class="kpi-value num">${depRows.length ? brl(pv.depositTotal) : '—'}</div><div class="kpi-sub">${depRows.length ? depRows.map((r) => `${esc(r.name)} ${brl(r.deposit ?? 0)}`).join(' · ') : 'marque uma área como “de cada um” na tabela abaixo'}</div></div>

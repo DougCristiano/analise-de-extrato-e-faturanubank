@@ -116,11 +116,20 @@ export function stackedColumns(cols: StackCol[], opt: { height?: number; line?: 
   if (!cols.length) return '<div class="empty-chart">Sem dados para mostrar.</div>';
   const H = opt.height ?? 180;
   const totals = cols.map((c) => c.parts.reduce((s, p) => s + Math.max(0, p.value), 0));
-  const peak = Math.max(100, ...totals, opt.line?.value ?? 0);
+  // a linha de referência (renda, meta) só entra na escala se não achatar as colunas; senão vira uma seta no topo
+  const barsPeak = Math.max(100, ...totals);
+  const lineIn = !!opt.line && opt.line.value > 0 && opt.line.value <= barsPeak * 1.8;
+  const peak = Math.max(barsPeak, lineIn ? opt.line!.value : 0);
   const step = niceStep(peak);
   const yMax = Math.ceil(peak / step) * step;
   const ticks: string[] = [];
-  if (opt.line && opt.line.value > 0) ticks.push(`<div class="mean-line ref" style="bottom:${((opt.line.value / yMax) * 100).toFixed(2)}%"><span>${esc(opt.line.name)} ${compact(opt.line.value)}</span></div>`);
+  if (opt.line && opt.line.value > 0)
+    ticks.push(
+      lineIn
+        ? `<div class="mean-line ref" style="bottom:${((opt.line.value / yMax) * 100).toFixed(2)}%"><span>${esc(opt.line.name)} ${compact(opt.line.value)}</span></div>`
+        : '',
+    );
+  const above = opt.line && opt.line.value > 0 && !lineIn ? `<div class="ref-above"><span>↑ ${esc(opt.line.name)}: <b class="num">${brl(opt.line.value)}</b>, bem acima das colunas</span></div>` : '';
   for (let t = 0; t <= yMax + 0.5; t += step) {
     ticks.push(`<div class="tick${t === 0 ? ' base' : ''}" style="bottom:${((t / yMax) * 100).toFixed(2)}%"><span>${compact(t)}</span></div>`);
   }
@@ -136,12 +145,12 @@ export function stackedColumns(cols: StackCol[], opt: { height?: number; line?: 
     const tip = c.tip ?? `${c.label}\n${c.parts.map((p) => `${p.name}: ${brl(p.value)}`).join('\n')}`;
     const h = (totals[i] / yMax) * 100;
     return `<div class="col${i % 2 ? ' alt' : ''}" data-tip="${esc(tip)}">
-      <div class="col-plot"><span class="vlabel num" style="bottom:${h.toFixed(2)}%">${compact(totals[i])}</span><span class="stack-bar">${segs}</span></div>
+      <div class="col-plot">${totals[i] > 0 ? `<span class="vlabel num" style="bottom:${h.toFixed(2)}%">${compact(totals[i])}</span>` : ''}<span class="stack-bar">${segs}</span></div>
       <div class="xlabel">${esc(shortMonth(c.label))}</div>
     </div>`;
   });
-  const legend = [...names.entries()].map(([n, p]) => `<span class="lg"><span class="sw ${p.cls}"${p.color ? ` style="background:${p.color}"` : ''}></span>${esc(n)}</span>`).join('') + (opt.line && opt.line.value > 0 ? `<span class="lg"><span class="sw line-sw"></span>${esc(opt.line.name)}</span>` : '');
-  return `<div class="colchart stacked" style="--plot-h:${H}px" role="img" aria-label="Gráfico de colunas empilhadas"><div class="ticks">${ticks.join('')}</div><div class="cols">${html.join('')}</div></div><div class="legend">${legend}</div>`;
+  const legend = [...names.entries()].map(([n, p]) => `<span class="lg"><span class="sw ${p.cls}"${p.color ? ` style="background:${p.color}"` : ''}></span>${esc(n)}</span>`).join('') + (lineIn ? `<span class="lg"><span class="sw line-sw"></span>${esc(opt.line!.name)}</span>` : '');
+  return `${above}<div class="colchart stacked" style="--plot-h:${H}px" role="img" aria-label="Gráfico de colunas empilhadas"><div class="ticks">${ticks.join('')}</div><div class="cols">${html.join('')}</div></div><div class="legend">${legend}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -149,11 +158,16 @@ export function stackedColumns(cols: StackCol[], opt: { height?: number; line?: 
 // Paleta validada (light e dark) na ordem Guardar → áreas; da 8ª área em diante, cinza.
 // ---------------------------------------------------------------------------
 const AREA_SLOTS = [1, 2, 3, 4, 5, 7, 8];
+const TEXTURES = ['45deg', '135deg', '90deg', '0deg'];
 export function areaColor(areas: { id: string }[], id: string): string {
   if (id === 'guardar') return 'var(--c6)';
   if (id === 'outros' || id === 'sem-destino') return 'var(--c-none)';
   const i = areas.filter((a) => a.id !== 'outros').findIndex((a) => a.id === id);
-  return i >= 0 && i < AREA_SLOTS.length ? `var(--c${AREA_SLOTS[i]})` : 'var(--c-none)';
+  if (i >= 0 && i < AREA_SLOTS.length) return `var(--c${AREA_SLOTS[i]})`;
+  // da 8ª área em diante: textura (listras em ângulos diferentes) para não virar o mesmo cinza
+  const k = i - AREA_SLOTS.length;
+  if (i >= 0 && k < TEXTURES.length) return `repeating-linear-gradient(${TEXTURES[k]}, var(--c-tex) 0 3px, var(--c-tex-2) 3px 6px)`;
+  return 'var(--c-none)';
 }
 
 export interface LegendItem {
@@ -190,11 +204,16 @@ export function personBars(rows: PersonBar[], items: LegendItem[]): string {
         .map((p) => {
           const share = (p.value / peak) * 100;
           const tip = p.tip ?? `${r.label} · ${p.name}\n${brl(p.value)} · ${pct(p.value, totals[i])} da renda`;
-          return `<span class="pb-seg" style="flex:${p.value} 1 0;background:${p.color}" data-tip="${esc(tip)}">${share >= 9 ? `<span class="pb-val num">${compact(p.value)}</span>` : ''}</span>`;
+          return `<span class="pb-seg" style="flex:${p.value} 1 0;background:${p.color}" data-tip="${esc(tip)}">${share >= 16 ? `<span class="pb-val num">R$ ${compact(p.value)}</span>` : ''}</span>`;
         })
         .join('');
+      const vals = r.parts
+        .filter((p) => p.value > 0)
+        .map((p) => `<span class="pb-item"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <b class="num">${brl(p.value)}</b></span>`)
+        .join('');
       return `<div class="pb-row"><div class="pb-head"><b>${esc(r.label)}</b>${r.sub ? `<span class="muted small num">${esc(r.sub)}</span>` : ''}</div>
-        <div class="pb-track"><div class="pb-bar" style="width:${((totals[i] / peak) * 100).toFixed(2)}%">${segs}</div></div></div>`;
+        <div class="pb-track"><div class="pb-bar" style="width:${((totals[i] / peak) * 100).toFixed(2)}%">${segs}</div></div>
+        <div class="pb-items small">${vals}</div></div>`;
     })
     .join('');
   return `<div class="pbars" role="img" aria-label="Quanto cada pessoa põe em cada área">${legend(items)}${html}</div>`;

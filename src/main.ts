@@ -409,6 +409,10 @@ function splitMoney(root: HTMLElement): void {
 /** Tabela maior que a tela (celular): mostra que dá para arrastar para o lado. */
 function markWideTables(): void {
   labelStackTables(app);
+  // celular: a tela atual fica visível (centralizada) na linha de telas que rola de lado
+  const cur = app.querySelector<HTMLElement>('.top-sub [aria-current="page"]');
+  const row = cur?.parentElement;
+  if (cur && row && row.scrollWidth > row.clientWidth) row.scrollLeft = cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2;
   splitMoney(app);
   for (const w of app.querySelectorAll<HTMLElement>('.table-wrap')) w.classList.toggle('has-more', w.scrollWidth > w.clientWidth + 4);
 }
@@ -716,7 +720,7 @@ function renderProjection(): string {
       ${hasIncome ? kpi(p.incomeFrom === 'cadastro' ? 'Renda prevista' : 'Renda média', brl(p.income!), `sobra prevista ${brl(next.leftover!)} em ${monthLabel(next.period)}`) : kpi('Renda média', '—', 'importe o extrato da conta')}
       ${kpi('Parcelas terminando', brl(freed), ending6.length ? `${plural(ending6.length, 'compra')} nos próximos 6 meses liberam isso por mês` : 'nenhuma nos próximos 6 meses')}
     </div>
-    ${card('Previsão mês a mês', projChart(p, 200), 'passe o mouse para ver o detalhe')}
+    ${card('Previsão mês a mês', projChart(p, 200), 'toque ou passe o mouse numa coluna para ver o detalhe')}
     <section class="card"><div class="table-wrap"><table class="data">
       <thead><tr><th>Mês</th><th class="num">Parcelas</th><th class="num">Assinaturas</th>${hasCar ? '<th class="num">Carro</th>' : ''}${hasBills ? '<th class="num">Contas da casa</th>' : ''}<th class="num">Variável (estimado)</th><th class="num">Total previsto</th>${hasIncome ? '<th class="num">Sobra prevista</th>' : ''}<th>Parcelas que terminam</th></tr></thead>
       <tbody>${rows}</tbody>
@@ -1154,6 +1158,7 @@ function renderTransactions(a: Analysis): string {
   <section class="card">
     <div class="filters">
       <input type="search" id="tx-search" data-action="search" placeholder="Buscar descrição, categoria, pessoa…" value="${esc(filters.q)}" aria-label="Buscar">
+      <details class="filters-more"${window.innerWidth > 600 || Object.entries(filters).some(([k, v]) => k !== 'q' && v) ? ' open' : ''}><summary class="btn small">Filtros${Object.entries(filters).filter(([k, v]) => k !== 'q' && v).length ? ` (${Object.entries(filters).filter(([k, v]) => k !== 'q' && v).length})` : ''}</summary><div class="filters-inner">
       ${sel('f-cat', filters.cat, [['', 'Todas as categorias'], ...cats.map((c) => [c, c])], 'Categoria')}
       ${holders.length > 1 ? sel('f-holder', filters.holder, [['', 'Todas as pessoas'], ...holders.map((h) => [h, h])], 'Pessoa') : ''}
       ${sel('f-type', filters.type, typeOpts, 'Tipo')}
@@ -1163,6 +1168,7 @@ function renderTransactions(a: Analysis): string {
       <label class="check"><input type="checkbox" data-action="f-inst"${filters.inst ? ' checked' : ''}> Só parceladas</label>
       <label class="check"><input type="checkbox" data-action="f-sub"${filters.sub ? ' checked' : ''}> Só assinaturas</label>
       <label class="check"><input type="checkbox" data-action="f-unc"${filters.unc ? ' checked' : ''}> Só a classificar</label>
+      </div></details>
       ${Object.values(filters).some(Boolean) ? '<button class="btn small" data-action="clear-filters">Limpar filtros</button>' : ''}
     </div>
     <div id="tx-table">${renderTxTable(a)}</div>

@@ -2,6 +2,13 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Gráficos com escala certa: renda ou meta muito acima das colunas vira uma nota "acima do gráfico" em vez de achatar as colunas.
+- Barras por pessoa com os valores de cada área escritos embaixo (dá para ler a parte de quem ganha menos).
+- Celular: Divisão com um cartão por área que abre (no lugar da tabela empilhada); filtros das transações num botão "Filtros"; a tela atual fica centralizada na linha de telas.
+- Dicas dos gráficos funcionam com toque.
+- Avisos do mês agrupados em "N pendências" (problemas graves continuam à vista); "Primeiros passos" vira uma linha quando falta pouco.
+- Visão do ano: gráfico de gasto por área mês a mês; primeira coluna da tabela fixa; "Padrões" recolhido.
+- Áreas além da 7ª ganham listras diferentes em vez de todas cinza; colunas apagadas mais visíveis no escuro; campos de número e data com o mesmo estilo dos outros.
 - Menu: no computador fica no topo; no celular, as 5 seções ficam numa barra fixa embaixo (ícone + nome) e as telas da seção numa linha que rola de lado.
 - Visual próprio: cor da marca índigo (separada das cores dos gráficos), cards sem sombra, números grandes com "R$" e centavos menores, selects e caixas de marcar com estilo, avisos com ícone por gravidade (info, atenção, problema, ok).
 - Cada área tem uma cor fixa em todo o app (paleta testada para daltonismo, no claro e no escuro).

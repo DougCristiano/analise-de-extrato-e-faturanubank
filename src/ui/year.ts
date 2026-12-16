@@ -5,6 +5,8 @@ import { brl, monthLabel, pct, plural } from '../core/format.ts';
 import { MONTHS_PT } from '../core/text.ts';
 import { yearsWithData, yearView, type YearCell, type YearRow } from '../core/year.ts';
 import { esc } from './dom.ts';
+import { areaColor, stackedColumns } from './charts.ts';
+import { houseOf } from '../core/house.ts';
 
 export interface YearHost {
   data(): AppData;
@@ -108,14 +110,29 @@ export function renderYear(host: YearHost): string {
     </tfoot></table></div>
     <p class="note">% da renda = média do gasto por mês ÷ média da renda por mês (dos meses com renda: extrato importado ou renda cadastrada)${t.incomeMonths < t.months ? `; só ${plural(t.incomeMonths, 'mês tem', 'meses têm')} renda, então é uma estimativa` : ''}. ${y.incomePending.some(Boolean) ? '† = renda ainda prevista (não apareceu no extrato nem foi digitada em Renda). ' : ''}* = mês sem fatura: aparece, mas fica fora da média e das setas. · = mês sem documentos (não conta na média). — = o gasto ainda não existia: a média de uma área que começou no meio do ano (ex.: Crianças) conta só a partir do primeiro mês dela, por isso a soma das médias das áreas pode passar da média do Gasto. ▲▼ = mês bem acima ou abaixo da média da linha; ↗↘ = tendência dos últimos 3 meses.</p></section>`;
 
-  const insights = y.insights.length ? `<section class="card"><header><h2>Padrões</h2></header><ul class="bullets">${y.insights.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>` : '';
+  const insights = y.insights.length ? `<details class="card how-card"><summary><b>Padrões do ano</b> <span class="muted small">${plural(y.insights.length, 'observação', 'observações')}</span></summary><ul class="bullets">${y.insights.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></details>` : '';
+
+  // gasto de cada mês, empilhado por área, nas cores fixas das áreas
+  const areasDef = houseOf(data).areas;
+  const withData = y.periods.map((_, i) => y.areas.some((r) => (r.cells[i]?.value ?? 0) > 0));
+  const areaChart = withData.filter(Boolean).length
+    ? `<section class="card"><header><h2>Gasto por área, mês a mês</h2><span class="sub">toque ou passe o mouse numa coluna</span></header>${stackedColumns(
+        y.periods.map((p, i) => {
+          const parts = y.areas.map((r) => ({ value: Math.max(0, r.cells[i]?.value ?? 0), name: r.name, cls: 's1' as const, color: areaColor(areasDef, r.id) }));
+          const tot = parts.reduce((a, b) => a + b.value, 0);
+          return { label: monthLabel(p), parts, tip: `${monthLabel(p)}${withData[i] ? '' : ' (sem documentos)'}\n${parts.filter((x) => x.value > 0).map((x) => `${x.name}: ${brl(x.value)}`).join('\n')}\nTotal: ${brl(tot)}` };
+        }),
+        { height: 200, ...(t.avgIncome ? { line: { value: Math.round(t.avgIncome), name: 'Renda média' } } : {}) },
+      )}</section>`
+    : '';
 
   return `${head}<div class="stack">
+    ${kpis}
+    ${areaChart}
     <section class="card"><header><h2>Documentos de ${y.year}</h2><button class="btn small primary" data-action="import">Enviar vários arquivos</button></header>${coverage}
       <p class="note">Clique no mês para abrir o painel dele. Faltou um mês? É só enviar o arquivo; o mesmo período em PDF, OFX ou CSV vira um documento só.</p></section>
-    ${kpis}
-    ${insights}
     ${table}
+    ${insights}
   </div>`;
 }
 
