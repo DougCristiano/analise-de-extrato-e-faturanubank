@@ -20,7 +20,7 @@ export interface SetupHost {
 }
 
 export const SETUP_KEY = 'raiox:config:feita';
-const STEPS = ['Pessoas', 'Renda', 'Guardado hoje', 'Vocês têm…', 'Contas fixas', 'Metas por área', 'Documentos'];
+const STEPS = ['Pessoas e renda', 'Metas por área', 'Contas fixas', 'Documentos'];
 /** passo em andamento (e as respostas sim/não), para retomar se a página for fechada no meio */
 const STEP_KEY = 'raiox:config:passo';
 const PETS_AREA = 'pets';
@@ -113,7 +113,7 @@ function stepPeople(data: AppData): string {
 
 function stepIncome(data: AppData): string {
   const people = data.people ?? [];
-  if (!people.length) return `<h2>Quanto cada um ganha?</h2><p>Primeiro diga quem mora na casa. <button class="btn small" data-action="setup-go" data-value="0">Voltar a Pessoas</button></p>`;
+  if (!people.length) return `<h2>Quanto cada um ganha?</h2><p class="muted">Digite os nomes acima e toque em <button class="btn small primary" data-action="setup-person-add">Mostrar a renda</button>.</p>`;
   const house = houseOf(data);
   return `<h2>Quanto cada um ganha por mês?</h2>
     <p class="muted">Salário, pensão, aluguel recebido, bico fixo… É a base de todas as porcentagens. Quando o extrato chegar, o app confere o que de fato caiu.</p>
@@ -134,23 +134,30 @@ function stepIncome(data: AppData): string {
 
 function stepSaved(data: AppData): string {
   const r = houseOf(data).reserve;
-  return `<h2>Quanto vocês têm guardado hoje?</h2>
+  return `<h3>Quanto vocês têm guardado hoje? <span class="muted small">(opcional)</span></h3>
     <p class="muted">Poupança, reserva, investimentos: o total de hoje é o ponto de partida do Guardado. Daqui para a frente, o que for guardado entra em cima.</p>
     <div class="filters exp-filters">
       <label class="field"><span>Guardado hoje (R$)</span><input type="text" id="setup-initial" inputmode="decimal" value="${money(r?.initial)}" placeholder="0,00"></label>
       <label class="field"><span>Quanto querem juntar na reserva (R$, opcional)</span><input type="text" id="setup-goal" inputmode="decimal" value="${money(r?.goal)}" placeholder="ex.: 6 meses de gastos"></label>
     </div>
-    <p class="note">Quanto guardar por mês (em % da renda) você escolhe no passo de metas.</p>`;
+    <p class="note">Quanto guardar por mês (em % da renda) é a linha “Guardar” da tabela acima.</p>`;
+}
+
+function payerSel(data: AppData, cur?: string): string {
+  const people = data.people ?? [];
+  if (!people.length) return '';
+  return `<select class="sb-payer" aria-label="Quem paga"><option value="">a casa paga</option>${people.map((x) => `<option value="${esc(x.id)}"${x.id === cur ? ' selected' : ''}>pessoal de ${esc(x.name)}</option>`).join('')}</select>`;
 }
 
 function stepBills(data: AppData): string {
   const bills = houseOf(data).bills ?? [];
   const has = (n: string) => bills.some((b) => norm(b.name) === norm(n));
-  const row = (b: { id?: string; name: string; amount?: number; day?: number; dayRule?: DayRule; from?: string; until?: string; ph?: string; range?: boolean }) => `<div class="setup-row setup-bill"${b.id ? ` data-id="${esc(b.id)}"` : ''}>
+  const row = (b: { id?: string; name: string; amount?: number; day?: number; dayRule?: DayRule; from?: string; until?: string; ph?: string; range?: boolean; payer?: string; onCard?: boolean }) => `<div class="setup-row setup-bill"${b.id ? ` data-id="${esc(b.id)}"` : ''}>
       <input type="text" class="sb-name" value="${esc(b.name)}" placeholder="outra conta" maxlength="60" aria-label="Conta">
       <input type="text" class="sb-amount num" inputmode="decimal" value="${money(b.amount)}" placeholder="${esc(b.ph ?? '0,00')}" aria-label="Valor de ${esc(b.name || 'outra conta')}">
       ${whenSelect('class="sb-day"', b.day, b.dayRule, 'Vencimento', 'vence')}
       ${b.range || b.from || b.until ? `<span class="setup-range"><span class="muted small">de</span><input type="month" class="sb-from" value="${esc(b.from ?? '')}" aria-label="Vale a partir de"><span class="muted small">até</span><input type="month" class="sb-until" value="${esc(b.until ?? '')}" aria-label="Vale até"></span>` : ''}
+      ${payerSel(data, b.payer)}<label class="check small"><input type="checkbox" class="sb-oncard"${b.onCard ? ' checked' : ''}> vem no cartão</label>
       ${b.id ? `<button class="btn small" data-action="setup-bill-del" data-value="${esc(b.id)}" aria-label="Remover ${esc(b.name)}">×</button>` : ''}
     </div>`;
   const presets = BILL_PRESETS.filter((p) => !has(p.name) && !(p.kids && ui.kids === 'nao'));
@@ -158,7 +165,8 @@ function stepBills(data: AppData): string {
     <p class="muted">Preencha só as que existem: valor e dia do vencimento. As vazias são ignoradas. Escola e contratos podem valer só de um mês até outro.</p>
     <div class="stack-s">${bills.filter((b) => !b.car).map((b) => row(b)).join('')}${presets.map((p) => row({ name: p.name, ph: p.ph, range: p.range })).join('')}${Array.from({ length: ui.extraBills }, () => row({ name: '' })).join('')}</div>
     <button class="btn small" data-action="setup-bill-add">+ Outra conta</button>
-    <p class="note">A parcela do carro entra no próximo passo. Depois de importar o extrato, a conta fica “paga” sozinha quando o pagamento aparece (dá para dizer o trecho do extrato em Contas da casa).</p>`;
+    ${(data.people ?? []).length ? `<h3>De quem é o cartão da casa?</h3><p class="muted small">O cartão que paga o mercado e as contas que “vêm no cartão”. Dá para mudar depois em Família.</p><div class="menu-toggles">${(data.people ?? []).map((x) => `<label class="check"><input type="checkbox" class="sb-ha" value="${esc(x.id)}"${(houseOf(data).houseAccounts ?? []).includes(x.id) ? ' checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>` : ''}
+    <p class="note"><b>Quem paga</b>: conta pessoal (academia, plano de uma pessoa) sai do dinheiro pessoal dela, não da casa. <b>Vem no cartão</b>: a conta é cobrada na fatura do cartão, então não soma de novo. Depois de importar o extrato, a conta fica “paga” sozinha quando o pagamento aparece (dá para dizer o trecho do extrato em Contas da casa).</p>`;
 }
 
 function yesNo(name: string, cur: string, label: string): string {
@@ -185,11 +193,12 @@ function stepHave(data: AppData): string {
         <label class="field"><span>Nomes (separe por vírgula)</span><input type="text" id="setup-pets-names" placeholder="ex.: Thor, Mel" maxlength="200"></label>
         <label class="field"><span>Nome da aba</span><input type="text" id="setup-pets-tab" value="Pets" maxlength="60"></label>
       </div><p class="note">Os gastos de pet entram sozinhos (ração, banho, veterinário…). Para separar por animal, depois, na aba, escolha “De quem” em cada custo.</p>`;
-  return `<h2>Vocês têm…</h2>
-    <p class="muted">Cada “sim” cria a tela daquilo, já preenchida; cada “não” deixa fora do menu (dá para mudar em Configurações).</p>
+  const open = !!(ui.car || ui.pets || ui.kids);
+  return `<details class="how setup-have"${open ? ' open' : ''}><summary>Vocês têm carro, animais ou filhos? <span class="muted small">(opcional)</span></summary>
+    <p class="muted">Cada “sim” cria a tela daquilo, já preenchida; cada “não” deixa fora do menu e das metas (dá para mudar em Configurações).</p>
     <section class="card">${yesNo('car', ui.car, 'Carro (ou moto)?')}<div class="setup-more" data-key="car"${ui.car === 'sim' ? '' : ' hidden'}>${carForm}</div></section>
     <section class="card">${yesNo('pets', ui.pets, 'Animais de estimação?')}<div class="setup-more" data-key="pets"${ui.pets === 'sim' ? '' : ' hidden'}>${petsForm}</div></section>
-    <section class="card">${yesNo('kids', ui.kids, 'Filhos ou dependentes?')}<p class="note">Com “sim”, a área Crianças entra nas metas e a Escola aparece nas contas fixas; com “não”, as duas saem da configuração.</p></section>`;
+    <section class="card">${yesNo('kids', ui.kids, 'Filhos ou dependentes?')}<p class="note">Com “sim”, a área Crianças entra nas metas e a Escola aparece nas contas fixas; com “não”, as duas saem da configuração.</p></section></details>`;
 }
 
 /** Áreas que fazem sentido para esta casa (sem carro, sem filhos: ficam fora da lista de metas). */
@@ -203,19 +212,23 @@ function stepTargets(data: AppData): string {
   const inc = totalIncome(data);
   const billsTotal = (house.bills ?? []).filter((b) => !b.from || b.from <= thisMonth()).reduce((s, b) => s + b.amount, 0);
   const areas = areaList(data);
-  const row = (id: string, name: string, v: number | undefined, sub = '') => `<tr><td>${esc(name)}${sub ? `<div class="muted small">${sub}</div>` : ''}</td>
+  const shown = new Set(areas.map((a) => a.id));
+  const row = (id: string, name: string, v: number | undefined, sub = '', personal?: boolean) => `<tr data-area="${esc(id)}"${id === '__save' || shown.has(id) ? '' : ' hidden'}><td>${esc(name)}${sub ? `<div class="muted small">${sub}</div>` : ''}</td>
+      <td>${id === '__save' || id === OTHER_AREA ? '' : `<label class="check small"><input type="checkbox" class="setup-personal" data-key="${esc(id)}"${personal ? ' checked' : ''}> de cada um</label>`}</td>
       <td class="right"><input type="text" class="setup-pct num right" data-action="setup-pct" data-key="${esc(id)}" inputmode="decimal" value="${v ?? ''}" placeholder="—" aria-label="% para ${esc(name)}" style="width:5em"> %</td>
       <td class="num right"><span class="setup-brl" data-key="${esc(id)}">${inc && v ? brl(Math.round((inc * v) / 100)) : '—'}</span></td></tr>`;
   const sumNow = areas.reduce((s, a) => s + (a.target ?? 0), 0) + (house.saveTarget ?? 0);
   return `<h2>Quanto gastar em cada área?</h2>
+    ${stepHave(data)}
     <p class="muted">Em % da renda${inc ? ` (${brl(inc)} por mês): ao digitar a %, o valor em reais aparece ao lado` : ''}. O Painel mostra cada área contra a meta e avisa quando passa.</p>
     ${inc && billsTotal ? `<p class="callout info">As contas fixas que você cadastrou somam <b>${brl(billsTotal)}</b> = <b>${Math.round((billsTotal * 100) / inc)}%</b> da renda. Moradia e as áreas dessas contas precisam de pelo menos isso.</p>` : ''}
     <div class="row-actions"><button class="btn small" data-action="setup-suggest">Usar a sugestão (90% nas áreas, 10% guardado)</button><button class="btn small" data-action="setup-unknown">Ainda não sei</button></div>
-    <div class="table-wrap"><table class="data"><thead><tr><th>Área</th><th class="right">Meta</th><th class="right">Por mês</th></tr></thead><tbody>
-      ${areas.map((a) => row(a.id, a.name, a.target, a.categories.slice(0, 4).join(', '))).join('')}
+    <div class="table-wrap"><table class="data"><thead><tr><th>Área</th><th></th><th class="right">Meta</th><th class="right">Por mês</th></tr></thead><tbody>
+      ${house.areas.map((a) => row(a.id, a.name, shown.has(a.id) ? a.target : undefined, a.categories.slice(0, 4).join(', '), a.personal)).join('')}
       ${row('__save', 'Guardar', house.saveTarget, 'reserva e objetivos')}
-    </tbody><tfoot><tr><td><b>Total</b></td><td class="right"><b id="setup-sum">${sumNow}%</b></td><td class="num right"><span id="setup-sum-brl">${inc ? brl(Math.round((inc * sumNow) / 100)) : '—'}</span></td></tr></tfoot></table></div>
+    </tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="right"><b id="setup-sum">${sumNow}%</b></td><td class="num right"><span id="setup-sum-brl">${inc ? brl(Math.round((inc * sumNow) / 100)) : '—'}</span></td></tr></tfoot></table></div>
     <p class="note" id="setup-sum-note">${sumNote(sumNow)}</p>
+    <p class="note">A mesma % vale para todos: cada pessoa põe esse pedaço da própria renda. <b>De cada um</b>: a área que cada pessoa gasta por conta própria (lazer, roupa…); a parte dela vira o dinheiro pessoal depositado para ela. As outras áreas são da casa.</p>
     <p class="note">“Ainda não sei”: o app deixa sem meta e, depois de alguns meses de faturas, oferece no Painel metas pelo que a casa gasta de verdade.</p>`;
 }
 
@@ -237,7 +250,7 @@ function stepImport(data: AppData): string {
 
 export function renderSetup(host: SetupHost): string {
   const data = host.data();
-  const body = [stepPeople, stepIncome, stepSaved, stepHave, stepBills, stepTargets, stepImport][ui.step](data);
+  const body = [(d: AppData) => `${stepPeople(d)}<hr>${stepIncome(d)}`, (d: AppData) => `${stepTargets(d)}<hr>${stepSaved(d)}`, stepBills, stepImport][ui.step](data);
   saveProgress();
   const last = ui.step === STEPS.length - 1;
   return `<div class="page-head"><div><h1>Configurar a casa</h1><div class="meta">Passo ${ui.step + 1} de ${STEPS.length}: ${STEPS[ui.step]}. Tudo pode ser pulado e mudado depois.</div></div></div>
@@ -345,7 +358,9 @@ function saveBills(data: AppData): boolean {
     const from = (row.querySelector('.sb-from') as HTMLInputElement | null)?.value ?? '';
     const until = (row.querySelector('.sb-until') as HTMLInputElement | null)?.value ?? '';
     if (from && until && from > until) return fail(`${name || 'Conta'}: o “até” está antes do “de”.`, row.querySelector('.sb-until') as HTMLElement);
-    const extra = { ...when, ...(/^\d{4}-\d{2}$/.test(from) ? { from } : {}), ...(/^\d{4}-\d{2}$/.test(until) ? { until } : {}) };
+    const payer = (row.querySelector('.sb-payer') as HTMLSelectElement | null)?.value ?? '';
+    const onCard = !!(row.querySelector('.sb-oncard') as HTMLInputElement | null)?.checked;
+    const extra = { ...when, ...(/^\d{4}-\d{2}$/.test(from) ? { from } : {}), ...(/^\d{4}-\d{2}$/.test(until) ? { until } : {}), ...(payer && (data.people ?? []).some((x) => x.id === payer) ? { payer } : {}), ...(onCard ? { onCard: true } : {}) };
     const id = row.dataset.id;
     const cur = id ? bills.find((b) => b.id === id) : undefined;
     if (cur) {
@@ -359,11 +374,18 @@ function saveBills(data: AppData): boolean {
       delete cur.dayRule;
       delete cur.from;
       delete cur.until;
+      delete cur.payer;
+      delete cur.onCard;
       Object.assign(cur, extra);
     } else if (amount && name) bills.push({ id: newId('c'), name, amount, keys: [], created: thisMonth(), ...extra });
     else if (amount && !name) return fail('Dê um nome à conta.', row.querySelector('.sb-name') as HTMLElement);
   }
   if (!bills.length) delete house.bills;
+  if (all('.sb-ha').length) {
+    const ha = all('.sb-ha').filter((x) => x.checked).map((x) => x.value);
+    if (ha.length) house.houseAccounts = ha;
+    else delete house.houseAccounts;
+  }
   ui.extraBills = 2;
   return true;
 }
@@ -456,10 +478,16 @@ function saveTargets(data: AppData): boolean {
       else delete a.target;
     }
   }
+  for (const el of all('.setup-personal')) {
+    const a = house.areas.find((x) => x.id === el.dataset.key);
+    if (!a) continue;
+    if (el.checked) a.personal = true;
+    else delete a.personal;
+  }
   return true;
 }
 
-const SAVERS = [savePeople, saveIncome, saveSaved, saveHave, saveBills, saveTargets, () => true];
+const SAVERS: ((d: AppData) => boolean)[] = [(d) => savePeople(d) && saveIncome(d), (d) => saveHave(d) && saveTargets(d) && saveSaved(d), saveBills, () => true];
 
 function saveProgress(): void {
   if (!lsGet(SETUP_KEY)) lsSet(STEP_KEY, JSON.stringify({ step: ui.step, car: ui.car, pets: ui.pets, kids: ui.kids }));
@@ -474,7 +502,7 @@ function finish(host: SetupHost): void {
   markDone();
   ui.step = 0;
   host.persist();
-  host.go('casa');
+  host.go('plano');
 }
 
 export function setupAction(action: string, el: HTMLElement, host: SetupHost): boolean {
@@ -521,12 +549,14 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
         if (!name.value.trim()) name.placeholder = 'ex.: Pensão';
         return true;
       }
+      savePeople(data);
       if (!saveIncome(data)) return true;
       host.persist();
       break;
     }
     case 'setup-person-add':
       savePeople(data);
+      if (!saveIncome(data)) return true;
       host.persist();
       ui.extraPeople = 1;
       break;
@@ -534,6 +564,7 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       const p = (data.people ?? []).find((x) => x.id === v);
       if (!p) return true;
       savePeople(data); // guarda o que foi digitado nos outros campos antes de redesenhar
+      if (!saveIncome(data)) return true;
       const house = houseOf(data);
       const n = house.incomes.filter((x) => x.person === v).length;
       if (!confirm(`Remover ${p.name}${n ? ` e ${n === 1 ? 'a renda cadastrada' : `as ${n} rendas cadastradas`}` : ''}?`)) return true;
@@ -564,11 +595,25 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       for (const b of document.querySelectorAll<HTMLElement>(`[data-action="setup-yn"][data-key="${k}"]`)) b.classList.toggle('primary', b.dataset.value === ui[k]);
       const more = document.querySelector<HTMLElement>(`.setup-more[data-key="${k}"]`);
       if (more) more.hidden = ui[k] !== 'sim';
+      // sem filhos / sem carro: a área sai da tabela de metas (sem redesenhar)
+      const areaId = k === 'kids' ? 'criancas' : k === 'car' ? 'automoveis' : '';
+      const tr = areaId ? document.querySelector<HTMLElement>(`tr[data-area="${areaId}"]`) : null;
+      if (tr && !(k === 'car' && (data.cars ?? []).length)) {
+        tr.hidden = ui[k] === 'nao';
+        const inp = tr.querySelector<HTMLInputElement>('.setup-pct');
+        if (inp && tr.hidden) {
+          inp.value = '';
+          setupInput(inp, data);
+        }
+      }
       saveProgress();
       return true;
     }
     case 'setup-suggest': {
+      if (!saveHave(data) || !saveSaved(data)) return true;
+      const personalNow = new Set(all('.setup-personal').filter((x) => x.checked).map((x) => x.dataset.key));
       const house = ensureHouse(data);
+      for (const a of house.areas) if (all('.setup-personal').length) { if (personalNow.has(a.id)) a.personal = true; else delete a.personal; }
       const keep = new Set(areaList(data).map((a) => a.id));
       for (const a of house.areas) {
         if (keep.has(a.id) && a.id in SUGGESTED_TARGETS) a.target = SUGGESTED_TARGETS[a.id];
@@ -600,6 +645,7 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       break;
     }
     case 'setup-unknown': {
+      if (!saveHave(data) || !saveSaved(data)) return true;
       const house = ensureHouse(data);
       for (const a of house.areas) delete a.target;
       delete house.saveTarget;

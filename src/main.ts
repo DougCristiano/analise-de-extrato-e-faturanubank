@@ -11,7 +11,7 @@ import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
-import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
+import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, houseMoneyConfig, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { houseOf } from './core/house.ts';
@@ -120,6 +120,7 @@ const host: Host & PlanHost & FamilyHost & ConnectorHost & HouseHost & FileHost 
     monthSel = p;
   },
   monthPicker: () => monthPicker(),
+  extra: () => houseMoneyConfig(data),
   categories: () => allCategories(data),
   rerender: () => {
     const y = window.scrollY;

@@ -509,21 +509,43 @@ export function renderBills(host: HouseHost): string {
   return `${head}<div class="stack">${strip}${monthCard}${sugCard}${setup}</div>`;
 }
 
+/** Resumo de uma linha na Divisão; a configuração em si fica em Família. */
+function cfgSummary(data: AppData): string {
+  const house = houseOf(data);
+  const names = (ids: string[] | undefined) => (ids ?? []).map((id) => personName(data, id)).filter(Boolean).join(', ') || 'ninguém';
+  if ((data.people ?? []).length < 2 && !(house.houseAccounts ?? []).length) return `<p class="note">De quem é o cartão da casa e o que é pessoal: <button class="btn small" data-action="tab" data-value="familia">configurar em Família</button>.</p>`;
+  return `<p class="note">Cartão/conta da casa: <b>${esc(names(house.houseAccounts))}</b> · dinheiro pessoal no cartão da casa: <b>${esc(names(house.personalOnCard))}</b>${house.cardExtra ? ` · outros gastos no cartão: <b>${brl(house.cardExtra)}</b>` : ''}. <button class="btn small" data-action="tab" data-value="familia">Mudar em Família</button></p>`;
+}
+
+/** Configuração do dinheiro da casa × pessoal (mostrada em Família). */
+export function houseMoneyConfig(data: AppData): string {
+  const house = houseOf(data);
+  const people = data.people ?? [];
+  if (!people.length) return '';
+  const ha = new Set(house.houseAccounts ?? []);
+  const accounts = people.length
+    ? `<div class="menu-toggles">${people.map((x) => `<label class="check"><input type="checkbox" data-action="house-account" data-value="${esc(x.id)}"${ha.has(x.id) ? ' checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`
+    : '';
+  const allCats = [...new Set([...house.areas.flatMap((a) => a.categories)])].filter((c) => !['Encargos e IOF', 'A classificar', 'Estorno', 'Pessoas'].includes(c)).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const onCard = new Set(house.personalOnCard ?? []);
+  const cardPeople = people.length
+    ? `<div class="menu-toggles">${people.map((x) => `<label class="check"><input type="checkbox" data-action="personal-on-card" data-value="${esc(x.id)}"${onCard.has(x.id) ? ' checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`
+    : '';
+  const catBoxes = house.areas.some((a) => a.personal)
+    ? `<p class="muted small">São as categorias das áreas marcadas como <b>dinheiro de cada um</b> (${esc(personalCats(house).join(', ') || 'nenhuma')}). Mude em <button class="btn small" data-action="tab" data-value="areas">Áreas</button>.</p>`
+    : `<div class="menu-toggles">${allCats.map((c) => `<label class="check"><input type="checkbox" data-action="personal-cat" data-value="${esc(c)}"${personalCats(house).includes(c) ? ' checked' : ''}> ${esc(c)}</label>`).join('')}</div>`;
+  return `<section class="card" id="house-money"><header><h2>Dinheiro da casa e pessoal</h2><span class="sub">usado na Divisão do salário, no teto do cartão e no resumo de cada fatura</span></header>
+      <h3 class="sub-h">Cartões e contas da casa</h3><p class="muted small">De quem são o cartão e a conta que pagam o mercado e as contas. Gasto pessoal nesses documentos é “pago pela casa”.</p>${accounts}
+      <h3 class="sub-h">Quem gasta o dinheiro pessoal no cartão da casa</h3><p class="muted small">Marcada: o dinheiro pessoal dela entra no teto do cartão da casa, e o que ela gastar no cartão da casa sai do depósito dela. Desmarcada: ela recebe o depósito e paga com o dinheiro dela (débito, cartão próprio).</p>${cardPeople}
+      <label class="small">Outros gastos da casa no cartão por mês (mercado, farmácia…) <input type="text" class="num right" inputmode="decimal" data-action="card-extra" value="${house.cardExtra ? money(house.cardExtra) : ''}" placeholder="0,00" style="width:8em"></label>
+      <h3 class="sub-h">Categorias pessoais</h3><p class="muted small">O que entra no dinheiro de cada um. O resto é gasto da casa. Gasto pessoal feito no cartão ou na conta da casa é descontado do depósito da pessoa (a casa já paga na fatura).</p>${catBoxes}
+  </section>`;
+}
+
 // ---------------------------------------------------------------------------
 // Divisão do salário
 // ---------------------------------------------------------------------------
 
-// "Configurar" da Divisão continua aberto depois de marcar uma caixa (a tela é redesenhada)
-let planCfgOpen = false;
-if (typeof document !== 'undefined')
-  document.addEventListener(
-    'toggle',
-    (e) => {
-      const t = e.target as HTMLDetailsElement;
-      if (t?.id === 'plan-config') planCfgOpen = t.open;
-    },
-    true,
-  );
 
 /** arredonda para cima, em R$ 10 (sugestão de combinado) */
 const roundTen = (c: number) => Math.ceil(c / 1000) * 1000;
@@ -629,17 +651,6 @@ export function renderPlan(host: HouseHost): string {
     ...overs.map((r) => callout(r.overOnHouse ? 'bad' : 'warn', `<b>${esc(r.name)}</b> passou do combinado: gasto pessoal ${brl(r.spent)}, combinado ${brl(r.allowance!)}.${r.byHouse ? ` ${brl(r.byHouse)} disso veio no cartão ou na conta da casa${r.overOnHouse ? ` (${brl(r.overOnHouse)} além do combinado vêm a mais na fatura)` : ''}.` : ''}`)),
     ...(pv.noPerson ? [callout('info', `${brl(pv.noPerson)} de gasto pessoal sem pessoa definida: diga de quem é no lançamento (Transações → anotar) ou em <button class="btn small" data-action="tab" data-value="familia">Família</button>.`)] : []),
   ].join('');
-  const accounts = people.length
-    ? `<div class="menu-toggles">${people.map((x) => `<label class="check"><input type="checkbox" data-action="house-account" data-value="${esc(x.id)}"${ha.has(x.id) ? ' checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`
-    : '';
-  const allCats = [...new Set([...house.areas.flatMap((a) => a.categories)])].filter((c) => !['Encargos e IOF', 'A classificar', 'Estorno', 'Pessoas'].includes(c)).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const onCard = new Set(house.personalOnCard ?? []);
-  const cardPeople = people.length
-    ? `<div class="menu-toggles">${people.map((x) => `<label class="check"><input type="checkbox" data-action="personal-on-card" data-value="${esc(x.id)}"${onCard.has(x.id) ? ' checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`
-    : '';
-  const catBoxes = house.areas.some((a) => a.personal)
-    ? `<p class="muted small">São as categorias das áreas marcadas como <b>dinheiro de cada um</b> (${esc(personalCats(house).join(', ') || 'nenhuma')}). Mude em <button class="btn small" data-action="tab" data-value="areas">Áreas</button>.</p>`
-    : `<div class="menu-toggles">${allCats.map((c) => `<label class="check"><input type="checkbox" data-action="personal-cat" data-value="${esc(c)}"${pv.cats.includes(c) ? ' checked' : ''}> ${esc(c)}</label>`).join('')}</div>`;
   const cardsHtml = pv.cards.length
     ? pv.cards
         .map((c) => {
@@ -655,11 +666,11 @@ export function renderPlan(host: HouseHost): string {
           return `<div><h3 class="sub-h">${c.st.kind === 'fatura' ? 'Cartão' : 'Conta'}${data.owners?.[c.st.id] ? ` de ${esc(personName(data, data.owners[c.st.id]))}` : ''}: ${brl(c.total)} em compras de ${monthLabel(month)}</h3>${over}<ul class="list">${lines}</ul></div>`;
         })
         .join('')
-    : `<p class="muted small">${ha.size || !Object.keys(data.owners ?? {}).length ? 'Nenhuma fatura da casa com compras neste mês.' : 'Marque abaixo de quem são o cartão e a conta da casa para ver a fatura separada.'}</p>`;
+    : `<p class="muted small">${ha.size || !Object.keys(data.owners ?? {}).length ? 'Nenhuma fatura da casa com compras neste mês.' : 'Marque em Família de quem são o cartão e a conta da casa para ver a fatura separada.'}</p>`;
   const ceilingHtml = sv.ceiling
     ? `<div><h3 class="sub-h">Teto do cartão: ${brl(sv.ceiling)}</h3><ul class="list">${sv.ceilingItems.map((i) => `<li class="rcv-person"><span>${esc(i.label)}</span><span class="num">${brl(i.value)}</span></li>`).join('')}</ul>${
         !ha.size
-          ? '<p class="muted small">Marque em Configurar de quem é o cartão da casa para comparar o teto com a fatura.</p>'
+          ? '<p class="muted small">Marque em Família de quem é o cartão da casa para comparar o teto com a fatura.</p>'
           : p.card
           ? p.card.due
             ? p.card.over
@@ -668,7 +679,7 @@ export function renderPlan(host: HouseHost): string {
             : '<p class="muted small">Ainda não há fatura do cartão da casa vencendo neste mês para comparar.</p>'
           : ''
       }</div>`
-    : `<p class="muted small">Para ter o <b>teto do cartão</b> (o máximo que deveria vir na fatura), marque em Contas as que vêm no cartão e, abaixo, quem gasta o dinheiro pessoal no cartão da casa.</p>`;
+    : `<p class="muted small">Para ter o <b>teto do cartão</b> (o máximo que deveria vir na fatura), marque em Contas as que vêm no cartão e, em Família, quem gasta o dinheiro pessoal no cartão da casa.</p>`;
   const allowCard = `<section class="card"><header><h2>Dinheiro pessoal de cada um</h2><span class="sub">lazer, restaurante, roupa…: quanto cada pessoa pode gastar e quanto depositar</span></header>
     ${alerts}
     ${allowTable}
@@ -679,17 +690,12 @@ export function renderPlan(host: HouseHost): string {
         ? `<div class="goal-form"><label>Pessoa<select id="allow-person">${personOptions(data, '')}</select></label><label>Combinado por mês<input type="text" id="allow-amount" inputmode="decimal" placeholder="0,00"></label><div class="row-actions"><button class="btn primary" data-action="allow-add">Adicionar</button></div></div>`
         : `<p class="note">Ainda não há pessoas cadastradas. Cadastre em <button class="btn small" data-action="tab" data-value="renda">Renda</button> ou em <button class="btn small" data-action="tab" data-value="familia">Família</button>.</p>`
     }
-    ${howTo(`<b>Gasto pessoal</b> = gastos nas categorias pessoais (abaixo), no mês da compra, de quem fez a compra (portador do cartão, dono do extrato ou a pessoa escolhida no lançamento). <b>Pago pela casa</b> = a parte que veio no cartão ou na conta da casa (ou de outra pessoa): a casa já vai pagar, então sai do depósito. <b>Depositar</b> = combinado − pago pela casa. Um lançamento pode ser marcado como “da casa” ou “pessoal” ao anotar.`)}
+    ${howTo(`<b>Gasto pessoal</b> = gastos nas categorias pessoais (em Família), no mês da compra, de quem fez a compra (portador do cartão, dono do extrato ou a pessoa escolhida no lançamento). <b>Pago pela casa</b> = a parte que veio no cartão ou na conta da casa (ou de outra pessoa): a casa já vai pagar, então sai do depósito. <b>Depositar</b> = combinado − pago pela casa. Um lançamento pode ser marcado como “da casa” ou “pessoal” ao anotar.`)}
   </section>
   <section class="card"><header><h2>Cartão da casa em ${monthLabel(month)}</h2><span class="sub">o que é obrigatório e o que é pessoal de cada um</span></header>
     ${ceilingHtml}
     ${cardsHtml}
-    <details class="setup-more-d" id="plan-config"${planCfgOpen || (!ha.size && people.length > 1) ? ' open' : ''}><summary>Configurar: de quem é o dinheiro da casa e o que é pessoal</summary>
-      <h3 class="sub-h">Cartões e contas da casa</h3><p class="muted small">De quem são o cartão e a conta que pagam o mercado e as contas. Gasto pessoal nesses documentos é “pago pela casa”.</p>${accounts}
-      <h3 class="sub-h">Quem gasta o dinheiro pessoal no cartão da casa</h3><p class="muted small">Marcada: o dinheiro pessoal dela entra no teto do cartão da casa, e o que ela gastar no cartão da casa sai do depósito dela. Desmarcada: ela recebe o depósito e paga com o dinheiro dela (débito, cartão próprio).</p>${cardPeople}
-      <label class="small">Outros gastos da casa no cartão por mês (mercado, farmácia…) <input type="text" class="num right" inputmode="decimal" data-action="card-extra" value="${house.cardExtra ? money(house.cardExtra) : ''}" placeholder="0,00" style="width:8em"></label>
-      <h3 class="sub-h">Categorias pessoais</h3><p class="muted small">O que entra no dinheiro de cada um. O resto é gasto da casa. Gasto pessoal feito no cartão ou na conta da casa é descontado do depósito da pessoa (a casa já paga na fatura).</p>${catBoxes}
-    </details>
+    ${cfgSummary(data)}
   </section>`;
   const loanNote = loansWithoutBill(data, house)
     .map((l) => callout('warn', `${esc(l.name)}: ${brl(l.amount)} por mês, mas não está nas Contas da casa, então não sai do Livre aqui. <button class="btn small" data-action="bill-from-loan" data-key="${esc(l.carId)}">Incluir nas contas da casa</button>`))
@@ -1029,7 +1035,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       const house = ensureHouse(data);
       if ((house.allowances ?? []).some((a) => a.person === person)) return fail('Essa pessoa já tem um combinado: mude o valor na tabela.');
       (house.allowances ??= []).push({ id: newId('d'), person, amount, areas: [] });
-      toast(`Combinado criado. Conta o gasto nas categorias pessoais (em “Configurar”, no cartão da casa).`, 'info');
+      toast(`Combinado criado. Conta o gasto nas categorias pessoais (em Família, “Dinheiro da casa e pessoal”).`, 'info');
       return done(host);
     }
     case 'allow-quick': {

@@ -16,6 +16,8 @@ export interface FamilyHost {
   rerender(): void;
   persist(): void;
   docTitle(id: string): string;
+  /** card extra (dinheiro da casa × pessoal) vindo da tela da casa */
+  extra?(): string;
 }
 
 const svg = (d: string) =>
@@ -135,6 +137,7 @@ export function renderFamily(host: FamilyHost): string {
         <p class="note">O nome como aparece na fatura serve para reconhecer quem usou o cartão e os Pix entre vocês (precisa do nome e do sobrenome). Um lançamento específico pode ser trocado de pessoa pelo botão “Anotar”.</p></section>
       <section class="card"><header><h2>De quem é cada fatura e extrato</h2></header>${docsTable(data, host)}</section>
     </div>
+    ${host.extra?.() ?? ''}
     ${holdersCard(data)}
   </div>`;
 }
