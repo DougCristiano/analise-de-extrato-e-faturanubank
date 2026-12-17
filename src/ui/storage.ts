@@ -194,7 +194,7 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
   const billPaid: Record<string, Record<string, boolean>> = {};
   for (const [period, m] of Object.entries(obj(h.billPaid))) {
     if (!/^\d{4}-\d{2}$/.test(period)) continue;
-    const row = Object.fromEntries(Object.entries(obj(m)).filter(([id, v]) => billIds.has(id) && typeof v === 'boolean'));
+    const row = Object.fromEntries(Object.entries(obj(m)).filter(([id, v]) => (billIds.has(id) || (id.startsWith('card:') && id.length <= 120)) && typeof v === 'boolean'));
     if (Object.keys(row).length) billPaid[period] = row as Record<string, boolean>;
   }
   if (Object.keys(billPaid).length) out.billPaid = billPaid;

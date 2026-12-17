@@ -2,6 +2,9 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Fatura do cartão pode ser marcada como paga à mão (botão “Paguei” no Hoje e “Marcar paga” em Contas), como as outras contas. Antes só ficava paga quando o extrato mostrava o pagamento.
+- **Ritmo do mês** no Hoje: gasto do dia a dia acumulado (sem as contas), comparado com o mês passado. Mostra a previsão de amanhã pela média daquele dia da semana, as contas que vencem amanhã, quanto o mês deve fechar e quanto dá por dia para o cartão caber no limite.
+
 - Nova tela **Hoje** (abre o app): quanto ainda dá para gastar no cartão (e quanto cada pessoa ainda pode), anotar gasto ou entrada, contas que vencem nos próximos 10 dias com botão “Paguei”, progresso do dia do salário e os últimos gastos com nomes curtos.
 - Menu enxuto em 4 seções: **Hoje**, **Mês** (divisão, contas, renda, guardado, objetivos, orçamentos, próximos meses), **Análise** (fatura/extrato, resumo, explorar, ano, saldo família, carro, abas) e **Ajustes** (família, áreas, dados, arquivos, assistente, configurar). Nenhuma tela saiu do app.
 - Botão **Anotar** sempre à mão: no meio da barra de baixo no celular e no topo no PC (tecla N continua).

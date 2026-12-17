@@ -3,8 +3,9 @@
 import type { AppData } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
 import { cardRoom, salaryDay } from '../core/family.ts';
-import { billsView, planView } from '../core/houseplan.ts';
+import { billsView, cardMarkKey, planView } from '../core/houseplan.ts';
 import { hasPeriod, monthView } from '../core/month.ts';
+import { pace } from '../core/pace.ts';
 import { houseOf } from '../core/house.ts';
 import { brl, dateShort, monthLabel, plural } from '../core/format.ts';
 import { addMonths, sum } from '../core/text.ts';
@@ -95,7 +96,7 @@ function billsCard(data: AppData, today: string): string {
     if (c.state === 'paga') continue;
     const days = daysBetween(today, c.dueDate);
     if (c.state !== 'atrasada' && days > 10) continue;
-    items.push({ name: `Fatura do cartão (compras de ${monthLabel(c.st.period)})`, value: c.due, due: c.dueDate, late: c.state === 'atrasada' });
+    items.push({ name: `Fatura do cartão (compras de ${monthLabel(c.st.period)})`, value: c.due - c.paid, due: c.dueDate, late: c.state === 'atrasada' || days < 0, mark: cardMarkKey(c.st.id) });
   }
   items.sort((x, y) => (x.due ?? '9') < (y.due ?? '9') ? -1 : 1);
   const open = b.rows.filter((r) => r.state !== 'paga').length + b.cards.filter((c) => c.state !== 'paga').length;
@@ -153,6 +154,63 @@ function recentCard(data: AppData, today: string): string {
     .join('')}</ul></section>`;
 }
 
+/** Ritmo do mês: o gasto do dia a dia acumulado, o mês passado ao lado e a previsão de amanhã e do fim do mês. */
+function paceCard(data: AppData, today: string): string {
+  const rules = parseRules(data.rulesText).rules;
+  const pc = pace(data, today, rules);
+  if (!pc || pc.basisDays < 7) return '';
+  const month = pc.period;
+  const tDate = pc.tomorrow.date;
+  const tb = billsView(data, tDate.slice(0, 7), today, rules);
+  const dueTomorrow = [
+    ...tb.rows.filter((r) => r.state !== 'paga' && !r.bill.onCard && r.dueDate === tDate).map((r) => ({ name: r.bill.name, value: r.value })),
+    ...tb.cards.filter((c) => c.state !== 'paga' && c.dueDate === tDate).map((c) => ({ name: 'Fatura do cartão', value: c.due - c.paid })),
+  ];
+  const wd = WEEKDAYS[new Date(`${tDate}T12:00:00Z`).getUTCDay()];
+  const room = cardRoom(data, month, today, rules);
+  const daysLeft = pc.days - pc.todayDay + 1;
+  const perDay = room && room.left > 0 ? Math.floor(room.left / daysLeft) : undefined;
+  // gráfico: este mês (real e estimado) e o mês passado, acumulados
+  const W = 300;
+  const H = 110;
+  const top = Math.max(pc.projCum.at(-1) ?? 0, pc.prev?.at(-1) ?? 0, 1);
+  const x = (d: number) => (Math.min(d, pc.days) / pc.days) * W; // d = fim do dia d (0 = começo do mês)
+  const y = (v: number) => H - (v / top) * (H - 6) - 1;
+  const path = (pts: [number, number][]) => pts.map(([d, v], i) => `${i ? 'L' : 'M'}${x(d).toFixed(1)},${y(v).toFixed(1)}`).join('');
+  const real: [number, number][] = pc.dataDay ? [[0, 0], ...pc.cum.map((v, i) => [i + 1, v] as [number, number])] : [];
+  const est = pc.projCum.map((v, i) => [pc.dataDay + i, v] as [number, number]);
+  const prevPts: [number, number][] = pc.prev ? [[0, 0], ...pc.prev.slice(0, pc.days).map((v, i) => [i + 1, v] as [number, number])] : [];
+  const prevMonth = monthLabel(addMonths(month, -1));
+  const hits = Array.from({ length: pc.days }, (_, i) => {
+    const d = i + 1;
+    const isReal = d <= pc.dataDay;
+    const v = isReal ? pc.cum[i] : pc.projCum[d - pc.dataDay];
+    const tip = `Dia ${d}\n${monthLabel(month)}: ${brl(v ?? 0)} ${isReal ? 'acumulado' : 'estimado'}${pc.prev?.[i] !== undefined ? `\n${prevMonth}: ${brl(pc.prev[i])}` : ''}`;
+    return `<span data-tip="${esc(tip)}"></span>`;
+  }).join('');
+  const chart = `<div class="pace-chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="0" x2="${W}" y1="${H - 1}" y2="${H - 1}" class="pc-base"/>
+      <line x1="${x(pc.todayDay - 0.5).toFixed(1)}" x2="${x(pc.todayDay - 0.5).toFixed(1)}" y1="0" y2="${H}" class="pc-today"/>
+      ${prevPts.length ? `<path d="${path(prevPts)}" class="pc-prev"/>` : ''}
+      ${est.length > 1 ? `<path d="${path(est)}" class="pc-est"/>` : ''}
+      ${real.length ? `<path d="${path(real)}" class="pc-real"/>` : ''}
+    </svg><div class="pc-hits">${hits}</div></div>
+    <div class="pc-axis small"><span>dia 1</span><span>hoje, dia ${pc.todayDay}</span><span>dia ${pc.days}</span></div>
+    <div class="hj-legend"><span><i class="lg-real"></i>${monthLabel(month)}</span><span><i class="lg-est"></i>previsão</span>${prevPts.length ? `<span><i class="lg-prev"></i>${prevMonth}</span>` : ''}</div>`;
+  const gap = pc.dataDay < pc.todayDay ? `<p class="muted small">${pc.dataDay ? `Os documentos vão até o dia ${pc.dataDay}: daí em diante é estimativa (o que você anotou já entra).` : `Os documentos ainda não têm ${monthLabel(month)}: a linha é estimativa (o que você anotou já entra).`} Importe a fatura aberta e o extrato, ou anote os gastos, para a linha ficar real.</p>` : '';
+  return `<section class="card hj-pace"><header><h2>Ritmo do mês</h2><span class="sub">gastos do dia a dia, sem as contas</span></header>
+    <div class="pc-tomorrow"><div class="pc-k">Amanhã, ${wd}</div><div class="pc-v num">~ ${brl(pc.tomorrow.value)}</div><div class="muted small">o que vocês costumam gastar numa ${wd}</div>
+    ${dueTomorrow.length ? `<div class="pc-due small">+ vence amanhã: ${dueTomorrow.map((b) => `${esc(b.name)} <b class="num">${brl(b.value)}</b>`).join(' · ')}</div>` : ''}</div>
+    <ul class="pc-facts">
+      <li><span>No ritmo de agora, ${monthLabel(month)} fecha em</span><b class="num">~ ${brl(pc.projected)}</b></li>
+      ${pc.prevTotal !== undefined ? `<li><span>${prevMonth} fechou em</span><b class="num">${brl(pc.prevTotal)}</b></li>` : ''}
+      ${perDay !== undefined ? `<li><span>Para o cartão caber no limite</span><b class="num">até ${brl(perDay)} por dia</b></li>` : ''}
+    </ul>
+    ${chart}${gap}
+    <details class="how"><summary>Como a previsão é feita</summary><p class="note">Conta as compras no cartão, no débito, os Pix para fora e o que foi anotado; não conta as contas cadastradas (elas aparecem no dia em que vencem), as parcelas de compras antigas nem o dinheiro que passa entre vocês. A previsão de amanhã é a média do que vocês gastaram nesse dia da semana nas últimas ${Math.min(8, Math.floor(pc.basisDays / 7))} semanas${pc.basisDays >= 28 ? '' : ' (com pouco histórico, usa a média de todos os dias)'}; a do mês soma o real até agora e essa média nos dias que faltam.</p></details>
+  </section>`;
+}
+
 export function renderToday(host: HouseHost & PlanHost, today: string): string {
   const data = host.data();
   const now = new Date(`${today}T12:00:00`);
@@ -163,6 +221,7 @@ export function renderToday(host: HouseHost & PlanHost, today: string): string {
     <div class="hj-col">
       ${heroCard(data, today)}
       <section class="card hj-quick"><header><h2>Anotar um gasto ou entrada</h2></header>${quickForm(host, false)}</section>
+      ${paceCard(data, today)}
     </div>
     <div class="hj-col">
       ${billsCard(data, today)}

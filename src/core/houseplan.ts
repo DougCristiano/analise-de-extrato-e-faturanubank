@@ -68,6 +68,8 @@ export interface CardBillRow {
   paid: number;
   state: BillState;
   dueDate: string;
+  /** marcada à mão (paga ou não paga) */
+  manual: boolean;
 }
 
 export interface BillsView {
@@ -131,6 +133,9 @@ export function billActive(data: AppData, b: Bill, period: string): boolean {
   return (!r.from || period >= r.from) && (!r.until || period <= r.until);
 }
 
+/** chave da marcação à mão de uma fatura do cartão em billPaid */
+export const cardMarkKey = (stId: string) => `card:${stId}`;
+
 export function billsView(data: AppData, period: string, today: string, rules: Rule[] = parseRules(data.rulesText).rules): BillsView {
   const house = houseOf(data);
   const txs = txsDatedIn(data, period, rules);
@@ -165,10 +170,13 @@ export function billsView(data: AppData, period: string, today: string, rules: R
     .map((st) => {
       const d = statementDue(st, data.statements);
       const due = Math.max(0, d?.value ?? 0);
-      const paid = Math.min(pool, due);
-      pool -= paid;
-      const state: BillState = due === 0 || paid >= due - 100 ? 'paga' : today > st.dueDate! ? (hasExtrato || cardPayInFatura > 0 ? 'atrasada' : 'sem extrato') : 'a pagar';
-      return { st, due, estimated: !!d?.estimated, paid, state, dueDate: st.dueDate! };
+      // marcada à mão: "paga" vale o valor todo (o extrato pode não ter chegado); "não paga" ignora o extrato
+      const mark = marks[cardMarkKey(st.id)];
+      const found = Math.min(pool, due);
+      if (mark === undefined) pool -= found;
+      const paid = mark === true ? due : mark === false ? 0 : found;
+      const state: BillState = mark === true || (mark !== false && (due === 0 || paid >= due - 100)) ? 'paga' : today > st.dueDate! ? (hasExtrato || cardPayInFatura > 0 ? 'atrasada' : 'sem extrato') : 'a pagar';
+      return { st, due, estimated: !!d?.estimated, paid, state, dueDate: st.dueDate!, manual: mark !== undefined };
     });
   // conta que vem no cartão já está dentro da fatura: não soma de novo
   const own = rows.filter((r) => !r.bill.onCard);

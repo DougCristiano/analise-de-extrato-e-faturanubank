@@ -33,7 +33,7 @@ import {
   type IncomeGroup,
   type IncomeRow,
 } from '../core/house.ts';
-import { addLoanBill, incomeWhen, type IncomeWhen, targetsFromReal, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
+import { addLoanBill, cardMarkKey, incomeWhen, type IncomeWhen, targetsFromReal, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
 import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
@@ -525,6 +525,14 @@ export function renderBills(host: HouseHost): string {
       : r.state === 'paga'
         ? `<button class="btn small" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="no">Não foi paga</button>`
         : `<button class="btn small${r.state === 'atrasada' || (r.state === 'sem extrato' && !(r.bill.created && month < r.bill.created)) ? ' primary' : ''}" data-action="bill-mark" data-key="${esc(r.bill.id)}" data-value="yes">Marcar paga</button>`;
+  const cardMarkBtn = (c: (typeof b.cards)[number]) => {
+    const key = esc(cardMarkKey(c.st.id));
+    return c.manual
+      ? `<button class="btn small" data-action="bill-mark" data-key="${key}" data-value="auto" title="Desfaz a marcação à mão: volta a valer o que o extrato mostra">Desfazer marcação</button>`
+      : c.state === 'paga'
+        ? `<button class="btn small" data-action="bill-mark" data-key="${key}" data-value="no">Não foi paga</button>`
+        : `<button class="btn small${c.state === 'atrasada' || c.state === 'sem extrato' ? ' primary' : ''}" data-action="bill-mark" data-key="${key}" data-value="yes">Marcar paga</button>`;
+  };
   // conta que vem no cartão: procura na fatura da casa que vence neste mês
   const cardTxs = b.cards.flatMap((c) => personalTxs(data, c.st.period, rl).filter((t) => t.st.id === c.st.id).map((t) => t.tx));
   const onCardState = (bill: (typeof b.rows)[number]['bill']) => {
@@ -544,7 +552,7 @@ export function renderBills(host: HouseHost): string {
     ...b.cards.map((c) => ({
       due: c.dueDate,
       html: `<tr><td><div class="desc">Fatura do cartão${cardOwner(data, c.st)}</div><div class="muted small">compras de ${monthLabel(c.st.period)}${isOpenFatura(c.st, today()) ? ` · <b>aberta</b>: parcial, compras até ${c.st.endDate ? dateShort(c.st.endDate) : '?'}` : c.estimated ? ' · valor estimado' : ''}</div></td>
-      <td data-label="Vence">${dateBR(c.dueDate)}</td><td class="num right" data-label="Previsto">${brl(c.due)}</td><td class="num right" data-label="Pago">${c.paid ? brl(c.paid) : '—'}</td><td class="bill-state-cell">${badge(STATE_BADGE[c.state], STATE_TEXT_BILL[c.state])}</td></tr>`,
+      <td data-label="Vence">${dateBR(c.dueDate)}</td><td class="num right" data-label="Previsto">${brl(c.due)}</td><td class="num right" data-label="Pago">${c.paid ? brl(c.paid) : '—'}</td><td class="bill-state-cell"><div class="bill-state">${badge(STATE_BADGE[c.state], STATE_TEXT_BILL[c.state])}${c.manual ? ' <span class="muted small">(marcado)</span>' : ''}</div>${cardMarkBtn(c)}</td></tr>`,
     })),
   ]
     .sort((x, y) => (x.due < y.due ? -1 : x.due > y.due ? 1 : 0))
