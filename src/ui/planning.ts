@@ -7,7 +7,7 @@ import { brl, dateBR, decimalBR, monthLabel, pct, plural } from '../core/format.
 import { isoDate, norm, parseMoney, periodOf, sum } from '../core/text.ts';
 import type { MonthView } from '../core/month.ts';
 import { projection } from '../core/projection.ts';
-import { CASH, cleanNote, effectiveNotes, knownPeople, knownTags, manualToTx, METHODS, newId, parseQuick, parseTags, receivables, type QuickEntry } from '../core/planning.ts';
+import { CARD, CASH, cleanNote, effectiveNotes, knownPeople, knownTags, manualToTx, METHODS, newId, parseQuick, parseTags, receivables, type QuickEntry } from '../core/planning.ts';
 import { finishPeriod, goalStatus, goalsMonthly } from '../core/goals.ts';
 import { hbars } from './charts.ts';
 import { personOf } from '../core/people.ts';
@@ -33,6 +33,9 @@ const ICON_NOTE = svg('<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.
 
 const ui = {
   draft: '',
+  /** entrada rápida: onde pagou e de quem é (lembra a última escolha) */
+  method: undefined as string | undefined,
+  person: undefined as string | undefined,
   editingGoal: null as string | null,
   newGoal: false,
 };
@@ -93,6 +96,42 @@ function previewText(q: QuickEntry | null): string {
 }
 
 /** Barra de entrada rápida. `full` mostra os campos editáveis (página Lançamentos). */
+const QUICK_KEY = 'raiox:quick:v1';
+function quickPrefs(data: AppData): { method: string; person: string } {
+  if (ui.method === undefined || ui.person === undefined) {
+    let saved: { method?: string; person?: string } = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(QUICK_KEY) ?? '{}') ?? {};
+    } catch {
+      saved = {};
+    }
+    const onCard = (houseOf(data).personalOnCard ?? []).length || (houseOf(data).houseAccounts ?? []).length;
+    ui.method ??= typeof saved.method === 'string' ? saved.method : onCard ? CARD : '';
+    ui.person ??= typeof saved.person === 'string' ? saved.person : '';
+  }
+  if (ui.person && !(data.people ?? []).some((p) => p.id === ui.person)) ui.person = '';
+  return { method: ui.method ?? '', person: ui.person ?? '' };
+}
+function saveQuickPrefs(): void {
+  try {
+    localStorage.setItem(QUICK_KEY, JSON.stringify({ method: ui.method, person: ui.person }));
+  } catch {
+    /* sem armazenamento: vale só nesta sessão */
+  }
+}
+
+/** Botões de "onde pagou" e "de quem é" da entrada rápida. */
+function quickChips(data: AppData): string {
+  const pr = quickPrefs(data);
+  const chip = (action: string, value: string, label: string, on: boolean) => `<button type="button" class="chip" data-action="${action}" data-value="${esc(value)}" aria-pressed="${on}">${esc(label)}</button>`;
+  const methods: [string, string][] = [[CARD, 'Cartão'], ['Débito', 'Débito ou Pix'], [CASH, 'Dinheiro']];
+  const people = data.people ?? [];
+  return `<div class="quick-chips">
+    <div class="chip-group" role="group" aria-label="Onde pagou">${methods.map(([v, l]) => chip('q-method-chip', v, l, pr.method === v)).join('')}</div>
+    ${people.length ? `<div class="chip-group" role="group" aria-label="De quem é">${chip('q-person-chip', '', 'Da casa', !pr.person)}${people.map((p) => chip('q-person-chip', p.id, p.name.split(' ')[0], pr.person === p.id)).join('')}</div>` : ''}
+  </div>`;
+}
+
 export function quickForm(host: PlanHost, full: boolean): string {
   const data = host.data();
   const q = parseQuick(ui.draft, today(), ctxOf(data));
@@ -111,6 +150,7 @@ export function quickForm(host: PlanHost, full: boolean): string {
       <input type="text" id="q-text" data-action="q-text" value="${esc(ui.draft)}" placeholder="Ex.: 35,90 padaria ontem · feira 42 dinheiro · +1200 freela" autocomplete="off" aria-label="Anotar gasto ou entrada">
       <button class="btn primary" data-action="q-add">Anotar</button>
     </div>
+    ${full ? '' : quickChips(data)}
     <div class="quick-preview" id="q-preview">${previewText(q)}</div>
     ${fields}
   </div>`;
@@ -148,6 +188,8 @@ function readEntry(host: PlanHost): ManualTx | string {
   } else {
     q = parseQuick(ui.draft, today(), ctxOf(data));
     if (!q) return 'Falta o valor — por exemplo “35,90 padaria”.';
+    // o que foi escrito ("pix", "dinheiro") vence o botão; entrada não tem cartão
+    if (!q.method && q.amount > 0 && quickPrefs(data).method) q = { ...q, method: quickPrefs(data).method };
   }
   return { id: newId('m'), date: q.date, desc: q.desc.slice(0, 120), amount: q.amount, category: q.category, createdAt: new Date().toISOString(), ...(q.method ? { method: q.method } : {}) };
 }
@@ -161,6 +203,8 @@ function addEntry(host: PlanHost): void {
   }
   const data = host.data();
   (data.manual ??= []).push(m);
+  const who = document.getElementById('q-amount') ? '' : quickPrefs(data).person;
+  if (who && m.amount > 0) ((data.notes ??= {})[m.id] ??= {}).person = who;
   ui.draft = '';
   host.persist();
   const matched = effectiveNotes(data).matches.get(m.id);
@@ -590,6 +634,16 @@ export function planAction(action: string, el: HTMLElement, host: PlanHost): boo
     case 'q-add':
       addEntry(host);
       return true;
+    case 'q-method-chip':
+    case 'q-person-chip': {
+      if (action === 'q-method-chip') ui.method = value;
+      else ui.person = value;
+      saveQuickPrefs();
+      const group = el.closest('.chip-group');
+      for (const b of group?.querySelectorAll<HTMLElement>('.chip') ?? []) b.setAttribute('aria-pressed', String(action === 'q-method-chip' ? b.dataset.value === ui.method : b.dataset.value === ui.person));
+      document.getElementById('q-text')?.focus();
+      return true;
+    }
     case 'tx-note':
       openNoteDialog(host, value);
       return true;

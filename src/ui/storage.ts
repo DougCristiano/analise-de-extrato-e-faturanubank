@@ -1,4 +1,4 @@
-import type { Allowance, AppData, Area, AreaItem, Bill, Goal, Household, IncomeSource, ManualTx, Person, ReserveEntry, Statement, TxNote } from '../core/types.ts';
+import type { Allowance, AppData, Area, AreaItem, Bill, ExtraIncome, Goal, Household, IncomeSource, ManualTx, Person, ReserveEntry, Statement, TxNote } from '../core/types.ts';
 import { emptyData } from '../core/analysis.ts';
 import { fixRules } from '../core/categories.ts';
 import { defaultAreas, EXTRA_INCOME, OTHER_AREA, OUT_OF_INCOME } from '../core/house.ts';
@@ -217,6 +217,12 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
         .filter(([, v]) => (v as string[]).length),
     ) as Record<string, string[]>;
     if (Object.keys(sd).length) out.salaryDone = sd;
+    const bn = obj(h.balanceNow) as { date?: unknown; value?: unknown };
+    if (typeof bn.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(bn.date) && isInt(bn.value)) out.balanceNow = { date: bn.date, value: bn.value as number };
+    const ex = (Array.isArray(h.extras) ? h.extras : [])
+      .filter((e): e is ExtraIncome => !!e && typeof e === 'object' && typeof e.id === 'string' && typeof e.person === 'string' && people.has(e.person) && isInt(e.amount) && e.amount > 0 && typeof e.period === 'string' && /^\d{4}-\d{2}$/.test(e.period) && ['dividir', 'investir', 'pessoal'].includes(e.use))
+      .map((e) => ({ id: e.id.slice(0, 40), person: e.person, name: String(e.name ?? '').slice(0, 60) || 'Extra', amount: e.amount, period: e.period, use: e.use }));
+    if (ex.length) out.extras = ex;
   }
   if (Array.isArray(h.personalOnCard)) {
     const oc = [...new Set(h.personalOnCard.filter((c): c is string => typeof c === 'string' && people.has(c)))];

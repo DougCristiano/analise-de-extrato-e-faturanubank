@@ -11,7 +11,7 @@ import { projection, type Projection } from './core/projection.ts';
 import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
-import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, houseMoneyConfig, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderFamilyMoney, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
+import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, houseInput, houseMoneyConfig, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderClose, renderFamilyMoney, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
 import { PLUS_ICON, renderToday, TODAY_ICON } from './ui/today.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
@@ -32,11 +32,12 @@ import { startUpdater, updaterAction, updaterCard, updaterChange } from './ui/up
 import { connectorAction, connectorCard, connectorChange, connectorWipe, pullInbox, scheduleSync, startConnector, type ConnectorHost } from './ui/connector.ts';
 import { installAutoLock, lockScreen, openBackup, securityCard, setAutoLock, setBusy, setLockError, vaultChange, vaultDetect, vaultDisable, vaultEnable, vaultEnabled, vaultForget, vaultLock, vaultLocked, vaultSave, vaultSeal, vaultUnlock, WrongPassword } from './ui/vault.ts';
 
-type Tab = 'hoje' | 'saldo' | 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras' | 'aba' | 'setup';
+type Tab = 'hoje' | 'saldo' | 'fechamento' | 'casa' | 'ano' | 'explorar' | 'carro' | 'renda' | 'contas' | 'plano' | 'guardado' | 'areas' | 'area' | 'inicio' | 'lancamentos' | 'familia' | 'metas' | 'orcamentos' | 'projecao' | 'assistente' | 'resumo' | 'parcelas' | 'assinaturas' | 'transacoes' | 'historico' | 'regras' | 'aba' | 'setup';
 
 const TAB_LABELS: Record<Tab, string> = {
   hoje: 'Hoje',
   saldo: 'Saldo família',
+  fechamento: 'Fechar o mês',
   casa: "Divisão do salário",
   ano: 'Visão do ano',
   explorar: 'Explorar gastos',
@@ -269,6 +270,7 @@ const ICON_THEME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
 const svg = (d: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV_ICONS: Record<Tab, string> = {
   hoje: TODAY_ICON,
+  fechamento: svg('<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>'),
   saldo: svg('<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/>'),
   casa: HOUSE_ICON,
   ano: YEAR_ICON,
@@ -303,7 +305,7 @@ type Section = 'hoje' | 'mes' | 'analise' | 'ajustes';
 const GEAR_ICON = svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>');
 const SECTIONS: { id: Section; label: string; icon: string; tabs: Tab[] }[] = [
   { id: 'hoje', label: 'Hoje', icon: TODAY_ICON, tabs: ['hoje', 'lancamentos'] },
-  { id: 'mes', label: 'Mês', icon: PLAN_ICON, tabs: ['plano', 'contas', 'renda', 'guardado', 'metas', 'orcamentos', 'projecao', 'area'] },
+  { id: 'mes', label: 'Mês', icon: PLAN_ICON, tabs: ['plano', 'contas', 'renda', 'fechamento', 'guardado', 'metas', 'orcamentos', 'projecao', 'area'] },
   { id: 'analise', label: 'Análise', icon: EXPLORE_ICON, tabs: ['resumo', 'parcelas', 'assinaturas', 'transacoes', 'inicio', 'explorar', 'ano', 'saldo', 'carro', 'aba'] },
   { id: 'ajustes', label: 'Ajustes', icon: GEAR_ICON, tabs: ['familia', 'areas', 'regras', 'historico', 'assistente', 'setup'] },
 ];
@@ -327,7 +329,7 @@ function navItem(t: Tab, count = ''): string {
 }
 
 /** Tabelas que no celular viram um bloco por linha: cada célula ganha o nome da coluna (data-label). */
-const STACK_TABLES = 'table.house-split, table.house-allow, table.house-bill-list, table.fam-people, table.house-sources, table.house-areas, table.house-income, table.house-area-list, table.house-cats, table.fam-docs';
+const STACK_TABLES = 'table.close-areas, table.house-split, table.house-allow, table.house-bill-list, table.fam-people, table.house-sources, table.house-areas, table.house-income, table.house-area-list, table.house-cats, table.fam-docs';
 function labelStackTables(root: HTMLElement): void {
   for (const t of root.querySelectorAll<HTMLTableElement>(STACK_TABLES)) {
     t.classList.add('stack-mobile');
@@ -381,7 +383,7 @@ function render(): void {
     sec === 'hoje'
       ? `${navItem('hoje')}${navItem('lancamentos')}`
       : sec === 'mes'
-        ? `${navItem('plano')}${navItem('contas')}${navItem('renda')}${navItem('guardado')}${navItem('metas')}${navItem('orcamentos')}${navItem('projecao')}`
+        ? `${navItem('plano')}${navItem('contas')}${navItem('renda')}${navItem('fechamento')}${navItem('guardado')}${navItem('metas')}${navItem('orcamentos')}${navItem('projecao')}`
         : sec === 'analise'
           ? `${navItem('inicio')}${docNav}${navItem('explorar')}${navItem('ano')}${navItem('saldo')}${navItem('carro')}${trackNav(data, tab)}`
           : `${navItem('familia')}${navItem('areas')}${navItem('regras')}${navItem('historico')}${navItem('assistente')}${navItem('setup')}`;
@@ -448,6 +450,7 @@ function emptyState(): string {
 function renderTab(st: Statement | undefined): string {
   if (tab === 'hoje') return renderToday(host, today());
   if (tab === 'saldo') return renderFamilyMoney(host);
+  if (tab === 'fechamento') return renderClose(host);
   if (tab === 'casa') return renderHouse(host);
   if (tab === 'ano') return renderYear(host);
   if (tab === 'explorar') return renderExplore(host);
@@ -501,8 +504,12 @@ function pickerPeriods(): string[] {
   // casa configurada e ainda sem documentos: o mês de hoje (renda e contas previstas)
   if (!periods.length && (houseOf(data).incomes.length || (houseOf(data).bills ?? []).length)) periods = [today().slice(0, 7)];
   if (!CASH_TABS.includes(tab)) return periods;
-  // contas e divisão do salário olham para a frente: até 12 meses depois de hoje (ex.: escola de fev a nov)
-  const extra = [...Array.from({ length: 13 }, (_, k) => addMonths(today().slice(0, 7), k)), ...(periods[0] ? [addMonths(periods[0], 1)] : [])];
+  // contas e divisão do salário olham para a frente
+  // até 3 meses à frente; mais longe só se alguma conta começa lá (ex.: escola a partir de fevereiro)
+  const now = today().slice(0, 7);
+  const far = (houseOf(data).bills ?? []).map((b) => b.from).filter((f): f is string => !!f && f > now && f <= addMonths(now, 12)).sort().at(-1);
+  const ahead = far ? Math.max(3, (Number(far.slice(0, 4)) - Number(now.slice(0, 4))) * 12 + Number(far.slice(5, 7)) - Number(now.slice(5, 7))) : 3;
+  const extra = [...Array.from({ length: ahead + 1 }, (_, k) => addMonths(now, k)), ...(periods[0] ? [addMonths(periods[0], 1)] : [])];
   return [...new Set([...periods, ...extra])].sort().reverse();
 }
 
@@ -1377,6 +1384,16 @@ app.addEventListener('click', async (e) => {
       window.scrollTo(0, 0);
       break;
     }
+    case 'goto': {
+      // abre uma tela já num mês (ex.: "Planejar janeiro" no fechamento)
+      const t = el.dataset.tab;
+      if (!t || !(t in TAB_LABELS)) break;
+      tab = t as Tab;
+      if (value) monthSel = value;
+      render();
+      window.scrollTo(0, 0);
+      break;
+    }
     case 'quick-add':
       if (!document.getElementById('q-text')) {
         tab = 'hoje';
@@ -1850,6 +1867,7 @@ app.addEventListener('input', (e) => {
   assistantInput(el);
   planInput(el, host);
   setupInput(el, data);
+  houseInput(el);
   if (el.dataset?.action === 'search') {
     filters.q = el.value;
     refreshTable();

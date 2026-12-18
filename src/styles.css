@@ -1113,3 +1113,21 @@ table.house-split td:first-child label.check { display: flex; margin-top: 3px; f
 .hj-legend i.lg-est { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px); height: 3px; width: 14px; vertical-align: 3px; opacity: .8; }
 .hj-legend i.lg-prev { background: var(--text-3); opacity: .6; height: 3px; width: 14px; border-radius: 2px; vertical-align: 3px; }
 .pc-facts li b { white-space: nowrap; align-self: end; }
+/* entrada rápida: onde pagou e de quem é */
+.quick-chips { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; }
+.chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-chips .chip { padding: 5px 12px; font-size: 13px; }
+.chip[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 650; }
+/* saldo família no Hoje */
+.kp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.kp-need { font-size: 24px; font-weight: 750; letter-spacing: -0.02em; }
+.kp-lines { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.kp-lines li { display: flex; justify-content: space-between; gap: 12px; color: var(--text-2); }
+.kp-input { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-weight: 600; flex-wrap: wrap; }
+.kp-input .money-input input { width: 9em; text-align: right; }
+.kp-verdict { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+.kp-verdict.good { background: var(--good-soft); color: var(--good); }
+.kp-verdict.bad { background: var(--bad-soft); color: var(--bad); }
+.hj-close { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: var(--accent); }
+.close-checks { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.close-checks li::marker { color: var(--warn); }

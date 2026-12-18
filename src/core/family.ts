@@ -12,12 +12,13 @@ import { billMatches, houseOf } from './house.ts';
 import { billActive } from './houseplan.ts';
 import { billsView, planView } from './houseplan.ts';
 import { monthView } from './month.ts';
+import { pendingCardEntries } from './planning.ts';
 import { isOpenFatura } from './openbill.ts';
 import { internalCounterpart, isBankTestCent, isSharedBalanceMove, personName, sharedMovePerson, SHARED_SPEND_CAT } from './people.ts';
 import { isHouseDoc, personalView } from './personal.ts';
-import { splitView } from './split.ts';
-import { norm, sum } from './text.ts';
-import { brl } from './format.ts';
+import { bufferView, splitView } from './split.ts';
+import { addMonths, norm, sum } from './text.ts';
+import { brl, monthLabel } from './format.ts';
 
 export interface FlowPerson {
   person: string;
@@ -175,9 +176,13 @@ export function salaryDay(data: AppData, period: string, today: string, rules: R
     return { key, label, expected, done, ok: manual || (expected > 0 && done >= expected - 100), manual, hint };
   };
   const invest = sv.lines.find((l) => l.id === 'guardar');
-  const investStep = invest && invest.total > 0
-    ? step('investir', 'Investimento de cada um', invest.total, p.saved, sv.people.map((x, i) => `${x.name} ${brl(invest.values[i])}`).join(' · '))
-    : undefined;
+  // a sobra das despesas aleatórias do mês passado (se a escolha foi investir) entra no investimento deste mês
+  const prev = addMonths(period, -1);
+  const buf = bufferView(data, prev, rules);
+  const leftover = buf && buf.choice === 'investir' && buf.left > 0 && prev < today.slice(0, 7) ? buf.left : 0;
+  const investTotal = (invest?.total ?? 0) + leftover;
+  const investHint = [invest && invest.total > 0 ? sv.people.map((x, i) => `${x.name} ${brl(invest.values[i])}`).join(' · ') : '', leftover ? `+ ${brl(leftover)} que sobrou das despesas aleatórias de ${monthLabel(prev)}` : ''].filter(Boolean).join(' · ');
+  const investStep = investTotal > 0 ? step('investir', 'Investimento de cada um', investTotal, p.saved, investHint) : undefined;
   const onCard = new Set(house.personalOnCard ?? []);
   const deposits = p.allowances
     .filter((a) => !onCard.has(a.allowance.person) && a.deposit > 0)
@@ -205,6 +210,8 @@ export interface CardRoom {
   partial: boolean;
   /** contas que vêm no cartão e ainda não apareceram nas compras do mês (já reservadas no teto) */
   pending: { name: string; value: number }[];
+  /** parte do usado que foi anotada à mão no cartão e ainda não está na fatura */
+  noted: number;
   /** compras até esta data */
   until?: string;
   people: { person: string; name: string; budget: number; used: number }[];
@@ -229,13 +236,17 @@ export function cardRoom(data: AppData, period: string, today: string, rules: Ru
   const faturas = data.statements.filter((s) => s.kind === 'fatura' && s.period === period && isHouseDoc(data, s));
   const partial = !faturas.length || faturas.some((s) => isOpenFatura(s, today));
   const last = faturas.flatMap((s) => s.txs.map((t) => t.date)).sort().at(-1);
+  // anotado no cartão e ainda não visto na fatura: já gasto, baixa o limite
+  const noted = pendingCardEntries(data, period);
+  const notedTotal = sum(noted.map((x) => x.entry.amount));
   const people = sv.people
     .filter((p) => p.onCard)
     .map((p) => {
       const offCard = sum(p.bills.filter((b) => !b.onCard).map((b) => b.amount));
-      return { person: p.person, name: p.name, budget: Math.max(0, p.personal - offCard), used: sum(cards.flatMap((c) => c.personal.filter((x) => x.person === p.person).map((x) => x.value))) };
+      const onFatura = sum(cards.flatMap((c) => c.personal.filter((x) => x.person === p.person).map((x) => x.value)));
+      return { person: p.person, name: p.name, budget: Math.max(0, p.personal - offCard), used: onFatura + sum(noted.filter((x) => x.person === p.person).map((x) => x.entry.amount)) };
     });
-  return { period, ceiling: sv.ceiling, used, left: sv.ceiling - used - sum(pending.map((x) => x.value)), partial, pending, ...(last ? { until: last } : {}), people };
+  return { period, ceiling: sv.ceiling, used: used + notedTotal, noted: notedTotal, left: sv.ceiling - used - notedTotal - sum(pending.map((x) => x.value)), partial, pending, ...(last ? { until: last } : {}), people };
 }
 
 // ---------------------------------------------------------------------------
@@ -265,4 +276,51 @@ export function balanceCheck(data: AppData, today: string, rules: Rule[] = parse
   const openBills = Math.max(0, billsView(data, today.slice(0, 7), today, rules).open);
   const shared = ext.txs.some((t) => isSharedBalanceMove(t)) || familyFlow(data, period, rules).shared;
   return { balance: ext.summary.closingBalance!, date: ext.endDate!, openCard, openBills, need: openCard + openBills, shared };
+}
+
+// ---------------------------------------------------------------------------
+// Quanto precisa ficar no saldo família agora
+// ---------------------------------------------------------------------------
+
+export interface KeepView {
+  lines: { label: string; value: number }[];
+  need: number;
+  /** saldo conhecido: digitado (deste mês) ou o do último extrato, quando a conta não é compartilhada */
+  have?: { value: number; date: string; typed: boolean };
+}
+
+/**
+ * O envelope do mês: o que ainda vai sair do saldo (contas, fatura que vence, compras do mês no cartão,
+ * o que ainda dá para passar no cartão, investir e depositar). Se o saldo de agora for menor, parte desse
+ * dinheiro já foi gasta em outra coisa.
+ */
+export function keepInBalance(data: AppData, today: string, rules: Rule[] = parseRules(data.rulesText).rules): KeepView {
+  const month = today.slice(0, 7);
+  const lines: { label: string; value: number }[] = [];
+  const b = billsView(data, month, today, rules);
+  // conta pessoal (academia de alguém) sai do dinheiro pessoal da pessoa, que já está no depósito
+  const personalOpen = sum(b.rows.filter((r) => r.bill.payer && !r.bill.onCard && r.state !== 'paga').map((r) => r.value));
+  const billsOpen = b.open - personalOpen;
+  if (billsOpen > 0) lines.push({ label: 'Contas que faltam pagar (com a fatura que vence no mês)', value: billsOpen });
+  const room = cardRoom(data, month, today, rules);
+  if (room) {
+    if (room.used > 0) lines.push({ label: 'Compras do mês no cartão (vão para a próxima fatura)', value: room.used });
+    const pend = sum(room.pending.map((x) => x.value));
+    if (pend > 0) lines.push({ label: 'Contas que ainda vêm no cartão', value: pend });
+    if (room.left > 0) lines.push({ label: 'O que ainda dá para passar no cartão', value: room.left });
+  }
+  for (const st of salaryDay(data, month, today, rules).steps) {
+    if (st.ok || st.key === 'contas' || st.key === 'reserva') continue;
+    const left = Math.max(0, st.expected - st.done);
+    if (left > 0) lines.push({ label: `${st.label} (ainda não saiu)`, value: left });
+  }
+  const need = sum(lines.map((l) => l.value));
+  const typed = houseOf(data).balanceNow;
+  let have: KeepView['have'];
+  if (typed && typed.date.slice(0, 7) === month && typed.date <= today) have = { value: typed.value, date: typed.date, typed: true };
+  else {
+    const bc = balanceCheck(data, today, rules);
+    if (bc && !bc.shared && bc.date.slice(0, 7) === month) have = { value: bc.balance, date: bc.date, typed: false };
+  }
+  return { lines, need, ...(have ? { have } : {}) };
 }

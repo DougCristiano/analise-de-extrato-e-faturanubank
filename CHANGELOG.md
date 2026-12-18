@@ -2,6 +2,15 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Anotar no Hoje ganhou botões de **onde pagou** (Cartão, Débito ou Pix, Dinheiro) e **de quem é** (lembra a última escolha). O que é anotado no cartão já baixa o “Ainda dá para gastar” e o pessoal da pessoa até a fatura trazer a mesma compra (sem contar duas vezes).
+- **Saldo família** no Hoje: quanto precisa ficar no saldo até o fim do mês (contas a pagar, compras do cartão, o que ainda dá para passar, investir e depositar que faltam). Digite o saldo que o banco mostra e o app diz se sobra ou falta.
+- **Fechar o mês** (em Mês): cada área separado × gasto × mês anterior, a sobra das despesas aleatórias e o que falta conferir (fatura, extrato, contas, dia do salário, lançamentos sem categoria). No fim e no começo do mês o Hoje lembra de fechar.
+- **Entradas extras** (13º, bônus, férias) na Renda: divide pelas %, vai tudo para o investimento ou fica com a pessoa, só no mês em que entra.
+- A sobra das despesas aleatórias do mês passado entra no passo de investir do dia do salário.
+- “Valor varia” marca sozinho ao digitar luz, água ou gás na conta nova (e dá para desmarcar).
+- Texto de “Livre” e “Sem área” explica a diferença; o seletor de mês vai só até 3 meses à frente (mais, se alguma conta começa depois).
+- Correção: fatura aberta reimportada com compras novas agora junta as anotações na hora.
+
 - Fatura do cartão pode ser marcada como paga à mão (botão “Paguei” no Hoje e “Marcar paga” em Contas), como as outras contas. Antes só ficava paga quando o extrato mostrava o pagamento.
 - **Ritmo do mês** no Hoje: gasto do dia a dia acumulado (sem as contas), comparado com o mês passado. Mostra a previsão de amanhã pela média daquele dia da semana, as contas que vencem amanhã, quanto o mês deve fechar e quanto dá por dia para o cartão caber no limite.
 

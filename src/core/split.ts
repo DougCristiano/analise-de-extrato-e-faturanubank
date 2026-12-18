@@ -22,6 +22,13 @@ export function incomeOf(data: AppData, person: string): number {
   return sum(houseOf(data).incomes.filter((i) => i.person === person).map((i) => i.amount));
 }
 
+/** Entradas extras da pessoa no mês (13º, bônus), por destino. */
+export function extrasOf(data: AppData, person: string, period: string): { dividir: number; investir: number; pessoal: number } {
+  const ex = (houseOf(data).extras ?? []).filter((e) => e.person === person && e.period === period);
+  const by = (u: string) => sum(ex.filter((e) => e.use === u).map((e) => e.amount));
+  return { dividir: by('dividir'), investir: by('investir'), pessoal: by('pessoal') };
+}
+
 const part = (income: number, pct: number) => Math.round((income * pct) / 100);
 
 export interface SplitPerson {
@@ -42,6 +49,8 @@ export interface SplitPerson {
   short: number;
   /** o dinheiro pessoal dela é gasto no cartão da casa */
   onCard: boolean;
+  /** entradas extras do mês: "dividir" já está em income; investir e pessoal vão direto */
+  extra: { dividir: number; investir: number; pessoal: number };
 }
 
 export interface SplitLine {
@@ -83,15 +92,18 @@ export function splitView(data: AppData, period: string, rules: Rule[] = parseRu
   const house = houseOf(data);
   const bills = (house.bills ?? []).filter((b) => billActive(data, b, period));
   const onCard = new Set(house.personalOnCard ?? []);
-  const ppl = (data.people ?? []).filter((p) => incomeOf(data, p.id) > 0 || bills.some((b) => b.payer === p.id));
-  const income = sum(ppl.map((p) => incomeOf(data, p.id)));
+  // renda do mês = cadastrada + extras "dividir pelas %"
+  const monthIncome = (id: string) => incomeOf(data, id) + extrasOf(data, id, period).dividir;
+  const ppl = (data.people ?? []).filter((p) => monthIncome(p.id) > 0 || bills.some((b) => b.payer === p.id));
+  const income = sum(ppl.map((p) => monthIncome(p.id)));
   const personalPct = sum(house.areas.filter((a) => a.personal).map((a) => a.target ?? 0));
   const people: SplitPerson[] = ppl.map((p) => {
-    const inc = incomeOf(data, p.id);
+    const inc = monthIncome(p.id);
+    const extra = extrasOf(data, p.id, period);
     const mine = bills.filter((b) => b.payer === p.id);
     const billsTotal = sum(mine.map((b) => b.amount));
-    const personal = part(inc, personalPct);
-    return { person: p.id, name: personName(data, p.id), income: inc, share: income ? inc / income : 0, personal, bills: mine, billsTotal, free: Math.max(0, personal - billsTotal), short: Math.max(0, billsTotal - personal), onCard: onCard.has(p.id) };
+    const personal = part(inc, personalPct) + extra.pessoal;
+    return { person: p.id, name: personName(data, p.id), income: inc, share: income ? inc / income : 0, personal, bills: mine, billsTotal, free: Math.max(0, personal - billsTotal), short: Math.max(0, billsTotal - personal), onCard: onCard.has(p.id), extra };
   });
 
   const v = houseView(data, period, rules);
@@ -107,7 +119,7 @@ export function splitView(data: AppData, period: string, rules: Rule[] = parseRu
     });
   {
     const pct = house.saveTarget ?? 0;
-    const values = people.map((p) => part(p.income, pct));
+    const values = people.map((p) => part(p.income, pct) + p.extra.investir);
     lines.push({ id: 'guardar', name: SAVE_NAME, pct, personal: false, values, total: sum(values), ...(hasData ? { real: Math.max(0, v.saved), realBy: people.map((p) => Math.round(Math.max(0, v.saved) * p.share)) } : {}) });
   }
   const pctTotal = sum(lines.map((l) => l.pct));
@@ -140,9 +152,10 @@ export function effectiveAllowances(data: AppData, period: string): Allowance[] 
   const bills = (house.bills ?? []).filter((b) => billActive(data, b, period));
   const pct = sum(house.areas.filter((a) => a.personal).map((a) => a.target ?? 0));
   return (data.people ?? [])
-    .filter((p) => incomeOf(data, p.id) > 0)
+    .filter((p) => incomeOf(data, p.id) + extrasOf(data, p.id, period).dividir > 0)
     .map((p) => {
-      const amount = Math.max(0, part(incomeOf(data, p.id), pct) - sum(bills.filter((b) => b.payer === p.id).map((b) => b.amount)));
+      const ex = extrasOf(data, p.id, period);
+      const amount = Math.max(0, part(incomeOf(data, p.id) + ex.dividir, pct) + ex.pessoal - sum(bills.filter((b) => b.payer === p.id).map((b) => b.amount)));
       return { id: `auto:${p.id}`, person: p.id, amount, areas: [] };
     });
 }

@@ -2,7 +2,7 @@
 // as contas que vencem logo e os últimos gastos. O resto (divisão, análise, ajustes) fica a um toque.
 import type { AppData } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
-import { cardRoom, salaryDay } from '../core/family.ts';
+import { cardRoom, keepInBalance, salaryDay } from '../core/family.ts';
 import { billsView, cardMarkKey, planView } from '../core/houseplan.ts';
 import { hasPeriod, monthView } from '../core/month.ts';
 import { pace } from '../core/pace.ts';
@@ -56,13 +56,13 @@ function heroCard(data: AppData, today: string): string {
           .join('')}</ul>`
       : '';
     const fresh = c.partial
-      ? `<p class="hj-note">${c.until ? `Compras até ${dateShort(c.until)}.` : 'A fatura deste mês ainda não está no app.'} <button class="link-btn" data-action="import">Atualizar com a fatura aberta</button></p>`
+      ? `<p class="hj-note">${c.until ? `Fatura importada com compras até ${dateShort(c.until)}.` : 'A fatura deste mês ainda não foi importada.'} ${c.noted ? 'O que você anota no cartão já entra aqui.' : 'Anote as compras no cartão (botão “Cartão” abaixo) para o número ficar certo até a fatura chegar.'} <button class="link-btn" data-action="import">Importar a fatura aberta</button></p>`
       : '';
     return `<section class="card hj-hero${over ? ' is-over' : ''}">
       <div class="hj-hero-label">${over ? 'Passou do limite do cartão' : 'Ainda dá para gastar no cartão'}</div>
       <div class="hj-big num">${over ? '−' : ''}${brl(Math.abs(c.left))}</div>
       <div class="hj-bar" role="img" aria-label="${brl(c.used)} usados de ${brl(c.ceiling)}"><span class="u" style="width:${usedPct.toFixed(1)}%"></span>${pendPct > 0 ? `<span class="p" style="width:${pendPct.toFixed(1)}%"></span>` : ''}</div>
-      <div class="hj-legend"><span><i class="u"></i>já passou ${brl(c.used)}</span>${pendingTotal ? `<span><i class="p"></i>contas que ainda vêm ${brl(pendingTotal)}</span>` : ''}<span class="muted">limite ${brl(c.ceiling)}</span></div>
+      <div class="hj-legend"><span><i class="u"></i>já passou ${brl(c.used)}${c.noted ? ` (${brl(c.noted)} anotado por você)` : ''}</span>${pendingTotal ? `<span><i class="p"></i>contas que ainda vêm ${brl(pendingTotal)}</span>` : ''}<span class="muted">limite ${brl(c.ceiling)}</span></div>
       ${people}${fresh}
       <button class="btn small ghost hj-more" data-action="tab" data-value="plano">Ver a divisão do mês</button>
     </section>`;
@@ -211,6 +211,35 @@ function paceCard(data: AppData, today: string): string {
   </section>`;
 }
 
+/** Quanto precisa ficar no saldo família agora, comparado com o que tem (digitado ou do extrato). */
+function keepCard(data: AppData, today: string): string {
+  const k = keepInBalance(data, today);
+  if (!k.lines.length) return '';
+  const typedVal = k.have?.typed ? (k.have.value / 100).toFixed(2).replace('.', ',') : '';
+  const diff = k.have ? k.have.value - k.need : undefined;
+  const verdict =
+    diff === undefined
+      ? '<p class="muted small">Digite o saldo que o app do banco mostra agora para saber se sobra ou falta.</p>'
+      : diff >= 0
+        ? `<p class="kp-verdict good"><b>Sobram ${brl(diff)}</b> além do que já tem destino: esse é o dinheiro livre de verdade.</p>`
+        : `<p class="kp-verdict bad"><b>Faltam ${brl(-diff)}</b>: parte do dinheiro das contas ou do cartão já foi gasta em outra coisa (no débito, por exemplo).</p>`;
+  return `<section class="card hj-keep"><header><h2>Saldo família</h2><span class="sub">o que precisa ficar guardado até o fim do mês</span></header>
+    <div class="kp-row"><span>Precisa ficar no saldo</span><b class="num kp-need">${brl(k.need)}</b></div>
+    <details class="how"><summary>De onde vem esse valor</summary><ul class="kp-lines">${k.lines.map((l) => `<li><span>${esc(l.label)}</span><span class="num">${brl(l.value)}</span></li>`).join('')}</ul></details>
+    <label class="kp-input">Tem agora no saldo<span class="money-input"><span>R$</span><input type="text" inputmode="decimal" data-action="balance-now" value="${esc(typedVal)}" placeholder="${k.have && !k.have.typed ? esc((k.have.value / 100).toFixed(2).replace('.', ',')) : '0,00'}" aria-label="Saldo família agora"></span></label>
+    ${k.have ? `<div class="muted small">${k.have.typed ? `digitado em ${dateShort(k.have.date)}` : `do último extrato importado (${dateShort(k.have.date)})`}</div>` : ''}
+    ${verdict}
+  </section>`;
+}
+
+/** Perto do fim do mês (ou no começo do seguinte): lembrete de fechar o mês. */
+function closeCard(data: AppData, today: string): string {
+  const day = Number(today.slice(8, 10));
+  const period = day >= 25 ? today.slice(0, 7) : day <= 7 ? addMonths(today.slice(0, 7), -1) : '';
+  if (!period || !hasPeriod(data, period)) return '';
+  return `<section class="card hj-close"><div><b>Fechar ${monthLabel(period)}</b><div class="muted small">ver o que sobrou em cada área e decidir a sobra das despesas aleatórias</div></div><button class="btn small primary" data-action="goto" data-tab="fechamento" data-value="${period}">Fechar o mês</button></section>`;
+}
+
 export function renderToday(host: HouseHost & PlanHost, today: string): string {
   const data = host.data();
   const now = new Date(`${today}T12:00:00`);
@@ -225,6 +254,8 @@ export function renderToday(host: HouseHost & PlanHost, today: string): string {
     </div>
     <div class="hj-col">
       ${billsCard(data, today)}
+      ${closeCard(data, today)}
+      ${keepCard(data, today)}
       ${salaryCard(data, today)}
       ${recentCard(data, today)}
     </div>

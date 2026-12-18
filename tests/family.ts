@@ -2,7 +2,7 @@
 import { parseRows } from '../src/core/tabular.ts';
 import { emptyData } from '../src/core/analysis.ts';
 import { defaultAreas } from '../src/core/house.ts';
-import { balanceCheck, cardRoom, familyFlow, salaryDay } from '../src/core/family.ts';
+import { balanceCheck, cardRoom, familyFlow, keepInBalance, salaryDay } from '../src/core/family.ts';
 import { houseView } from '../src/core/house.ts';
 import { personalView } from '../src/core/personal.ts';
 import type { AppData, Household } from '../src/core/types.ts';
@@ -117,6 +117,39 @@ test('limite do cartão: teto − compras do mês; conferência do saldo', () =>
   assertEq(`${c2.ceiling}/${c2.pending.length}/${c2.left}`, '320000/1/195000', 'a escola entra no teto e fica reservada até cair na fatura');
   const b = balanceCheck(data, '2026-10-25')!;
   assertEq(`${b.balance}/${b.shared}`, '50000/true');
+});
+
+test('anotado no cartão baixa o limite até a fatura trazer a mesma compra', () => {
+  const data = base();
+  const fat = parseRows([['date', 'title', 'amount'], ['2026-10-03', 'Restaurante Bom', '150.00']], { fileName: 'Nubank_2026-11-07.csv', source: 'csv', bank: 'nubank', kind: 'fatura' });
+  data.statements.push(fat);
+  data.owners![fat.id] = 'p:c';
+  data.house!.cardExtra = 100000;
+  const before = cardRoom(data, '2026-10', '2026-10-25')!.left;
+  data.manual = [{ id: 'm:1', date: '2026-10-20', desc: 'Cinema', amount: 6000, category: 'Lazer', method: 'Cartão da casa', createdAt: '2026-10-20T10:00:00Z' }];
+  data.notes = { 'm:1': { person: 'p:b' } };
+  const c = cardRoom(data, '2026-10', '2026-10-25')!;
+  assertEq(`${c.left}/${c.noted}`, `${before - 6000}/6000`);
+  assertEq(c.people.find((p) => p.person === 'p:b')!.used >= 6000, true, 'conta no pessoal de quem gastou');
+  // a fatura atualizada traz o cinema: não conta duas vezes
+  fat.txs.push({ ...fat.txs[0], id: 'tx-cinema', date: '2026-10-21', desc: 'Cinema', raw: 'Cinema', key: 'cinema', amount: 6000 });
+  const c2 = cardRoom(data, '2026-10', '2026-10-25')!;
+  assertEq(`${c2.left}/${c2.noted}`, `${before - 6000}/0`);
+});
+
+test('saldo família: precisa ficar = contas + cartão + investir/depositar que faltam', () => {
+  const data = base();
+  data.house!.cardExtra = 100000;
+  data.house!.bills = [{ id: 'c:al', name: 'Aluguel', amount: 150000, keys: [], match: 'IMOBILIARIA', day: 28 }];
+  const k = keepInBalance(data, '2026-10-25');
+  const room = cardRoom(data, '2026-10', '2026-10-25')!;
+  const steps = salaryDay(data, '2026-10', '2026-10-25').steps.filter((x) => !x.ok && x.key !== 'contas' && x.key !== 'reserva').reduce((a, x) => a + Math.max(0, x.expected - x.done), 0);
+  assertEq(k.need, 150000 + room.used + Math.max(0, room.left) + steps);
+  assertEq(k.have, undefined, 'conta compartilhada: o saldo do extrato fica perto de zero, não vale');
+  data.house!.balanceNow = { date: '2026-10-24', value: k.need + 5000 };
+  assertEq(keepInBalance(data, '2026-10-25').have!.value - k.need, 5000);
+  data.house!.balanceNow = { date: '2026-09-30', value: 1 };
+  assertEq(keepInBalance(data, '2026-10-25').have, undefined, 'saldo digitado em outro mês não vale');
 });
 
 done();

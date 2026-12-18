@@ -264,7 +264,8 @@ export function planView(data: AppData, period: string, today: string, rules: Ru
   const house = houseOf(data);
   const v = houseView(data, period, rules);
   const bills = billsView(data, period, today, rules);
-  const saveGoal = Math.round((v.income.total * (house.saveTarget ?? 0)) / 100);
+  // extra marcado para investir vai inteiro para o guardar do mês
+  const saveGoal = Math.round((v.income.total * (house.saveTarget ?? 0)) / 100) + sum((house.extras ?? []).filter((e) => e.period === period && e.use === 'investir').map((e) => e.amount));
   const pv = personalView(data, period, rules);
   const allowances = effectiveAllowances(data, period).map((a) => {
     const r = pv.rows.find((x) => x.person === a.person);

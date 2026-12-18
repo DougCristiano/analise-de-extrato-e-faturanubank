@@ -256,6 +256,10 @@ export interface Household {
   investWhen?: 'inicio' | 'fim';
   /** passos do dia do salário marcados à mão, por mês (AAAA-MM) */
   salaryDone?: Record<string, string[]>;
+  /** saldo família digitado (o que o app do banco mostra agora) */
+  balanceNow?: { date: string; value: number };
+  /** entradas extras (13º, bônus, férias) e o destino de cada uma */
+  extras?: ExtraIncome[];
   /** pessoas cujo dinheiro pessoal é gasto no cartão da casa (entra no teto do cartão); as outras recebem depósito */
   personalOnCard?: string[];
   /** outros gastos da casa que vêm no cartão (mercado, farmácia…), por mês, em centavos: entra no teto do cartão */
@@ -400,4 +404,16 @@ export interface TextItem {
   h: number; // altura da fonte
   w?: number;
   page: number;
+}
+
+/** Entrada extra: dividir pelas % das áreas, ir tudo para o investimento ou ficar com a pessoa. */
+export interface ExtraIncome {
+  id: string;
+  person: string;
+  name: string;
+  /** centavos */
+  amount: number;
+  /** AAAA-MM do mês em que entra */
+  period: string;
+  use: 'dividir' | 'investir' | 'pessoal';
 }

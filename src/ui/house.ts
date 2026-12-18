@@ -1,5 +1,5 @@
 // Telas da gestão da casa: Painel, Renda, Contas da casa, Divisão do salário, Guardado, Áreas e o detalhe de uma área.
-import { hasPeriod } from '../core/month.ts';
+import { hasPeriod, monthView } from '../core/month.ts';
 import type { AppData, Household, Statement } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
 import { isHouseDoc, personalCats, personalTxs, personalView } from '../core/personal.ts';
@@ -462,7 +462,29 @@ export function renderIncome(host: HouseHost): string {
     ${inc.outside.length ? `<h3 class="sub-h">Não contam como renda</h3>${groupsList(data, house, inc.outside, OUT_OF_INCOME)}` : ''}
     <p class="note">Transferências entre pessoas da casa não aparecem aqui: o dinheiro só mudou de conta.</p>
   </section>`;
-  return `${head}<div class="stack">${monthCard}${setup}</div>`;
+  return `${head}<div class="stack">${monthCard}${extrasCard(data, month)}${setup}</div>`;
+}
+
+const EXTRA_USE: Record<string, string> = { dividir: 'divide pelas % (como o salário)', investir: 'tudo para o investimento', pessoal: 'fica com a pessoa' };
+
+/** 13º, bônus, férias: entra no mês e vai para o destino escolhido. */
+function extrasCard(data: AppData, month: string): string {
+  const people = (data.people ?? []).filter((p) => houseOf(data).incomes.some((i) => i.person === p.id));
+  const list = (houseOf(data).extras ?? []).filter((e) => e.period === month);
+  const rows = list.length
+    ? `<ul class="list">${list.map((e) => `<li class="rcv-person"><span><b>${esc(e.name)}</b> · ${esc(personName(data, e.person))} <span class="muted small">· ${EXTRA_USE[e.use]}</span></span><span class="row-actions"><span class="num">${brl(e.amount)}</span><button class="btn small danger" data-action="extra-del" data-value="${esc(e.id)}">Remover</button></span></li>`).join('')}</ul>`
+    : `<p class="muted small">Nenhuma entrada extra em ${monthLabel(month)}.</p>`;
+  const form = people.length
+    ? `<div class="goal-form"><label>Pessoa<select id="ex-person">${people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+      <label class="grow">O que é<input type="text" id="ex-name" placeholder="13º, bônus, férias, restituição…" maxlength="60"></label>
+      <label>Valor<span class="money-input"><span>R$</span><input type="text" inputmode="decimal" id="ex-amount" placeholder="0,00"></span></label>
+      <label>Mês<input type="month" id="ex-period" value="${esc(month)}"></label>
+      <label>Para onde vai<select id="ex-use">${Object.entries(EXTRA_USE).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+      <div class="row-actions"><button class="btn primary" data-action="extra-add">Adicionar</button></div></div>`
+    : '<p class="muted small">Cadastre a renda das pessoas acima para lançar uma entrada extra.</p>';
+  return `<section class="card"><header><h2>Entradas extras</h2><span class="sub">13º, bônus, férias: só no mês em que entram</span></header>${rows}${form}
+    ${howTo('“Divide pelas %”: soma na renda da pessoa no mês e cada área recebe a sua % (como um salário a mais). “Tudo para o investimento”: vai inteiro para a linha Investimento do mês. “Fica com a pessoa”: vai inteiro para o dinheiro pessoal dela (depósito ou cartão). A renda dos outros meses não muda.')}
+  </section>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -662,7 +684,7 @@ function cardRoomCard(data: AppData, month: string): string {
     : '';
   return `<section class="card card-room"><header><h2>${over ? 'Passou do limite do cartão' : 'Ainda dá para passar no cartão'}</h2><span class="sub">compras de ${monthLabel(month)} · a fatura vence em ${monthLabel(addMonths(month, 1))}</span></header>
     <div class="cr-big num ${over ? 'lvl-text lvl-bad' : ''}">${brl(Math.abs(c.left))}${over ? ' acima' : ''}</div>
-    <div class="muted small">já passou ${brl(c.used)} de ${brl(c.ceiling)}</div>
+    <div class="muted small">já passou ${brl(c.used)} de ${brl(c.ceiling)}${c.noted ? ` · ${brl(c.noted)} anotado à mão, ainda não está na fatura` : ''}</div>
     ${bar}${ppl}${note}
     ${howTo('O limite é o teto do cartão: as contas que vêm no cartão, os gastos da casa no cartão (mercado, farmácia) e o dinheiro pessoal de quem gasta no cartão da casa. Esse dinheiro precisa ficar no saldo até a fatura fechar: gastar a mesma sobra no débito e no cartão é gastar duas vezes. Para o saldo baixar junto com o cartão, dá para antecipar o pagamento da fatura aberta com o saldo, por exemplo uma vez por semana.')}
   </section>`;
@@ -744,6 +766,62 @@ const roundTen = (c: number) => Math.ceil(c / 1000) * 1000;
 const fold = (title: string, sub: string, html: string) =>
   `<details class="fold"><summary><span class="fold-t">${title}</span><span class="fold-s">${sub}</span></summary><div class="fold-body">${html}</div></details>`;
 
+/** Fechamento do mês: quanto sobrou em cada área, o que fazer com a sobra e o que falta conferir. */
+export function renderClose(host: HouseHost): string {
+  const data = host.data();
+  const month = host.month();
+  const head = `<div class="page-head"><div><h1>Fechamento${month ? ` de ${monthLabel(month)}` : ''}</h1><div class="meta">Uma olhada no fim do mês: o que cada área gastou contra o que foi separado, para onde vai a sobra e o que ainda falta conferir.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  if (!month) return `${head}<div class="stack"><section class="card"><p class="muted">Importe as faturas e extratos ou anote os gastos para fechar um mês.</p></section></div>`;
+  const rl = rules(data);
+  const sv = splitView(data, month, rl);
+  const prevSv = splitView(data, addMonths(month, -1), rl);
+  const p = planView(data, month, today(), rl);
+  const areaLines = sv.lines.filter((l) => l.area && (l.pct || l.real));
+  const spent = sum(areaLines.map((l) => l.real ?? 0));
+  const planned = sum(areaLines.map((l) => (l.pct ? l.total : 0)));
+  const save = sv.lines.find((l) => l.id === 'guardar');
+  const rows = areaLines
+    .map((l) => {
+      const real = l.real ?? 0;
+      const left = l.pct ? l.total - real : undefined;
+      const prev = prevSv.lines.find((x) => x.id === l.id)?.real;
+      const trend = prev !== undefined && prev > 0 ? (real > prev * 1.1 ? `<span class="lvl-text lvl-warn small">▲ ${brl(real - prev)}</span>` : real < prev * 0.9 ? `<span class="lvl-text lvl-good small">▼ ${brl(prev - real)}</span>` : '<span class="muted small">igual</span>') : '';
+      return `<tr><td><b><span class="dot" style="background:${areaColor(houseOf(data).areas, l.id)}"></span> ${esc(l.name)}</b></td><td class="num right">${l.pct ? brl(l.total) : '—'}</td><td class="num right">${brl(real)}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', `${left >= 0 ? 'sobrou' : 'passou'} ${brl(Math.abs(left))}`) : '—'}</td><td class="num right">${prev !== undefined ? `${brl(prev)} ${trend}` : '—'}</td></tr>`;
+    })
+    .join('');
+  const table = areaLines.length
+    ? `<div class="table-wrap"><table class="data close-areas"><thead><tr><th>Área</th><th class="right">Separado</th><th class="right">Gastou</th><th class="right">Resultado</th><th class="right" data-label="${esc(monthLabel(addMonths(month, -1)))}">Mês anterior</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td class="num right">${brl(planned)}</td><td class="num right"><b>${brl(spent)}</b></td><td class="num right">${badge(planned - spent >= 0 ? 'good' : 'bad', `${planned - spent >= 0 ? 'sobrou' : 'passou'} ${brl(Math.abs(planned - spent))}`)}</td><td></td></tr></tfoot></table></div>`
+    : '<p class="muted">Sem % nas áreas ainda: defina na Divisão do salário.</p>';
+  // o que falta conferir antes de dar o mês por fechado
+  const checks: string[] = [];
+  const hasFatura = data.statements.some((s) => s.kind === 'fatura' && s.period === month && s.source !== 'manual');
+  const hasExtrato = data.statements.some((s) => s.kind === 'extrato' && s.period === month && s.source !== 'manual');
+  if (data.statements.some((s) => s.kind === 'fatura') && !hasFatura) checks.push(`Falta a fatura com as compras de ${monthLabel(month)}: sem ela o gasto do cartão fica de fora.`);
+  else if (data.statements.some((s) => s.kind === 'fatura' && s.period === month && isOpenFatura(s, today()))) checks.push(`A fatura de ${monthLabel(month)} ainda está aberta: o gasto do cartão é parcial.`);
+  if (data.statements.some((s) => s.kind === 'extrato') && !hasExtrato) checks.push(`Falta o extrato da conta de ${monthLabel(month)}.`);
+  const unpaid = p.bills.rows.filter((r) => r.state !== 'paga' && !r.bill.onCard);
+  if (unpaid.length) checks.push(`${plural(unpaid.length, 'conta')} sem pagamento achado: ${unpaid.map((r) => esc(r.bill.name)).join(', ')}. <button class="btn small" data-action="tab" data-value="contas">Conferir</button>`);
+  const steps = salaryDay(data, month, today(), rl).steps.filter((x) => !x.ok && x.key !== 'reserva');
+  if (steps.length) checks.push(`Dia do salário: ${steps.map((x) => esc(x.label)).join(', ')} ainda sem marcar.`);
+  const unc = hasPeriod(data, month) ? monthView(data, month, rl).unclassified : 0;
+  if (unc) checks.push(`${brl(unc)} em lançamentos sem categoria: entram em ${esc(BUFFER_NAME)}. <button class="btn small" data-action="tab" data-value="transacoes">Classificar</button>`);
+  const checksHtml = checks.length
+    ? `<ul class="close-checks">${checks.map((c) => `<li>${c}</li>`).join('')}</ul>`
+    : '<p class="hj-ok">Tudo conferido: o mês pode ser dado por fechado.</p>';
+  const next = addMonths(month, 1);
+  return `${head}<div class="stack">
+    <div class="grid kpis">
+      <div class="card kpi"><div class="kpi-label">Renda</div><div class="kpi-value num">${brl(p.income.total || sv.income)}</div><div class="kpi-sub">${p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'do mês'}</div></div>
+      <div class="card kpi"><div class="kpi-label">Gasto nas áreas</div><div class="kpi-value num">${brl(spent)}</div><div class="kpi-sub">separado ${brl(planned)}</div></div>
+      <div class="card kpi"><div class="kpi-label">${esc(SAVE_NAME)}</div><div class="kpi-value num">${brl(p.saved)}</div><div class="kpi-sub">${save?.pct ? `meta ${brl(save.total)}${p.saved >= save.total ? ' · ✓ cumprida' : ` · faltam ${brl(save.total - p.saved)}`}` : 'sem meta'}</div></div>
+    </div>
+    <section class="card"><header><h2>Cada área no mês</h2><span class="sub">separado pela % × o que foi gasto (mês da compra)</span></header>${table}${bufferBox(data, month, sv)}</section>
+    <section class="card"><header><h2>Antes de fechar</h2><span class="sub">o que ainda pode mudar os números</span></header>${checksHtml}</section>
+    <p class="note center"><button class="btn primary" data-action="goto" data-tab="plano" data-value="${next}">Planejar ${monthLabel(next)}</button></p>
+  </div>`;
+}
+
 /** Saldo família numa tela própria (Análise). */
 export function renderFamilyMoney(host: HouseHost): string {
   const data = host.data();
@@ -801,7 +879,7 @@ export function renderPlan(host: HouseHost): string {
             : l.id === OTHER_AREA
               ? '<div class="muted small">imprevistos do mês</div>'
               : l.id === 'sem-destino'
-              ? `<div class="muted small">${l.pct < 0 ? 'baixe alguma %: falta renda para isso' : 'parte da renda que nenhuma área usa'}</div>`
+              ? `<div class="muted small">${l.pct < 0 ? 'baixe alguma %: falta renda para isso' : 'a % que ainda não tem destino; no fim do mês ela aparece no Livre'}</div>`
               : '';
       return `<tr${l.id === 'sem-destino' && l.pct >= 0 ? ' class="muted"' : ''}><td><b><span class="dot" style="background:${areaColor(house.areas, l.id)}"></span> ${esc(l.name)}</b>${kind}</td><td class="nowrap">${pctInput(l)}</td>${sv.people.map((_, i) => cell(l, i)).join('')}<td class="num right"><b>${l.pct ? brl(l.total) : '—'}</b></td><td class="num right">${l.real !== undefined ? brl(l.real) : '—'}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', brl(left)) : '—'}</td></tr>`;
     })
@@ -832,6 +910,7 @@ export function renderPlan(host: HouseHost): string {
         : '';
   const matrix = `<section class="card"><header><h2>Para onde vai o salário de cada um</h2><span class="sub">a % de cada área vale para todos; cada um põe esse pedaço da própria renda</span></header>
     ${splitWarn}
+    ${(house.extras ?? []).some((e) => e.period === month) ? callout('info', `Entradas extras em ${monthLabel(month)}: ${(house.extras ?? []).filter((e) => e.period === month).map((e) => `${esc(e.name)} de ${esc(personName(data, e.person))} ${brl(e.amount)} (${EXTRA_USE[e.use]})`).join('; ')}. <button class="btn small" data-action="tab" data-value="renda">Ver na Renda</button>`) : ''}
     ${sv.people.length && sv.any ? divisionChart(data, sv) : ''}
     ${
       sv.people.length
@@ -948,7 +1027,7 @@ export function renderPlan(host: HouseHost): string {
     <div class="card kpi"><div class="kpi-label">Depositar em ${monthLabel(month)}</div><div class="kpi-value num">${depRows.length ? brl(pv.depositTotal) : '—'}</div><div class="kpi-sub">${depRows.length ? depRows.map((r) => `${esc(r.name)} ${brl(r.deposit ?? 0)}`).join(' · ') : 'marque uma área como “de cada um” na tabela abaixo'}</div></div>
     <div class="card kpi"><div class="kpi-label">Contas a pagar</div><div class="kpi-value num">${brl(Math.max(0, p.bills.open))}</div><div class="kpi-sub">de ${brl(p.bills.total)} no mês · <button class="btn small" data-action="tab" data-value="contas">Ver contas</button></div></div>
     <div class="card kpi"><div class="kpi-label">Cartão da casa${p.bills.cards.some((c) => isOpenFatura(c.st, today())) ? ' <span class="badge info">aberta · parcial</span>' : ''}</div><div class="kpi-value num">${p.card && ha.size ? brl(p.card.due) : brl(sum(p.bills.cards.map((c) => c.due)))}</div><div class="kpi-sub">${p.card && ha.size ? (p.card.over ? `<b class="lvl-text lvl-bad">${brl(p.card.over)} acima do teto</b> (${brl(p.card.ceiling)})` : `teto ${brl(p.card.ceiling)}`) : 'faturas que vencem no mês'}</div></div>
-    <div class="card kpi"><div class="kpi-label">${p.free >= 0 ? 'Livre' : 'Faltou'}</div><div class="kpi-value num">${brl(p.free)}</div><div class="kpi-sub">depois de contas, guardar e dinheiro pessoal</div></div>
+    <div class="card kpi"><div class="kpi-label">${p.free >= 0 ? 'Livre' : 'Faltou'}</div><div class="kpi-value num">${brl(p.free)}</div><div class="kpi-sub">o que sobra de fato: renda − contas − investimento − dinheiro pessoal${sv.lines.some((l) => l.id === 'sem-destino' && l.pct > 0) ? ' (inclui a % “Sem área”)' : ''}</div></div>
   </div>`;
   // o essencial à vista; o resto abre com um toque (nada some, só fica guardado)
   const room = cardRoom(data, month, today(), rules(data));
@@ -1262,7 +1341,7 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       if (from && until && from > until) return fail('O “até” está antes do “vale de”.');
       const payer = (data.people ?? []).some((x) => x.id === val('bill-payer')) ? val('bill-payer') : '';
       const onCard = (document.getElementById('bill-oncard') as HTMLInputElement | null)?.checked;
-      const variable = (document.getElementById('bill-variable') as HTMLInputElement | null)?.checked || /^(luz|energia|agua|água|gas|gás)\b/i.test(name);
+      const variable = (document.getElementById('bill-variable') as HTMLInputElement | null)?.checked;
       (ensureHouse(data).bills ??= []).push({ id: newId('c'), name: name.slice(0, 60), amount, keys: [], created: today().slice(0, 7), ...when, ...(match ? { match } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}), ...(payer ? { payer } : {}), ...(onCard ? { onCard: true } : {}), ...(variable ? { variable: true } : {}) });
       toast(`Conta “${name}” adicionada${from || until ? ` (vale ${from ? `de ${monthLabel(from)}` : ''}${until ? ` até ${monthLabel(until)}` : ''})` : ''}.`);
       return done(host);
@@ -1285,6 +1364,25 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       if (!b || !confirm(`Remover a conta “${b.name}”?`)) return true;
       house.bills = house.bills!.filter((x) => x.id !== b.id);
       for (const m of Object.values(house.billPaid ?? {})) delete m[b.id];
+      return done(host);
+    }
+    case 'extra-add': {
+      const person = val('ex-person');
+      const amount = parseMoney(val('ex-amount'));
+      const period = val('ex-period');
+      const use = val('ex-use') as 'dividir' | 'investir' | 'pessoal';
+      if (!person) return fail('Escolha a pessoa.');
+      if (amount === null || amount <= 0) return fail('Digite o valor.');
+      if (!/^\d{4}-\d{2}$/.test(period)) return fail('Escolha o mês.');
+      const house = ensureHouse(data);
+      (house.extras ??= []).push({ id: newId('x'), person, name: val('ex-name').trim().slice(0, 60) || 'Extra', amount, period, use: ['dividir', 'investir', 'pessoal'].includes(use) ? use : 'dividir' });
+      toast(`Entrada extra de ${brl(amount)} em ${monthLabel(period)}.`, 'ok');
+      return done(host);
+    }
+    case 'extra-del': {
+      const house = ensureHouse(data);
+      house.extras = (house.extras ?? []).filter((e) => e.id !== el.dataset.value);
+      if (!house.extras.length) delete house.extras;
       return done(host);
     }
     case 'bill-mark': {
@@ -1360,6 +1458,17 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
     }
   }
   return false;
+}
+
+/** Conta nova: "valor varia" marca sozinho quando o nome é luz, água ou gás (dá para desmarcar). */
+export const VARIABLE_BILL = /^(luz|energia|enel|light|cemig|copel|celesc|agua|água|saneamento|sabesp|cedae|gas|gás|comgas|comgás)\b/i;
+export function houseInput(el: HTMLInputElement): void {
+  // mexeu na caixa: a escolha é da pessoa, o nome não muda mais
+  if (el.id === 'bill-variable') el.dataset.touched = '1';
+  if (el.id !== 'bill-name') return;
+  const box = document.getElementById('bill-variable') as HTMLInputElement | null;
+  if (!box || box.dataset.touched) return;
+  box.checked = VARIABLE_BILL.test(el.value.trim());
 }
 
 export function houseChange(action: string, el: HTMLInputElement | HTMLSelectElement, host: HouseHost): boolean {
@@ -1443,6 +1552,13 @@ export function houseChange(action: string, el: HTMLInputElement | HTMLSelectEle
       if (set.size) house.salaryDone[m] = [...set];
       else delete house.salaryDone[m];
       if (!Object.keys(house.salaryDone).length) delete house.salaryDone;
+      return done(host, true);
+    }
+    case 'balance-now': {
+      const house = ensureHouse(data);
+      const v = el.value.trim() ? parseMoney(el.value) : null;
+      if (v === null) delete house.balanceNow;
+      else house.balanceNow = { date: today(), value: v };
       return done(host, true);
     }
     case 'invest-when': {

@@ -5,9 +5,19 @@ import { categorize, INCOME_CAT, REFUND_CAT, UNCLASSIFIED, type CategoryContext 
 import { isoDate, merchantKey, norm, parseMoney, periodOf, sum, titleCase } from './text.ts';
 
 export const CASH = 'Dinheiro';
+/** compra no cartão de crédito da casa: entra no limite do cartão até a fatura chegar */
+export const CARD = 'Cartão da casa';
 
 /** Formas de pagamento sugeridas no formulário. */
-export const METHODS = [CASH, 'Pix', 'Débito', 'Outro cartão', 'Outro'];
+export const METHODS = [CARD, 'Débito', 'Pix', CASH, 'Outro cartão', 'Outro'];
+
+/** Anotações no cartão da casa ainda não achadas na fatura importada, com a data dentro do período. */
+export function pendingCardEntries(data: AppData, period: string): { entry: ManualTx; person: string }[] {
+  const { matches, byId } = effectiveNotes(data);
+  return (data.manual ?? [])
+    .filter((m) => m.method === CARD && m.amount > 0 && periodOf(m.date) === period && !matches.has(m.id))
+    .map((m) => ({ entry: m, person: byId.get(m.id)?.person ?? '' }));
+}
 
 // ---------------------------------------------------------------------------
 // Conciliação: um lançamento manual que depois aparece na fatura/extrato não conta duas vezes.
@@ -77,7 +87,7 @@ const cache = new WeakMap<AppData, { sig: string; notes: Notes }>();
 
 /** Anotações efetivas. O que foi digitado no lançamento manual passa para a transação importada que casou com ele. */
 export function effectiveNotes(data: AppData): Notes {
-  const sig = `${data.statements.map((s) => s.id).join('|')}#${JSON.stringify(data.manual ?? [])}#${JSON.stringify(data.notes ?? {})}`;
+  const sig = `${data.statements.map((s) => `${s.id}:${s.txs.length}`).join('|')}#${JSON.stringify(data.manual ?? [])}#${JSON.stringify(data.notes ?? {})}`;
   const hit = cache.get(data);
   if (hit && hit.sig === sig) return hit.notes;
   const raw = data.notes ?? {};
@@ -162,6 +172,7 @@ const METHOD_WORDS: [RegExp, string][] = [
   [/^(dinheiro|especie|cash)$/, CASH],
   [/^pix$/, 'Pix'],
   [/^debito$/, 'Débito'],
+  [/^(cartao|credito|cc)$/, CARD],
 ];
 const FILLER = /^(no|na|em|de|do|da|com|pra|para|o|a|reais|rs|r\$)$/;
 
