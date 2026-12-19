@@ -258,6 +258,8 @@ export interface Household {
   investWhen?: 'inicio' | 'fim';
   /** passos do dia do salário marcados à mão, por mês (AAAA-MM) */
   salaryDone?: Record<string, string[]>;
+  /** meses fechados (AAAA-MM): os números do mês como estavam no dia em que foi fechado */
+  closed?: Record<string, MonthClose>;
   /** saldo família digitado (o que o app do banco mostra agora) */
   balanceNow?: { date: string; value: number };
   /** entradas extras (13º, bônus, férias) e o destino de cada uma */
@@ -418,4 +420,25 @@ export interface ExtraIncome {
   /** AAAA-MM do mês em que entra */
   period: string;
   use: 'dividir' | 'investir' | 'pessoal';
+}
+
+/** Retrato do mês no dia do fechamento (centavos). */
+export interface MonthClose {
+  /** data do fechamento (AAAA-MM-DD) */
+  at: string;
+  income: number;
+  /** separado para as áreas (soma das %) */
+  planned: number;
+  /** gasto nas áreas */
+  spent: number;
+  /** investido no mês */
+  saved: number;
+  /** meta de investimento do mês */
+  saveGoal?: number;
+  areas: { id: string; name: string; planned: number; real: number }[];
+  /** sobra das despesas aleatórias e o destino dela */
+  bufferLeft?: number;
+  buffer?: 'investir' | 'acumular';
+  /** quantas conferências ainda estavam pendentes ao fechar */
+  pending?: number;
 }

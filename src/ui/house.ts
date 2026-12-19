@@ -38,6 +38,7 @@ import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
 import { isOpenFatura } from '../core/openbill.ts';
+import { closeChanges, closedOf, closeSnapshot } from '../core/close.ts';
 import { balanceCheck, cardRoom, familyFlow, salaryDay } from '../core/family.ts';
 import { areaColor, personBars, stackedColumns, targetBars } from './charts.ts';
 import { fileConnected } from './datafile.ts';
@@ -770,29 +771,12 @@ const fold = (title: string, sub: string, html: string) =>
 export function renderClose(host: HouseHost): string {
   const data = host.data();
   const month = host.month();
-  const head = `<div class="page-head"><div><h1>Fechamento${month ? ` de ${monthLabel(month)}` : ''}</h1><div class="meta">Uma olhada no fim do mês: o que cada área gastou contra o que foi separado, para onde vai a sobra e o que ainda falta conferir.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  const house = houseOf(data);
+  const head = `<div class="page-head"><div><h1>Fechamento${month ? ` de ${monthLabel(month)}` : ''}</h1><div class="meta">No fim do mês: confira o que falta, veja o que cada área gastou contra o que foi separado, decida a sobra e feche. O mês fechado guarda os números daquele dia.</div></div>${month ? host.monthPicker() : ''}</div>`;
   if (!month) return `${head}<div class="stack"><section class="card"><p class="muted">Importe as faturas e extratos ou anote os gastos para fechar um mês.</p></section></div>`;
   const rl = rules(data);
   const sv = splitView(data, month, rl);
-  const prevSv = splitView(data, addMonths(month, -1), rl);
   const p = planView(data, month, today(), rl);
-  const areaLines = sv.lines.filter((l) => l.area && (l.pct || l.real));
-  const spent = sum(areaLines.map((l) => l.real ?? 0));
-  const planned = sum(areaLines.map((l) => (l.pct ? l.total : 0)));
-  const save = sv.lines.find((l) => l.id === 'guardar');
-  const rows = areaLines
-    .map((l) => {
-      const real = l.real ?? 0;
-      const left = l.pct ? l.total - real : undefined;
-      const prev = prevSv.lines.find((x) => x.id === l.id)?.real;
-      const trend = prev !== undefined && prev > 0 ? (real > prev * 1.1 ? `<span class="lvl-text lvl-warn small">▲ ${brl(real - prev)}</span>` : real < prev * 0.9 ? `<span class="lvl-text lvl-good small">▼ ${brl(prev - real)}</span>` : '<span class="muted small">igual</span>') : '';
-      return `<tr><td><b><span class="dot" style="background:${areaColor(houseOf(data).areas, l.id)}"></span> ${esc(l.name)}</b></td><td class="num right">${l.pct ? brl(l.total) : '—'}</td><td class="num right">${brl(real)}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', `${left >= 0 ? 'sobrou' : 'passou'} ${brl(Math.abs(left))}`) : '—'}</td><td class="num right">${prev !== undefined ? `${brl(prev)} ${trend}` : '—'}</td></tr>`;
-    })
-    .join('');
-  const table = areaLines.length
-    ? `<div class="table-wrap"><table class="data close-areas"><thead><tr><th>Área</th><th class="right">Separado</th><th class="right">Gastou</th><th class="right">Resultado</th><th class="right" data-label="${esc(monthLabel(addMonths(month, -1)))}">Mês anterior</th></tr></thead><tbody>${rows}</tbody>
-      <tfoot><tr><td><b>Total</b></td><td class="num right">${brl(planned)}</td><td class="num right"><b>${brl(spent)}</b></td><td class="num right">${badge(planned - spent >= 0 ? 'good' : 'bad', `${planned - spent >= 0 ? 'sobrou' : 'passou'} ${brl(Math.abs(planned - spent))}`)}</td><td></td></tr></tfoot></table></div>`
-    : '<p class="muted">Sem % nas áreas ainda: defina na Divisão do salário.</p>';
   // o que falta conferir antes de dar o mês por fechado
   const checks: string[] = [];
   const hasFatura = data.statements.some((s) => s.kind === 'fatura' && s.period === month && s.source !== 'manual');
@@ -806,19 +790,72 @@ export function renderClose(host: HouseHost): string {
   if (steps.length) checks.push(`Dia do salário: ${steps.map((x) => esc(x.label)).join(', ')} ainda sem marcar.`);
   const unc = hasPeriod(data, month) ? monthView(data, month, rl).unclassified : 0;
   if (unc) checks.push(`${brl(unc)} em lançamentos sem categoria: entram em ${esc(BUFFER_NAME)}. <button class="btn small" data-action="tab" data-value="transacoes">Classificar</button>`);
-  const checksHtml = checks.length
-    ? `<ul class="close-checks">${checks.map((c) => `<li>${c}</li>`).join('')}</ul>`
-    : '<p class="hj-ok">Tudo conferido: o mês pode ser dado por fechado.</p>';
+
+  const live = closeSnapshot(data, month, today(), rl, checks.length);
+  const closed = closedOf(data, month);
+  const shown = closed ?? live;
+  const prevMonth = addMonths(month, -1);
+  const prev = closedOf(data, prevMonth) ?? (hasPeriod(data, prevMonth) ? closeSnapshot(data, prevMonth, today(), rl) : undefined);
+  const rows = shown.areas
+    .map((l) => {
+      const real = l.real;
+      const left = l.planned ? l.planned - real : undefined;
+      const pv = prev?.areas.find((x) => x.id === l.id)?.real;
+      const trend = pv !== undefined && pv > 0 ? (real > pv * 1.1 ? `<span class="lvl-text lvl-warn small">▲ ${brl(real - pv)}</span>` : real < pv * 0.9 ? `<span class="lvl-text lvl-good small">▼ ${brl(pv - real)}</span>` : '<span class="muted small">igual</span>') : '';
+      return `<tr><td><b><span class="dot" style="background:${areaColor(house.areas, l.id)}"></span> ${esc(l.name)}</b></td><td class="num right">${l.planned ? brl(l.planned) : '—'}</td><td class="num right">${brl(real)}</td><td class="num right">${left !== undefined ? badge(left >= 0 ? 'good' : 'bad', `${left >= 0 ? 'sobrou' : 'passou'} ${brl(Math.abs(left))}`) : '—'}</td><td class="num right">${pv !== undefined ? `${brl(pv)} ${trend}` : '—'}</td></tr>`;
+    })
+    .join('');
+  const table = shown.areas.length
+    ? `<div class="table-wrap"><table class="data close-areas"><thead><tr><th>Área</th><th class="right">Separado</th><th class="right">Gastou</th><th class="right">Resultado</th><th class="right" data-label="${esc(monthLabel(prevMonth))}">Mês anterior</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td class="num right">${brl(shown.planned)}</td><td class="num right"><b>${brl(shown.spent)}</b></td><td class="num right">${badge(shown.planned - shown.spent >= 0 ? 'good' : 'bad', `${shown.planned - shown.spent >= 0 ? 'sobrou' : 'passou'} ${brl(Math.abs(shown.planned - shown.spent))}`)}</td><td></td></tr></tfoot></table></div>`
+    : '<p class="muted">Sem % nas áreas ainda: defina na Divisão do salário.</p>';
   const next = addMonths(month, 1);
-  return `${head}<div class="stack">
-    <div class="grid kpis">
-      <div class="card kpi"><div class="kpi-label">Renda</div><div class="kpi-value num">${brl(p.income.total || sv.income)}</div><div class="kpi-sub">${p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'do mês'}</div></div>
-      <div class="card kpi"><div class="kpi-label">Gasto nas áreas</div><div class="kpi-value num">${brl(spent)}</div><div class="kpi-sub">separado ${brl(planned)}</div></div>
-      <div class="card kpi"><div class="kpi-label">${esc(SAVE_NAME)}</div><div class="kpi-value num">${brl(p.saved)}</div><div class="kpi-sub">${save?.pct ? `meta ${brl(save.total)}${p.saved >= save.total ? ' · ✓ cumprida' : ` · faltam ${brl(save.total - p.saved)}`}` : 'sem meta'}</div></div>
-    </div>
-    <section class="card"><header><h2>Cada área no mês</h2><span class="sub">separado pela % × o que foi gasto (mês da compra)</span></header>${table}${bufferBox(data, month, sv)}</section>
-    <section class="card"><header><h2>Antes de fechar</h2><span class="sub">o que ainda pode mudar os números</span></header>${checksHtml}</section>
-    <p class="note center"><button class="btn primary" data-action="goto" data-tab="plano" data-value="${next}">Planejar ${monthLabel(next)}</button></p>
+  const kpis = `<div class="grid kpis">
+      <div class="card kpi"><div class="kpi-label">Renda</div><div class="kpi-value num">${brl(shown.income)}</div><div class="kpi-sub">${!closed && p.income.pending ? `${brl(p.income.pending)} ainda previsto` : 'do mês'}</div></div>
+      <div class="card kpi"><div class="kpi-label">Gasto nas áreas</div><div class="kpi-value num">${brl(shown.spent)}</div><div class="kpi-sub">separado ${brl(shown.planned)}</div></div>
+      <div class="card kpi"><div class="kpi-label">${esc(SAVE_NAME)}</div><div class="kpi-value num">${brl(shown.saved)}</div><div class="kpi-sub">${shown.saveGoal ? `meta ${brl(shown.saveGoal)}${shown.saved >= shown.saveGoal ? ' · ✓ cumprida' : ` · faltaram ${brl(shown.saveGoal - shown.saved)}`}` : 'sem meta'}</div></div>
+    </div>`;
+  const bufName = esc(house.areas.find((a) => a.id === OTHER_AREA)?.name ?? BUFFER_NAME);
+  let body: string;
+  if (closed) {
+    const changes = closeChanges(closed, live);
+    const status = callout(
+      'good',
+      `<b>${monthLabel(month)} fechado em ${dateBR(closed.at)}.</b> Os números abaixo são os daquele dia${closed.pending ? ` (ficaram ${plural(closed.pending, 'conferência pendente', 'conferências pendentes')})` : ''}. <button class="link-btn" data-action="month-reopen" data-value="${esc(month)}">Reabrir</button>`,
+    );
+    const changed = changes.length
+      ? callout('warn', `Depois do fechamento os números mudaram (chegou documento ou lançamento novo): ${changes.map((c) => `${c.label} era ${brl(c.before)}, agora ${brl(c.after)}`).join('; ')}. <button class="btn small" data-action="month-close" data-value="${esc(month)}">Atualizar o fechamento</button>`)
+      : '';
+    const passed = closed.areas.filter((a) => a.planned && a.real > a.planned);
+    const lessons: string[] = [];
+    for (const a of passed) lessons.push(`<b>${esc(a.name)}</b> passou ${brl(a.real - a.planned)} do separado. Se for o normal, aumente a % dela na Divisão de ${monthLabel(next)}.`);
+    if (closed.saveGoal && closed.saved < closed.saveGoal) lessons.push(`O investimento ficou ${brl(closed.saveGoal - closed.saved)} abaixo da meta.`);
+    if (closed.bufferLeft !== undefined && closed.bufferLeft > 0) lessons.push(`A sobra de ${bufName} (${brl(closed.bufferLeft)}) ${closed.buffer === 'acumular' ? `soma às de ${monthLabel(next)}` : 'vai para o investimento'}.`);
+    if (!lessons.length) lessons.push('Todas as áreas ficaram dentro do separado. Pode repetir a divisão.');
+    body = `${status}${changed}${kpis}
+    <section class="card"><header><h2>Cada área no mês</h2><span class="sub">separado pela % × o que foi gasto (mês da compra)</span></header>${table}</section>
+    <section class="card"><header><h2>Para ${monthLabel(next)}</h2><span class="sub">o que este mês ensina</span></header><ul class="close-checks">${lessons.map((x) => `<li>${x}</li>`).join('')}</ul>
+      <p><button class="btn primary" data-action="goto" data-tab="plano" data-value="${next}">Planejar ${monthLabel(next)}</button></p></section>`;
+  } else {
+    const checksHtml = checks.length
+      ? `<ul class="close-checks">${checks.map((c) => `<li>${c}</li>`).join('')}</ul><p class="muted small">Dá para fechar assim mesmo: se um documento chegar depois, o app avisa e você atualiza o fechamento.</p>`
+      : '<p class="hj-ok">Tudo conferido: o mês pode ser fechado.</p>';
+    const running = month >= today().slice(0, 7);
+    body = `${kpis}
+    <section class="card"><header><h2>1. Antes de fechar</h2><span class="sub">o que ainda pode mudar os números</span></header>${checksHtml}</section>
+    <section class="card"><header><h2>2. Cada área no mês</h2><span class="sub">separado pela % × o que foi gasto (mês da compra)</span></header>${table}${bufferBox(data, month, sv)}</section>
+    <section class="card close-go"><header><h2>3. Fechar ${monthLabel(month)}</h2></header>
+      <p class="muted small">Fechar guarda os números de hoje (renda, gasto por área, investimento e o destino da sobra) para comparar com os próximos meses.${running ? ' O mês ainda não acabou: o normal é fechar nos primeiros dias do mês seguinte.' : ''}</p>
+      <p><button class="btn primary" data-action="month-close" data-value="${esc(month)}"${checks.length ? ` data-pending="${checks.length}"` : ''}>Fechar ${monthLabel(month)}</button></p></section>`;
+  }
+  const history = Object.entries(house.closed ?? {})
+    .filter(([k]) => k !== month)
+    .sort(([a], [b]) => (a < b ? 1 : -1))
+    .slice(0, 12)
+    .map(([k, c]) => `<li class="rcv-person"><button class="link-btn" data-action="goto" data-tab="fechamento" data-value="${esc(k)}">${monthLabel(k)}</button><span class="small">gasto ${brl(c.spent)} de ${brl(c.planned)} · ${badge(c.planned - c.spent >= 0 ? 'good' : 'bad', `${c.planned - c.spent >= 0 ? 'sobrou' : 'passou'} ${brl(Math.abs(c.planned - c.spent))}`)}</span></li>`)
+    .join('');
+  return `${head}<div class="stack">${body}
+    ${history ? `<section class="card"><header><h2>Meses fechados</h2></header><ul class="list">${history}</ul></section>` : ''}
   </div>`;
 }
 
@@ -1214,6 +1251,29 @@ function done(host: HouseHost, later = false): true {
 export function houseAction(action: string, el: HTMLElement, host: HouseHost): boolean {
   const data = host.data();
   switch (action) {
+    case 'month-close': {
+      const m = el.dataset.value ?? '';
+      if (!/^\d{4}-\d{2}$/.test(m)) return true;
+      const pending = Number(el.dataset.pending ?? 0);
+      if (pending && !confirm(`Ainda ${pending === 1 ? 'há 1 coisa' : `há ${pending} coisas`} para conferir. Fechar ${monthLabel(m)} assim mesmo?`)) return true;
+      const again = !!houseOf(data).closed?.[m];
+      const snap = closeSnapshot(data, m, today(), rules(data), pending);
+      (ensureHouse(data).closed ??= {})[m] = snap;
+      host.persist();
+      toast(again ? `Fechamento de ${monthLabel(m)} atualizado.` : `${monthLabel(m)} fechado. Veja abaixo o que levar para ${monthLabel(addMonths(m, 1))}.`);
+      host.rerender();
+      return true;
+    }
+    case 'month-reopen': {
+      const m = el.dataset.value ?? '';
+      const h = houseOf(data);
+      if (!h.closed?.[m] || !confirm(`Reabrir ${monthLabel(m)}? Os números guardados no fechamento são apagados e a tela volta a mostrar os de agora.`)) return true;
+      delete h.closed[m];
+      if (!Object.keys(h.closed).length) delete h.closed;
+      host.persist();
+      host.rerender();
+      return true;
+    }
     case 'onboard-hide':
       try {
         localStorage.setItem(ONBOARD_KEY, '1');

@@ -237,8 +237,8 @@ function keepCard(data: AppData, today: string): string {
 function closeCard(data: AppData, today: string): string {
   const day = Number(today.slice(8, 10));
   const period = day >= 25 ? today.slice(0, 7) : day <= 7 ? addMonths(today.slice(0, 7), -1) : '';
-  if (!period || !hasPeriod(data, period)) return '';
-  return `<section class="card hj-close"><div><b>Fechar ${monthLabel(period)}</b><div class="muted small">ver o que sobrou em cada área e decidir a sobra das despesas aleatórias</div></div><button class="btn small primary" data-action="goto" data-tab="fechamento" data-value="${period}">Fechar o mês</button></section>`;
+  if (!period || !hasPeriod(data, period) || houseOf(data).closed?.[period]) return '';
+  return `<section class="card hj-close"><div><b>Fechar ${monthLabel(period)}</b><div class="muted small">conferir o que falta, ver o que sobrou em cada área, decidir a sobra e guardar o mês</div></div><button class="btn small primary" data-action="goto" data-tab="fechamento" data-value="${period}">Fechar o mês</button></section>`;
 }
 
 /**

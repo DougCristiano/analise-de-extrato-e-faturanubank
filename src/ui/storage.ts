@@ -1,4 +1,4 @@
-import type { Allowance, AppData, Area, AreaItem, Bill, ExtraIncome, Goal, Household, IncomeSource, ManualTx, Person, ReserveEntry, Statement, TxNote } from '../core/types.ts';
+import type { Allowance, AppData, Area, AreaItem, Bill, ExtraIncome, Goal, Household, IncomeSource, ManualTx, MonthClose, Person, ReserveEntry, Statement, TxNote } from '../core/types.ts';
 import { emptyData } from '../core/analysis.ts';
 import { fixRules } from '../core/categories.ts';
 import { defaultAreas, EXTRA_INCOME, OTHER_AREA, OUT_OF_INCOME } from '../core/house.ts';
@@ -223,6 +223,33 @@ function sanitizeHouse(raw: object, people: Set<string>): Household {
       .filter((e): e is ExtraIncome => !!e && typeof e === 'object' && typeof e.id === 'string' && typeof e.person === 'string' && people.has(e.person) && isInt(e.amount) && e.amount > 0 && typeof e.period === 'string' && /^\d{4}-\d{2}$/.test(e.period) && ['dividir', 'investir', 'pessoal'].includes(e.use))
       .map((e) => ({ id: e.id.slice(0, 40), person: e.person, name: String(e.name ?? '').slice(0, 60) || 'Extra', amount: e.amount, period: e.period, use: e.use }));
     if (ex.length) out.extras = ex;
+  }
+  {
+    // meses fechados: só números inteiros (centavos) e textos curtos
+    const cl: Record<string, MonthClose> = {};
+    for (const [k, v] of Object.entries(obj(h.closed)).slice(-240)) {
+      const c = obj(v) as Record<string, unknown>;
+      if (!/^\d{4}-\d{2}$/.test(k) || typeof c.at !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.at)) continue;
+      if (![c.income, c.planned, c.spent, c.saved].every(isInt)) continue;
+      const areas = (Array.isArray(c.areas) ? c.areas : [])
+        .map((a) => obj(a) as Record<string, unknown>)
+        .filter((a) => typeof a.id === 'string' && isInt(a.planned) && isInt(a.real))
+        .slice(0, 40)
+        .map((a) => ({ id: String(a.id).slice(0, 40), name: String(a.name ?? '').slice(0, 60), planned: a.planned as number, real: a.real as number }));
+      cl[k] = {
+        at: c.at,
+        income: c.income as number,
+        planned: c.planned as number,
+        spent: c.spent as number,
+        saved: c.saved as number,
+        ...(isInt(c.saveGoal) ? { saveGoal: c.saveGoal as number } : {}),
+        areas,
+        ...(isInt(c.bufferLeft) ? { bufferLeft: c.bufferLeft as number } : {}),
+        ...(c.buffer === 'investir' || c.buffer === 'acumular' ? { buffer: c.buffer } : {}),
+        ...(isInt(c.pending) && (c.pending as number) > 0 ? { pending: Math.min(99, c.pending as number) } : {}),
+      };
+    }
+    if (Object.keys(cl).length) out.closed = cl;
   }
   if (Array.isArray(h.notBills)) {
     const nb = [...new Set(h.notBills.filter((x): x is string => typeof x === 'string' && x.length <= 200))].slice(0, 500);
