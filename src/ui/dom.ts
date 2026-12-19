@@ -14,7 +14,8 @@ export function $(sel: string, root: ParentNode = document): HTMLElement | null 
 
 let toastHost: HTMLElement | null = null;
 
-export function toast(msg: string, kind: 'ok' | 'error' | 'info' = 'ok', ms = 4200): void {
+/** Aviso que some sozinho; `action` põe um botão (ex.: Desfazer) e deixa o aviso mais tempo na tela. */
+export function toast(msg: string, kind: 'ok' | 'error' | 'info' = 'ok', ms = 4200, action?: { label: string; run: () => void }): void {
   if (!toastHost) {
     toastHost = document.createElement('div');
     toastHost.className = 'toasts';
@@ -27,8 +28,19 @@ export function toast(msg: string, kind: 'ok' | 'error' | 'info' = 'ok', ms = 42
   const el = document.createElement('div');
   el.className = `toast ${kind === 'ok' ? '' : kind}`;
   el.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn small toast-act';
+    b.textContent = action.label;
+    b.addEventListener('click', () => {
+      el.remove();
+      action.run();
+    });
+    el.append(' ', b);
+  }
   toastHost.appendChild(el);
-  setTimeout(() => el.remove(), kind === 'error' ? ms * 2 : ms);
+  setTimeout(() => el.remove(), kind === 'error' ? ms * 2 : action ? Math.max(ms, 7000) : ms);
 }
 
 /** Tooltip único que segue o mouse sobre elementos com [data-tip]. */

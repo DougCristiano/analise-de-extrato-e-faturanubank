@@ -90,6 +90,8 @@ ze delivery => Restaurantes e delivery
 zedelivery => Restaurantes e delivery
 ~mc ?donald|burger king|\\bbk\\b|subway|habib|outback|starbucks|giraffas|spoleto|coco bambu|madero|china in box|popeyes|\\bkfc\\b|jeronimo|bob'?s\\b|domino|pizza hut => Restaurantes e delivery
 ~restaurante|lanchonete|pizzaria|pizza|churrascaria|sushi|temaki|hamburgueria|burger|\\blanches?\\b|\\bacai\\b|cafeteria|\\bcafe\\b|sorveteria|padaria|panificadora|confeitaria|doceria|pastelaria|\\bbar\\b|boteco|cervejaria|choperia|espetinho|marmita|quentinha|\\bbistro\\b|hot ?dog|\\bpasteis\\b|\\bpastel\\b|empanada|gelato|\\bsucos?\\b|\\bbufe\\b|buffet|refeic|batatas?\\b|cantina|\\bfoods?\\b => Restaurantes e delivery
+# pão sozinho (anotado à mão) é mercado; padaria continua acima
+~\\bpao\\b|\\bpaes\\b => Mercado
 
 # --- Mercado ---
 ~supermercado|supermarket|\\bbebidas\\b => Mercado

@@ -92,7 +92,8 @@ if (!vaultDetect() && shouldSetup(data)) {
   // configuração deixada no meio: volta ao passo em que parou
   tab = 'setup';
 }
-let monthSel: string | undefined = prefs.month;
+// cada vez que o app abre, começa no mês de hoje (o mesmo do Hoje); o mês escolhido vale durante o uso
+let monthSel: string | undefined = undefined;
 let histKind: DocKind = 'fatura';
 let rulesDraft: string | null = null;
 const filters = { q: '', cat: '', holder: '', type: '', tag: '', person: '', scope: '', inst: false, sub: false, unc: false };

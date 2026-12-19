@@ -54,7 +54,7 @@ function heroCard(data: AppData, today: string): string {
             const left = p.budget - p.used;
             return `<li><span class="hj-pname">${esc(p.name)} · ${left < 0 ? 'passou' : 'ainda pode'}</span><span class="num ${left < 0 ? 'lvl-text lvl-bad' : ''}">${brl(Math.abs(left))}</span></li>`;
           })
-          .join('')}</ul>`
+          .join('')}</ul><p class="muted small">O de cada um é o pessoal dele; as compras da casa no cartão saem só do total.</p>`
       : '';
     const fresh = c.partial
       ? `<p class="hj-note">${c.until ? `Fatura importada com compras até ${dateShort(c.until)}.` : 'A fatura deste mês ainda não foi importada.'} ${c.noted ? 'O que você anota no cartão já entra aqui.' : 'Anote as compras no cartão (botão “Cartão” abaixo) para o número ficar certo até a fatura chegar.'} <button class="link-btn" data-action="import">Importar a fatura aberta</button></p>`
@@ -200,7 +200,7 @@ function paceCard(data: AppData, today: string): string {
     <div class="hj-legend"><span><i class="lg-real"></i>${monthLabel(month)}</span><span><i class="lg-est"></i>previsão</span>${prevPts.length ? `<span><i class="lg-prev"></i>${prevMonth}</span>` : ''}</div>`;
   const gap = pc.dataDay < pc.todayDay ? `<p class="muted small">${pc.dataDay ? `Os documentos vão até o dia ${pc.dataDay}: daí em diante é estimativa (o que você anotou já entra).` : `Os documentos ainda não têm ${monthLabel(month)}: a linha é estimativa (o que você anotou já entra).`} Importe a fatura aberta e o extrato, ou anote os gastos, para a linha ficar real.</p>` : '';
   return `<section class="card hj-pace"><header><h2>Ritmo do mês</h2><span class="sub">gastos do dia a dia, sem as contas</span></header>
-    <div class="pc-tomorrow"><div class="pc-k">Amanhã, ${wd}</div><div class="pc-v num">~ ${brl(pc.tomorrow.value)}</div><div class="muted small">o que vocês costumam gastar numa ${wd}</div>
+    <div class="pc-tomorrow"><div class="pc-k">Amanhã, ${wd}</div><div class="pc-v num">~ ${brl(pc.tomorrow.value)}</div><div class="muted small">o que vocês costumam gastar ${/^(sábado|domingo)$/i.test(wd) ? 'num' : 'numa'} ${wd}</div>
     ${dueTomorrow.length ? `<div class="pc-due small">+ vence amanhã: ${dueTomorrow.map((b) => `${esc(b.name)} <b class="num">${brl(b.value)}</b>`).join(' · ')}</div>` : ''}</div>
     <ul class="pc-facts">
       <li><span>No ritmo de agora, o dia a dia de ${monthLabel(month)} fecha em</span><b class="num">~ ${brl(pc.projected)}</b></li>
@@ -288,7 +288,7 @@ function askCard(data: AppData, today: string): string {
   return `<section class="card hj-ask"><header><h2>Uma pergunta rápida</h2>${more}</header>
     <p class="ask-q"><b>${esc(b.name)}</b> aparece todo mês (<span class="num">${brl(b.amount)}</span>, perto do dia ${b.day}${b.card ? ', no cartão' : ''}). É uma conta fixa da casa?</p>
     <p class="muted small">Virando conta, ela entra no previsto de todo mês e fica “paga” sozinha quando aparecer.</p>
-    <div class="ask-actions"><button class="btn small primary" data-action="bill-from" data-key="${esc(b.key)}" data-name="${esc(b.name)}" data-amount="${b.amount}" data-day="${b.day}"${b.card ? ' data-card="1"' : ''}>Sim, é conta fixa</button><button class="btn small" data-action="not-bill" data-key="${esc(b.key)}">Não é</button><button class="btn small ghost" data-action="ask-later">Agora não</button></div>
+    <div class="ask-actions"><button class="btn small primary" data-action="bill-from" data-key="${esc(b.key)}" data-name="${esc(b.name)}" data-amount="${b.amount}" data-day="${b.day}"${b.card ? ' data-card="1"' : ''}>Sim, é conta fixa</button><button class="btn small" data-action="not-bill" data-key="${esc(b.key)}">Não é</button>${billQs.length > 2 ? `<button class="btn small ghost" data-action="tab" data-value="contas">Ver as ${billQs.length} de uma vez</button>` : ''}<button class="btn small ghost" data-action="ask-later">Agora não</button></div>
   </section>`;
 }
 

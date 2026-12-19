@@ -694,6 +694,8 @@ details.how[open] > summary { margin-bottom: 6px; }
   table.stack-mobile input[type='text'], table.stack-mobile select, table.stack-mobile input[type='month'] { width: 100%; max-width: 100%; }
   table.stack-mobile .row-actions { flex-wrap: wrap; }
   table.stack-mobile td.right:last-child:has(.btn.danger) { grid-column: 1 / -1; }
+  table.stack-mobile td { white-space: normal; overflow-wrap: anywhere; }
+  table.stack-mobile td .lvl-text, table.stack-mobile td > .muted.small { display: block; }
   .table-wrap:has(> table.stack-mobile)::before { display: none !important; }
   .goal-form label.check { align-self: center; }
 }
@@ -1137,3 +1139,4 @@ table.house-split td:first-child label.check { display: flex; margin-top: 3px; f
 .hj-ask { border-color: var(--accent); }
 .hj-ask .ask-q { font-size: 15px; margin: 0 0 4px; }
 .hj-ask .ask-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.toast .toast-act { margin-left: 8px; pointer-events: auto; }

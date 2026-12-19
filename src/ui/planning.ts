@@ -184,7 +184,10 @@ function readEntry(host: PlanHost): ManualTx | string {
     const date = val('q-date');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Informe a data.';
     const income = val('q-kind') === 'entrada';
-    q = { amount: income ? -amount : amount, desc: val('q-desc').trim() || (income ? 'Entrada' : 'Gasto'), date, category: income ? INCOME_CAT : val('q-cat') || UNCLASSIFIED, method: val('q-method') || undefined };
+    const desc = val('q-desc').trim() || (income ? 'Entrada' : 'Gasto');
+    // sem categoria escolhida: a mesma de quando se digita na caixa rápida ("uber" → Transporte)
+    const auto = () => (val('q-desc').trim() ? categorize(manualToTx({ id: '', date, desc, amount, category: '', createdAt: '' }), ctxOf(data)) : UNCLASSIFIED);
+    q = { amount: income ? -amount : amount, desc, date, category: income ? INCOME_CAT : (val('q-cat') && val('q-cat') !== UNCLASSIFIED ? val('q-cat') : auto()), method: val('q-method') || undefined };
   } else {
     q = parseQuick(ui.draft, today(), ctxOf(data));
     if (!q) return 'Falta o valor — por exemplo “35,90 padaria”.';
@@ -213,7 +216,8 @@ function addEntry(host: PlanHost): void {
   ui.draft = '';
   host.persist();
   const matched = effectiveNotes(data).matches.get(m.id);
-  toast(matched ? `${m.desc}: já estava na fatura/extrato — juntei os dois para não contar duas vezes.` : `Anotado: ${m.desc}, ${brl(Math.abs(m.amount))} em ${dateBR(m.date)}.`);
+  const closed = houseOf(data).closed?.[periodOf(m.date)] ? ` ${monthLabel(periodOf(m.date))} já está fechado: em Fechar o mês dá para atualizar o fechamento.` : '';
+  toast(`${matched ? `${m.desc}: já estava na fatura/extrato — juntei os dois para não contar duas vezes.` : `Anotado: ${m.desc}, ${brl(Math.abs(m.amount))} em ${dateBR(m.date)}.`}${closed}`, closed ? 'info' : 'ok', closed ? 7000 : 4200);
   host.setMonth(periodOf(m.date));
   host.rerender();
   document.getElementById('q-text')?.focus();
@@ -273,7 +277,7 @@ function entryRow(data: AppData, m: ManualTx, cats: string[], matchedTo: string 
     <td><div class="desc">${esc(m.desc)}</div>${badges.length ? `<div class="tags">${badges.join('')}</div>` : ''}</td>
     <td>${cat}</td>
     <td class="right"><div class="row-actions">${actions}</div></td>
-    <td class="num ${m.amount < 0 ? 'neg' : ''}">${brl(m.amount)}</td>
+    <td class="num ${m.amount < 0 ? 'neg' : ''}">${m.amount < 0 ? `+${brl(-m.amount)}` : brl(m.amount)}</td>
   </tr>`;
 }
 

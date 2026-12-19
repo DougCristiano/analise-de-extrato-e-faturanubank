@@ -841,7 +841,8 @@ export function renderClose(host: HouseHost): string {
       ? `<ul class="close-checks">${checks.map((c) => `<li>${c}</li>`).join('')}</ul><p class="muted small">Dá para fechar assim mesmo: se um documento chegar depois, o app avisa e você atualiza o fechamento.</p>`
       : '<p class="hj-ok">Tudo conferido: o mês pode ser fechado.</p>';
     const running = month >= today().slice(0, 7);
-    body = `${kpis}
+    const partial = (data.statements.some((s) => s.kind === 'fatura') && !hasFatura) || (data.statements.some((s) => s.kind === 'extrato') && !hasExtrato);
+    body = `${partial ? callout('warn', `Sem todos os documentos de ${monthLabel(month)}, o gasto abaixo é só o que já foi importado ou anotado: o “sobrou” fica maior do que o real.`) : ''}${kpis}
     <section class="card"><header><h2>1. Antes de fechar</h2><span class="sub">o que ainda pode mudar os números</span></header>${checksHtml}</section>
     <section class="card"><header><h2>2. Cada área no mês</h2><span class="sub">separado pela % × o que foi gasto (mês da compra)</span></header>${table}${bufferBox(data, month, sv)}</section>
     <section class="card close-go"><header><h2>3. Fechar ${monthLabel(month)}</h2></header>
@@ -865,6 +866,9 @@ export function renderFamilyMoney(host: HouseHost): string {
   const month = host.month();
   const head = `<div class="page-head"><div><h1>Entradas e saídas da conta</h1><div class="meta">O extrato da conta da casa: quem colocou dinheiro, para onde saiu e se o saldo cobre a fatura e as contas. Quanto precisa ficar no saldo hoje está no card Saldo família, no Hoje.</div></div>${month ? host.monthPicker() : ''}</div>`;
   const card = month ? familyCard(data, month) : '';
+  const hasExtrato = !!month && data.statements.some((s) => s.kind === 'extrato' && s.period === month && s.source !== 'manual');
+  if (!card && hasExtrato)
+    return `${head}<div class="stack"><section class="card"><p>O extrato de ${monthLabel(month!)} não mostra dinheiro entrando de pessoas da casa nem saindo para elas.</p><p class="muted">Para o app reconhecer, cada pessoa precisa estar com o nome como aparece no banco, e o extrato precisa ser marcado como da conta da casa. <button class="btn small" data-action="tab" data-value="familia">Conferir em Família</button></p></section></div>`;
   return `${head}<div class="stack">${card || `<section class="card"><p class="muted">Importe o extrato da conta da casa (OFX ou PDF do Nubank) para ver quem colocou dinheiro no saldo e para onde ele saiu.</p><p><button class="btn primary" data-action="import">Importar extrato</button></p></section>`}</div>`;
 }
 
@@ -1456,9 +1460,24 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       const house = ensureHouse(data);
       const row = ((house.billPaid ??= {})[month] ??= {});
       const id = el.dataset.key!;
+      const before = id in row ? row[id] : undefined;
       if (el.dataset.value === 'auto') delete row[id];
       else row[id] = el.dataset.value === 'yes';
       if (!Object.keys(row).length) delete house.billPaid![month];
+      if (el.dataset.value === 'yes') {
+        const name = el.closest('li, tr')?.querySelector('b')?.textContent?.trim();
+        toast(`${name ? `${name}: ` : ''}marcada como paga.`, 'ok', 7000, {
+          label: 'Desfazer',
+          run: () => {
+            const r = ((ensureHouse(data).billPaid ??= {})[month] ??= {});
+            if (before === undefined) delete r[id];
+            else r[id] = before;
+            if (!Object.keys(r).length) delete ensureHouse(data).billPaid![month];
+            host.persist();
+            host.rerender();
+          },
+        });
+      }
       return done(host);
     }
     case 'allow-add': {

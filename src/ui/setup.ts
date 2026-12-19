@@ -137,7 +137,7 @@ function stepIncome(data: AppData): string {
           <input type="text" class="si-amount num" inputmode="decimal" value="${money(amount)}" placeholder="valor por mês" aria-label="Valor por mês">
           ${whenSelect('class="si-day"', day, rule, 'Quando cai', 'quando cai')}
         </div>`;
-        return `<h3>${esc(p.name)}</h3>${inc.map((x) => row(x.id, x.name, x.amount, x.day, x.dayRule)).join('')}${!inc.length || ui.incAdd === p.id ? row('', inc.length ? '' : 'Salário', undefined, undefined) : ''}
+        return `<h3>${esc(p.name)}</h3>${inc.map((x) => row(x.id, x.name, x.amount, x.day, x.dayRule)).join('')}${!inc.length || ui.incAdd === p.id ? row('', '', undefined, undefined) : ''}
           <button class="btn small" data-action="setup-inc-add" data-value="${esc(p.id)}">+ Outra renda de ${esc(p.name)}</button>`;
       })
       .join('')}
@@ -469,7 +469,8 @@ function saveHave(data: AppData): boolean {
     const t = newTrack(`t:${Date.now().toString(36)}`, 'pets', undefined, val('setup-pets-tab') || 'Pets');
     const names = [...new Set(val('setup-pets-names').split(',').map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
     if (names.length) t.members = names;
-    t.created = thisMonth();
+    // começa no mês mais antigo importado: os gastos de pet que já estão nos documentos aparecem na aba
+    t.created = [thisMonth(), ...data.statements.map((x) => x.period)].sort()[0];
     (data.tracks ??= []).push(t);
   }
   if (ui.car === 'nao' && !(data.cars ?? []).length) {
@@ -539,6 +540,13 @@ function markDone(): void {
 }
 
 function finish(host: SetupHost): void {
+  // documentos sem dono: são da pessoa dona do cartão e da conta da casa (dá para trocar em Família)
+  const data = host.data();
+  const ha = houseOf(data).houseAccounts ?? [];
+  if (ha.length === 1 && data.statements.length) {
+    const owners = (data.owners ??= {});
+    for (const st of data.statements) if (!owners[st.id] && st.source !== 'manual') owners[st.id] = ha[0];
+  }
   markDone();
   ui.step = 0;
   host.persist();
@@ -546,25 +554,29 @@ function finish(host: SetupHost): void {
 }
 
 /** Digitou o nome de uma pessoa nova: a linha de renda dela já aparece. */
+let personTimer: ReturnType<typeof setTimeout> | undefined;
 export function setupChange(action: string, el: HTMLElement, host: SetupHost): boolean {
   if (action !== 'setup-person-new') return false;
   if (!(el as HTMLInputElement).value.trim()) return true;
-  // espera o foco chegar ao próximo lugar: digitando em outro campo, não redesenha (não perde o que está sendo digitado)
-  setTimeout(() => {
+  // espera o foco chegar ao próximo lugar: digitando em outro campo, não redesenha (não perde o que está sendo digitado);
+  // tocando num botão do assistente, o botão cuida de salvar (o toque não se perde num redesenho no meio)
+  clearTimeout(personTimer);
+  personTimer = setTimeout(() => {
     const f = document.activeElement as HTMLElement | null;
-    if (f && f !== el && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName)) return;
+    if (f && f !== el && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(f.tagName)) return; // um botão cuida de salvar e redesenhar
     const data = host.data();
     savePeople(data);
     if (!saveIncome(data)) return;
     host.persist();
     ui.extraPeople = 0;
     host.rerender();
-  }, 0);
+  }, 300);
   return true;
 }
 
 export function setupAction(action: string, el: HTMLElement, host: SetupHost): boolean {
   if (!action.startsWith('setup-')) return false;
+  clearTimeout(personTimer);
   const data = host.data();
   const v = el.dataset.value ?? '';
   switch (action) {
