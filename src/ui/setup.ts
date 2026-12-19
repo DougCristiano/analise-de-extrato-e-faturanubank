@@ -27,7 +27,7 @@ const STEPS = ['Pessoas e renda', 'Metas por área', 'Contas fixas', 'Documentos
 const STEP_KEY = 'raiox:config:passo';
 const PETS_CAT = 'Pets e veterinário';
 
-const ui = { step: 0, extraPeople: 0, extraBills: 2, car: '' as '' | 'sim' | 'nao', pets: '' as '' | 'sim' | 'nao', kids: '' as '' | 'sim' | 'nao' };
+const ui = { step: 0, incAdd: '', draft: {} as Record<string, string>, extraPeople: 0, extraBills: 2, car: '' as '' | 'sim' | 'nao', pets: '' as '' | 'sim' | 'nao', kids: '' as '' | 'sim' | 'nao' };
 
 const BILL_PRESETS: { name: string; day?: number; ph: string; range?: boolean; kids?: boolean; variable?: boolean }[] = [
   { name: 'Aluguel', ph: '1.800,00' },
@@ -97,6 +97,8 @@ export function resetSetup(): void {
 
 export function startSetup(): void {
   ui.step = 0;
+  ui.incAdd = '';
+  ui.draft = {};
   ui.extraPeople = 0;
   ui.extraBills = 2;
 }
@@ -113,7 +115,7 @@ function stepPeople(data: AppData): string {
   const people = data.people ?? [];
   const rows = [
     ...people.map((p, i) => `<div class="setup-row"><input type="text" class="setup-person" data-id="${esc(p.id)}" value="${esc(p.name)}" maxlength="60" aria-label="Pessoa ${i + 1}"><button class="btn small" data-action="setup-person-del" data-value="${esc(p.id)}" aria-label="Remover ${esc(p.name)}">×</button></div>`),
-    ...Array.from({ length: Math.max(people.length ? 0 : 2, ui.extraPeople) }, (_, i) => `<div class="setup-row"><input type="text" class="setup-person" value="" maxlength="60" placeholder="${people.length + i === 0 ? 'seu nome' : 'nome'}" aria-label="Nova pessoa"></div>`),
+    ...Array.from({ length: Math.max(people.length ? 0 : 2, ui.extraPeople) }, (_, i) => `<div class="setup-row"><input type="text" class="setup-person" value="" maxlength="60" placeholder="${people.length + i === 0 ? 'seu nome' : 'nome'}" aria-label="Nova pessoa" data-action="setup-person-new"></div>`),
   ];
   return `<h2>Quem mora na casa?</h2>
     <p class="muted">Quem ganha ou gasta: você, cônjuge, filhos que têm cartão ou mesada. Os outros dá para pôr depois.</p>
@@ -135,7 +137,7 @@ function stepIncome(data: AppData): string {
           <input type="text" class="si-amount num" inputmode="decimal" value="${money(amount)}" placeholder="valor por mês" aria-label="Valor por mês">
           ${whenSelect('class="si-day"', day, rule, 'Quando cai', 'quando cai')}
         </div>`;
-        return `<h3>${esc(p.name)}</h3>${inc.map((x) => row(x.id, x.name, x.amount, x.day, x.dayRule)).join('')}${row('', inc.length ? '' : 'Salário', undefined, undefined)}
+        return `<h3>${esc(p.name)}</h3>${inc.map((x) => row(x.id, x.name, x.amount, x.day, x.dayRule)).join('')}${!inc.length || ui.incAdd === p.id ? row('', inc.length ? '' : 'Salário', undefined, undefined) : ''}
           <button class="btn small" data-action="setup-inc-add" data-value="${esc(p.id)}">+ Outra renda de ${esc(p.name)}</button>`;
       })
       .join('')}
@@ -224,17 +226,17 @@ function stepHave(data: AppData): string {
   const carForm = car
     ? `<p class="muted">Já cadastrado: <b>${esc(car.name)}</b>. Os detalhes ficam em Meu carro.</p>`
     : `<div class="filters exp-filters">
-        <label class="field"><span>Apelido</span><input type="text" id="setup-car-name" value="Meu carro" maxlength="60"></label>
-        <label class="field"><span>Parcela do financiamento (R$, se houver)</span><input type="text" id="setup-car-loan" inputmode="decimal" placeholder="0,00"></label>
-        <label class="field"><span>Número de parcelas</span><input type="number" id="setup-car-count" min="1" max="120" placeholder="ex.: 48"></label>
-        <label class="field"><span>Vencimento da 1ª parcela</span><input type="date" id="setup-car-first"></label>
-        <label class="field"><span>Como a parcela aparece no extrato (opcional)</span><input type="text" id="setup-car-match" placeholder="ex.: banco volkswagen" maxlength="80"></label>
+        <label class="field"><span>Apelido</span><input type="text" id="setup-car-name" value="${esc(ui.draft['setup-car-name'] ?? 'Meu carro')}" maxlength="60"></label>
+        <label class="field"><span>Parcela do financiamento (R$, se houver)</span><input type="text" id="setup-car-loan" value="${esc(ui.draft['setup-car-loan'] ?? '')}" inputmode="decimal" placeholder="0,00"></label>
+        <label class="field"><span>Número de parcelas</span><input type="number" id="setup-car-count" value="${esc(ui.draft['setup-car-count'] ?? '')}" min="1" max="120" placeholder="ex.: 48"></label>
+        <label class="field"><span>Vencimento da 1ª parcela</span><input type="date" id="setup-car-first" value="${esc(ui.draft['setup-car-first'] ?? '')}"></label>
+        <label class="field"><span>Como a parcela aparece no extrato (opcional)</span><input type="text" id="setup-car-match" value="${esc(ui.draft['setup-car-match'] ?? '')}" placeholder="ex.: banco volkswagen" maxlength="80"></label>
       </div>`;
   const petsForm = pets
     ? `<p class="muted">Já existe a aba <b>${esc(pets.name)}</b>${pets.members?.length ? ` (${pets.members.map(esc).join(', ')})` : ''}.</p>`
     : `<div class="filters exp-filters">
-        <label class="field"><span>Nomes (separe por vírgula)</span><input type="text" id="setup-pets-names" placeholder="ex.: Thor, Mel" maxlength="200"></label>
-        <label class="field"><span>Nome da aba</span><input type="text" id="setup-pets-tab" value="Pets" maxlength="60"></label>
+        <label class="field"><span>Nomes (separe por vírgula)</span><input type="text" id="setup-pets-names" value="${esc(ui.draft['setup-pets-names'] ?? '')}" placeholder="ex.: Thor, Mel" maxlength="200"></label>
+        <label class="field"><span>Nome da aba</span><input type="text" id="setup-pets-tab" value="${esc(ui.draft['setup-pets-tab'] ?? 'Pets')}" maxlength="60"></label>
       </div><p class="note">Os gastos de pet entram sozinhos (ração, banho, veterinário…). Para separar por animal, depois, na aba, escolha “De quem” em cada custo.</p>`;
   const open = !!(ui.car || ui.pets || ui.kids);
   return `<details class="how setup-have"${open ? ' open' : ''}><summary>Vocês têm carro ou animais? <span class="muted small">(opcional: cria a tela de cada um)</span></summary>
@@ -543,6 +545,24 @@ function finish(host: SetupHost): void {
   host.go('hoje');
 }
 
+/** Digitou o nome de uma pessoa nova: a linha de renda dela já aparece. */
+export function setupChange(action: string, el: HTMLElement, host: SetupHost): boolean {
+  if (action !== 'setup-person-new') return false;
+  if (!(el as HTMLInputElement).value.trim()) return true;
+  // espera o foco chegar ao próximo lugar: digitando em outro campo, não redesenha (não perde o que está sendo digitado)
+  setTimeout(() => {
+    const f = document.activeElement as HTMLElement | null;
+    if (f && f !== el && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName)) return;
+    const data = host.data();
+    savePeople(data);
+    if (!saveIncome(data)) return;
+    host.persist();
+    ui.extraPeople = 0;
+    host.rerender();
+  }, 0);
+  return true;
+}
+
 export function setupAction(action: string, el: HTMLElement, host: SetupHost): boolean {
   if (!action.startsWith('setup-')) return false;
   const data = host.data();
@@ -590,6 +610,7 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
       savePeople(data);
       if (!saveIncome(data)) return true;
       host.persist();
+      ui.incAdd = v;
       break;
     }
     case 'setup-person-add':
@@ -723,8 +744,10 @@ export function setupInput(el: HTMLInputElement, data: AppData): void {
 
 /** Antes de importar no meio da configuração: guarda o que já foi digitado no passo (a tela é redesenhada). */
 export function setupFlush(data: AppData): void {
-  // o último passo (carro, animais) só grava ao terminar: importar no meio não cria nada pela metade
+  // o último passo (carro, animais) só grava ao terminar: importar no meio não cria nada pela metade,
+  // mas o que foi digitado fica guardado para a tela redesenhada
   if (ui.step < STEPS.length - 1) SAVERS[ui.step](data);
+  else for (const x of all('.setup-more input')) if (x.id) ui.draft[x.id] = x.value;
 }
 
 /** Importou no 1º passo sem ninguém cadastrado: a configuração fica para depois e o app vai para o painel. */

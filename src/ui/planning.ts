@@ -205,6 +205,11 @@ function addEntry(host: PlanHost): void {
   (data.manual ??= []).push(m);
   const who = document.getElementById('q-amount') ? '' : quickPrefs(data).person;
   if (who && m.amount > 0) ((data.notes ??= {})[m.id] ??= {}).person = who;
+  // a pessoa volta para "Da casa" depois de cada anotação (o próximo gasto não vai para a pessoa errada); onde pagou fica
+  if (who) {
+    ui.person = '';
+    saveQuickPrefs();
+  }
   ui.draft = '';
   host.persist();
   const matched = effectiveNotes(data).matches.get(m.id);

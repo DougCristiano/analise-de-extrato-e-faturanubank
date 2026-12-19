@@ -2,6 +2,9 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- Correções dos testes de configuração e de uso diário: digitar o nome de uma nova pessoa já mostra a renda dela; “+ Outra renda” abre linha só para quem foi clicado; os nomes dos animais não se perdem ao importar no último passo; Ajustes abre em Família, não no assistente.
+- Entrada anotada à mão (“+500 bônus”) já conta como renda extra e aparece nos últimos lançamentos. Depois de cada anotação, “de quem é” volta para “Da casa”.
+- Mês e Anotar abrem no mês de hoje. Conta que vem no cartão sai de “Contas que vencem logo” (é paga com a fatura). A pergunta rápida mostra só o nome de quem mandou o dinheiro (sem CPF e conta) e tem “Agora não”. A previsão do Ritmo do mês diz que é só o dia a dia e explica a diferença para Próximos meses. A Divisão explica o que é “Depositar”.
 - **Configuração inicial mais curta**: no passo 1 o app pergunta de quem é o cartão da casa e onde cada pessoa gasta o dinheiro pessoal (no cartão da casa ou por Pix/débito). As metas por área ficaram só com a %; “quais áreas cada um gasta por conta própria” virou uma pergunta opcional. Cada conta fixa tem um único campo “Como paga” e luz, água e gás ficam como “varia” sozinhos. Carro e animais foram para o último passo, e o fim leva direto ao Hoje.
 - **Uma pergunta rápida** no Hoje: uma pergunta por vez para ensinar o app (de quem é uma entrada no extrato, se um gasto que se repete é conta fixa), com “Sim” e “Não é”, que não volta a perguntar.
 - **Divisão** com só dois números no topo (Depositar e Livre); contas e cartão continuam nas seções abaixo.

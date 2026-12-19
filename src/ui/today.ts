@@ -87,7 +87,7 @@ function billsCard(data: AppData, today: string): string {
   const b = billsView(data, month, today, rules);
   const items: { name: string; value: number; due?: string; late: boolean; mark?: string }[] = [];
   for (const r of b.rows) {
-    if (r.state === 'paga') continue;
+    if (r.state === 'paga' || r.bill.onCard) continue; // a que vem no cartão é paga junto com a fatura
     const due = r.dueDate;
     const days = due ? daysBetween(today, due) : undefined;
     if (r.state !== 'atrasada' && days !== undefined && days > 10) continue;
@@ -145,13 +145,13 @@ function recentCard(data: AppData, today: string): string {
   const seen = new Set<string>();
   const txs = periods
     .flatMap((p) => monthView(data, p, rules).docs.flatMap((a) => a.txs))
-    .filter((t) => t.type === 'compra' && t.amount > 0 && !t.internal && t.date <= today && !seen.has(t.id) && seen.add(t.id))
+    .filter((t) => ((t.type === 'compra' && t.amount > 0) || (t.amount < 0 && t.id.startsWith('m:'))) && !t.internal && t.date <= today && !seen.has(t.id) && seen.add(t.id))
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
     .slice(0, 7);
   const head = `<header><h2>Últimos gastos</h2><button class="btn small ghost" data-action="tab" data-value="lancamentos">Anotados</button></header>`;
   if (!txs.length) return `<section class="card hj-recent">${head}<p class="muted">Nada ainda neste mês. Anote acima ou importe a fatura aberta.</p></section>`;
   return `<section class="card hj-recent">${head}<ul class="hj-tx-list">${txs
-    .map((t) => `<li><span class="hj-tx-date small">${dateShort(t.date)}</span><span class="hj-tx-desc"><span class="ellipsis" title="${esc(t.desc)}">${esc(shortDesc(t.desc))}</span><span class="small muted">${esc(t.category)}</span></span><span class="num">${brl(t.amount)}</span></li>`)
+    .map((t) => `<li><span class="hj-tx-date small">${dateShort(t.date)}</span><span class="hj-tx-desc"><span class="ellipsis" title="${esc(t.desc)}">${esc(shortDesc(t.desc))}</span><span class="small muted">${esc(t.category)}</span></span><span class="num${t.amount < 0 ? ' good' : ''}">${t.amount < 0 ? '+' + brl(-t.amount) : brl(t.amount)}</span></li>`)
     .join('')}</ul></section>`;
 }
 
@@ -203,12 +203,12 @@ function paceCard(data: AppData, today: string): string {
     <div class="pc-tomorrow"><div class="pc-k">Amanhã, ${wd}</div><div class="pc-v num">~ ${brl(pc.tomorrow.value)}</div><div class="muted small">o que vocês costumam gastar numa ${wd}</div>
     ${dueTomorrow.length ? `<div class="pc-due small">+ vence amanhã: ${dueTomorrow.map((b) => `${esc(b.name)} <b class="num">${brl(b.value)}</b>`).join(' · ')}</div>` : ''}</div>
     <ul class="pc-facts">
-      <li><span>No ritmo de agora, ${monthLabel(month)} fecha em</span><b class="num">~ ${brl(pc.projected)}</b></li>
+      <li><span>No ritmo de agora, o dia a dia de ${monthLabel(month)} fecha em</span><b class="num">~ ${brl(pc.projected)}</b></li>
       ${pc.prevTotal !== undefined ? `<li><span>${prevMonth} fechou em</span><b class="num">${brl(pc.prevTotal)}</b></li>` : ''}
       ${perDay !== undefined ? `<li><span>Para o cartão caber no limite</span><b class="num">até ${brl(perDay)} por dia</b></li>` : ''}
     </ul>
     ${chart}${gap}
-    <details class="how"><summary>Como a previsão é feita</summary><p class="note">Conta as compras no cartão, no débito, os Pix para fora e o que foi anotado; não conta as contas cadastradas (elas aparecem no dia em que vencem), as parcelas de compras antigas nem o dinheiro que passa entre vocês. A previsão de amanhã é a média do que vocês gastaram nesse dia da semana nas últimas ${Math.min(8, Math.floor(pc.basisDays / 7))} semanas${pc.basisDays >= 28 ? '' : ' (com pouco histórico, usa a média de todos os dias)'}; a do mês soma o real até agora e essa média nos dias que faltam.</p></details>
+    <details class="how"><summary>Como a previsão é feita</summary><p class="note">Conta as compras no cartão, no débito, os Pix para fora e o que foi anotado; não conta as contas cadastradas (elas aparecem no dia em que vencem), as parcelas de compras antigas nem o dinheiro que passa entre vocês. A previsão de amanhã é a média do que vocês gastaram nesse dia da semana nas últimas ${Math.min(8, Math.floor(pc.basisDays / 7))} semanas${pc.basisDays >= 28 ? '' : ' (com pouco histórico, usa a média de todos os dias)'}; a do mês soma o real até agora e essa média nos dias que faltam (num dia sem documento, vale o maior entre o anotado e a média). Por isso é menor que a previsão de Próximos meses, que soma também contas, parcelas e fatura.</p></details>
   </section>`;
 }
 
@@ -245,7 +245,25 @@ function closeCard(data: AppData, today: string): string {
  * Uma pergunta por vez: o app aprende com o que aparece nos documentos, em vez de pedir tudo na configuração.
  * Primeiro as entradas que podem ser renda; depois os gastos que se repetem e podem virar conta.
  */
-function askCard(data: AppData): string {
+const ASK_SNOOZE = 'raiox:ask:depois';
+function askSnoozed(today: string): boolean {
+  try {
+    return localStorage.getItem(ASK_SNOOZE) === today;
+  } catch {
+    return false;
+  }
+}
+/** "Agora não": as perguntas rápidas somem até amanhã. */
+export function snoozeAsk(today: string): void {
+  try {
+    localStorage.setItem(ASK_SNOOZE, today);
+  } catch {
+    /* sem armazenamento: some só até redesenhar */
+  }
+}
+
+function askCard(data: AppData, today: string): string {
+  if (askSnoozed(today)) return '';
   const rules = parseRules(data.rulesText).rules;
   const period = monthPeriods(data).find((p) => data.statements.some((s) => s.period === p && s.source !== 'manual'));
   if (!period) return '';
@@ -260,16 +278,17 @@ function askCard(data: AppData): string {
   if (g) {
     const names = new Map((data.people ?? []).map((p) => [p.id, p.name]));
     return `<section class="card hj-ask"><header><h2>Uma pergunta rápida</h2>${more}</header>
-      <p class="ask-q">Entrou <b class="num">${brl(g.value)}</b> de <b>${esc(g.desc)}</b> (${g.txs.map((t) => dateShort(t.date)).join(', ')}). O que é?</p>
+      <p class="ask-q">Entrou <b class="num">${brl(g.value)}</b> de <b>${esc(shortDesc(g.desc))}</b> (${g.txs.map((t) => dateShort(t.date)).join(', ')}). O que é?</p>
       <p class="muted small">Respondendo uma vez, nos próximos meses o app reconhece sozinho.</p>
       <select data-action="inc-key" data-key="${esc(g.key)}" aria-label="O que é esta entrada"><option value="">escolha…</option>${house.incomes.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} de ${esc(names.get(x.person) ?? personName(data, x.person))}</option>`).join('')}<option value="${EXTRA_INCOME}">renda extra (conta na renda do mês)</option><option value="${OUT_OF_INCOME}">não é renda (reembolso, transferência…)</option></select>
+      <div class="ask-actions"><button class="btn small ghost" data-action="ask-later">Agora não</button></div>
     </section>`;
   }
   const b = billQs[0];
   return `<section class="card hj-ask"><header><h2>Uma pergunta rápida</h2>${more}</header>
     <p class="ask-q"><b>${esc(b.name)}</b> aparece todo mês (<span class="num">${brl(b.amount)}</span>, perto do dia ${b.day}${b.card ? ', no cartão' : ''}). É uma conta fixa da casa?</p>
     <p class="muted small">Virando conta, ela entra no previsto de todo mês e fica “paga” sozinha quando aparecer.</p>
-    <div class="ask-actions"><button class="btn small primary" data-action="bill-from" data-key="${esc(b.key)}" data-name="${esc(b.name)}" data-amount="${b.amount}" data-day="${b.day}"${b.card ? ' data-card="1"' : ''}>Sim, é conta fixa</button><button class="btn small" data-action="not-bill" data-key="${esc(b.key)}">Não é</button></div>
+    <div class="ask-actions"><button class="btn small primary" data-action="bill-from" data-key="${esc(b.key)}" data-name="${esc(b.name)}" data-amount="${b.amount}" data-day="${b.day}"${b.card ? ' data-card="1"' : ''}>Sim, é conta fixa</button><button class="btn small" data-action="not-bill" data-key="${esc(b.key)}">Não é</button><button class="btn small ghost" data-action="ask-later">Agora não</button></div>
   </section>`;
 }
 
@@ -287,7 +306,7 @@ export function renderToday(host: HouseHost & PlanHost, today: string): string {
     </div>
     <div class="hj-col">
       ${billsCard(data, today)}
-      ${askCard(data)}
+      ${askCard(data, today)}
       ${closeCard(data, today)}
       ${keepCard(data, today)}
       ${salaryCard(data, today)}

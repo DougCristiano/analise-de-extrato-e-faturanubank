@@ -198,8 +198,10 @@ export function houseIncome(data: AppData, period: string, m: MonthView): HouseI
     bySource.set(cands[0].id, [t]);
     others.splice(others.indexOf(t), 1);
   }
-  const confirmed = others.filter((t) => house.incomeKeys[t.key] === EXTRA_INCOME);
-  const loose = others.filter((t) => house.incomeKeys[t.key] !== EXTRA_INCOME);
+  // entrada anotada à mão ("+500 bônus") já é renda extra: quem digitou sabe o que é
+  const isExtra = (t: TxView) => house.incomeKeys[t.key] === EXTRA_INCOME || (!house.incomeKeys[t.key] && t.id.startsWith('m:'));
+  const confirmed = others.filter(isExtra);
+  const loose = others.filter((t) => !isExtra(t));
   const typed = house.received[period] ?? {};
   const rows: IncomeRow[] = house.incomes.map((source) => {
     const txs = bySource.get(source.id) ?? [];

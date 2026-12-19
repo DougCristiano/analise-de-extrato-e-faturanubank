@@ -12,7 +12,7 @@ import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, houseInput, houseMoneyConfig, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderClose, renderFamilyMoney, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
-import { PLUS_ICON, renderToday, TODAY_ICON } from './ui/today.ts';
+import { PLUS_ICON, renderToday, TODAY_ICON, snoozeAsk } from './ui/today.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { houseOf } from './core/house.ts';
@@ -20,7 +20,7 @@ import { isPersonal } from './core/personal.ts';
 import { autoLinkLoans } from './core/car.ts';
 import { placeStatement } from './core/build.ts';
 import { carryNotes, inferDueDate, inferHolders, isOpenFatura } from './core/openbill.ts';
-import { renderSetup, setupAction, setupFlush, setupImportedEarly, resumeSetup, resetSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
+import { renderSetup, setupAction, setupChange, setupFlush, setupImportedEarly, resumeSetup, resetSetup, setupInput, shouldSetup, startSetup } from './ui/setup.ts';
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
@@ -360,7 +360,8 @@ function render(): void {
   current = st ? analyze(st, { data }) : null;
   if (current && tab === 'parcelas' && st!.kind === 'extrato') tab = 'resumo';
   const periods = pickerPeriods();
-  if (!monthSel || !periods.includes(monthSel)) monthSel = monthPeriods(data)[0] ?? (periods.includes(today().slice(0, 7)) ? today().slice(0, 7) : periods[0]);
+  // abre no mês de hoje (o mesmo do topo); sem ele na lista, no último mês com dados
+  if (!monthSel || !periods.includes(monthSel)) monthSel = periods.includes(today().slice(0, 7)) ? today().slice(0, 7) : monthPeriods(data)[0] ?? periods[0];
 
   const docOptions = sortedStatements()
     .map((s) => `<option value="${esc(s.id)}"${s.id === st?.id ? ' selected' : ''}>${esc(docTitle(s))} · ${esc(bankLabel(s))}</option>`)
@@ -378,7 +379,7 @@ function render(): void {
     : '';
 
   const sec = sectionOf(tab);
-  lastInSection[sec] = tab;
+  if (tab !== 'setup') lastInSection[sec] = tab; // Ajustes não reabre o assistente de configuração
   const subNav =
     sec === 'hoje'
       ? `${navItem('hoje')}${navItem('lancamentos')}`
@@ -1394,6 +1395,10 @@ app.addEventListener('click', async (e) => {
       window.scrollTo(0, 0);
       break;
     }
+    case 'ask-later':
+      snoozeAsk(today());
+      render();
+      break;
     case 'quick-add':
       if (!document.getElementById('q-text')) {
         tab = 'hoje';
@@ -1726,6 +1731,7 @@ app.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement | HTMLSelectElement;
   const action = el.dataset?.action;
   if (!action) return;
+  if (setupChange(action, el, host)) return;
   if (assistantChange(action, el, host)) return;
   if (planChange(action, el, host)) return;
   if (familyChange(action, el, host)) return;
