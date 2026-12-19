@@ -99,11 +99,12 @@ test('renda cadastrada: previsto, achado no extrato, digitado e "não é renda"'
     { id: 'r2', person: 'p2', name: 'Salário', amount: 350000 },
   ];
   let v = houseView(data, '2026-11');
-  // nada associado: os dois salários são previstos; as entradas sem dono esperam (podem ser os salários: não soma em dobro)
+  // nada associado: os dois salários são previstos; a entrada com valor de salário espera (não soma em dobro),
+  // as pequenas (reembolso, venda) contam como entrada e não viram pergunta
   assertEq(v.income.rows.map((r) => r.status), ['previsto', 'previsto']);
-  assertEq(v.income.total, 830000);
-  assertEq(v.income.others.length, 0);
-  assertEq(v.income.unconfirmed.reduce((s, g) => s + g.value, 0), 538000);
+  assertEq(v.income.total, 830000 + 38000);
+  assertEq(v.income.others.length, 2);
+  assertEq(v.income.unconfirmed.reduce((s, g) => s + g.value, 0), 500000);
   assertEq(v.income.pending, 830000);
 
   // a entrada da empresa é o salário do Douglas; o reembolso e a venda não são renda

@@ -210,10 +210,14 @@ export function houseIncome(data: AppData, period: string, m: MonthView): HouseI
     const status: IncomeStatus = source.id in typed ? 'digitado' : txs.length ? 'extrato' : 'previsto';
     return { source, personName: personName(data, source.person), planned: source.amount, real, value: real ?? source.amount, status, txs };
   });
-  // uma entrada sem dono pode ser justamente a renda prevista que "não apareceu": não soma as duas
-  const awaiting = rows.some((r) => r.status === 'previsto');
-  const otherGroups = groupByKey(awaiting ? confirmed : others);
-  const unconfirmed = awaiting ? groupByKey(loose) : [];
+  // uma entrada sem dono pode ser justamente a renda prevista que "não apareceu": não soma as duas.
+  // Só espera (e pergunta) a que tem valor de salário: entre metade e 1,5× de uma renda que ainda não caiu.
+  // Pix pequenos de outras pessoas contam como entrada, como quando não falta renda nenhuma.
+  const waiting = rows.filter((r) => r.status === 'previsto' && r.planned > 0).map((r) => r.planned);
+  const looseGroups = groupByKey(loose);
+  const couldBeSalary = (g: IncomeGroup) => waiting.some((a) => g.value >= a * 0.5 && g.value <= a * 1.5);
+  const unconfirmed = looseGroups.filter(couldBeSalary);
+  const otherGroups = [...groupByKey(confirmed), ...looseGroups.filter((g) => !couldBeSalary(g))].sort((a, b) => b.value - a.value);
   const total = sum(rows.map((r) => r.value)) + sum(otherGroups.map((g) => g.value));
   return {
     rows,
