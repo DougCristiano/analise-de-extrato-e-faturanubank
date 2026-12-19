@@ -1,3 +1,4 @@
+import { personName } from './core/people.ts';
 import './styles.css';
 import type { AppData, DocKind, Statement } from './core/types.ts';
 import { analyze, emptyData, history, type Analysis, type Bar, type TxView } from './core/analysis.ts';
@@ -228,7 +229,8 @@ async function importFiles(files: File[]): Promise<void> {
       const linked = autoLinkLoans(data);
       if (linked.length) toast(`Parcela do carro reconhecida no extrato: ${linked.join('; ')}.`, 'ok');
       selectedId = lastId;
-      monthSel = data.statements.find((s) => s.id === lastId)?.period;
+      // as telas do Mês continuam no mês de hoje (o documento importado abre em Análise)
+      if (!['plano', 'contas', 'renda', 'fechamento', 'guardado', 'projecao', 'setup', 'hoje'].includes(tab)) monthSel = data.statements.find((s) => s.id === lastId)?.period;
       if (tab === 'regras' || tab === 'historico' || (tab === 'setup' && setupImportedEarly(data))) tab = 'plano';
       resetFilters();
       persist();
@@ -1279,6 +1281,7 @@ function renderHistory(): string {
           a.checks.length ? (a.checksOk ? '<span class="badge good">✓ conferida</span>' : '<span class="badge bad">✗ conferência</span>') : ''
         }</div></td>
         <td class="muted">${esc(s.fileName)}</td>
+        <td>${data.owners?.[s.id] ? esc(personName(data, data.owners[s.id])) : '<span class="muted">sem dono</span>'} <button class="link-btn small" data-action="tab" data-value="familia">mudar</button></td>
         <td class="num">${s.txs.length}</td>
         <td class="num">${brl(a.spend)}</td>
         <td class="right" style="white-space:nowrap"><button class="btn small" data-action="open-doc" data-value="${esc(s.id)}">Abrir</button> <button class="btn small danger" data-action="remove-doc" data-value="${esc(s.id)}">Remover</button></td>
@@ -1288,7 +1291,7 @@ function renderHistory(): string {
   return `<div class="page-head"><div><h1>Arquivos importados</h1><div class="meta">${plural(data.statements.length, 'documento importado', 'documentos importados')}</div></div>${toggle}</div>
   <div class="stack">
     <section class="card"><header><h2>Documentos importados</h2></header>
-      <div class="table-wrap"><table class="data"><thead><tr><th>Documento</th><th>Arquivo</th><th class="num">Lançamentos</th><th class="num">Gasto</th><th></th></tr></thead><tbody>${docs}</tbody></table></div></section>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Documento</th><th>Arquivo</th><th>De quem</th><th class="num">Lançamentos</th><th class="num">Gasto</th><th></th></tr></thead><tbody>${docs}</tbody></table></div></section>
     <details class="how"><summary>Comparar os documentos (gasto e categorias de cada um)</summary>
     ${card(histKind === 'fatura' ? 'Gasto por fatura' : 'Gasto por extrato', chart)}
     <section class="card"><header><h2>Categorias mês a mês</h2><span class="sub">▲▼ variação em relação ao anterior</span></header>

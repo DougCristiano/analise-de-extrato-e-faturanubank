@@ -500,6 +500,7 @@ tr.dim td:nth-child(4) { opacity: 1; }
 .quick-row input { flex: 1; min-width: 0; font-size: 15px; min-height: 40px; }
 .quick-preview { font-size: 13px; color: var(--text-2); min-height: 20px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .entry-fields { display: flex; flex-wrap: wrap; gap: 10px 12px; padding-top: 8px; border-top: 1px dashed var(--grid); }
+.entry-more > summary { cursor: pointer; font-size: 13px; color: var(--text-2); padding: 6px 0; }
 .entry-fields label, .goal-form label, .note-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); font-weight: 550; }
 .entry-fields label.grow, .goal-form label.grow { flex: 1 1 220px; }
 .entry-fields input, .entry-fields select, .goal-form input, .note-form input[type='text'], .note-form select { color: var(--text); font-weight: 400; font-size: 14px; }
@@ -1147,3 +1148,4 @@ table.house-split td:first-child label.check { display: flex; margin-top: 3px; f
 .hj-fold .fold-body > .card > header:not(:has(button, .sub)) { display: none; }
 .setup-docs { margin: 4px 0 0; padding-left: 18px; }
 .setup-bill .sb-var { white-space: nowrap; align-self: center; }
+.hj-note.warn { color: var(--text); background: var(--warn-bg, rgba(245,158,11,.12)); border-radius: 8px; padding: 8px 10px; }

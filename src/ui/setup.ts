@@ -27,7 +27,7 @@ const STEPS = ['Pessoas e renda', 'Metas por área', 'Contas fixas', 'Documentos
 const STEP_KEY = 'raiox:config:passo';
 const PETS_CAT = 'Pets e veterinário';
 
-const ui = { step: 0, morePresets: false, incAdd: '', draft: {} as Record<string, string>, extraPeople: 0, extraBills: 1, car: '' as '' | 'sim' | 'nao', pets: '' as '' | 'sim' | 'nao', kids: '' as '' | 'sim' | 'nao' };
+const ui = { step: 0, morePresets: [] as string[], incAdd: '', draft: {} as Record<string, string>, extraPeople: 0, extraBills: 1, car: '' as '' | 'sim' | 'nao', pets: '' as '' | 'sim' | 'nao', kids: '' as '' | 'sim' | 'nao' };
 
 const BILL_PRESETS: { name: string; day?: number; ph: string; range?: boolean; kids?: boolean; variable?: boolean }[] = [
   { name: 'Aluguel', ph: '1.800,00' },
@@ -99,7 +99,7 @@ export function startSetup(): void {
   ui.step = 0;
   ui.incAdd = '';
   ui.draft = {};
-  ui.morePresets = false;
+  ui.morePresets = [];
   ui.extraPeople = 0;
   ui.extraBills = 1;
 }
@@ -152,11 +152,12 @@ function pocketQuestions(data: AppData): string {
   if (!people.length) return '';
   const house = houseOf(data);
   const ha = house.houseAccounts ?? [];
-  const onCard = new Set(house.personalOnCard ?? []);
-  const card = `<label class="setup-q"><span>De quem é o cartão de crédito e a conta que pagam as coisas da casa?</span><select id="setup-ha"><option value="">não usamos cartão da casa</option>${people.map((p) => `<option value="${esc(p.id)}"${ha[0] === p.id ? ' selected' : ''}>de ${esc(p.name)}</option>`).join('')}</select></label>`;
+  // sem escolha salva, quem gasta no cartão da casa é o padrão (é o caso mais comum quando há cartão da casa)
+  const onCard = new Set(house.personalOnCard ?? (ha.length ? people.map((p) => p.id) : []));
+  const card = `<label class="setup-q"><span>De quem é o cartão de crédito e a conta que pagam as coisas da casa?</span><select id="setup-ha" data-action="setup-ha"><option value="">não usamos cartão da casa</option>${people.map((p) => `<option value="${esc(p.id)}"${ha[0] === p.id ? ' selected' : ''}>de ${esc(p.name)}</option>`).join('')}</select></label>`;
   const pocket = people.length > 1 || ha.length
     ? people
-        .map((p) => `<label class="setup-q"><span>O dinheiro pessoal de ${esc(p.name)} (lazer, roupa…)</span><select class="si-pocket" data-person="${esc(p.id)}"><option value="card"${onCard.has(p.id) ? ' selected' : ''}>gasta no cartão da casa</option><option value="pix"${onCard.has(p.id) ? '' : ' selected'}>recebe por Pix e gasta no débito</option></select></label>`)
+        .map((p) => `<label class="setup-q"><span>O dinheiro pessoal de ${esc(p.name)} (lazer, roupa…)</span><select class="si-pocket" data-action="setup-pocket" data-person="${esc(p.id)}"><option value="card"${onCard.has(p.id) ? ' selected' : ''}>gasta no cartão da casa</option><option value="pix"${onCard.has(p.id) ? '' : ' selected'}>recebe por Pix e gasta no débito</option></select></label>`)
         .join('')
     : '';
   const extra = `<label class="setup-q"><span>Quanto da casa costuma ir no cartão por mês? <span class="muted small">(mercado, farmácia, padaria… sem as contas fixas)</span></span><input type="text" id="setup-card-extra" class="num" inputmode="decimal" value="${money(house.cardExtra)}" placeholder="ex.: 1.200,00"></label>`;
@@ -221,12 +222,12 @@ function stepBills(data: AppData): string {
     </div>`;
   const all = BILL_PRESETS.filter((p) => !has(p.name));
   // as mais comuns aparecem; as outras (gás, celular, plano de saúde, escola) com um toque
-  const presets = ui.morePresets ? all : all.filter((p) => ['Aluguel', 'Condomínio', 'Luz', 'Água', 'Internet'].includes(p.name));
+  const presets = all.filter((p) => ['Aluguel', 'Condomínio', 'Luz', 'Água', 'Internet'].includes(p.name) || ui.morePresets.includes(p.name));
   const hidden = all.filter((p) => !presets.includes(p));
   return `<h2>Quais contas fixas a casa paga?</h2>
     <p class="muted">Preencha só as que existem: valor e dia do vencimento. As vazias são ignoradas. Escola e contratos podem valer só de um mês até outro.</p>
     <div class="stack-s">${bills.filter((b) => !b.car).map((b) => row(b)).join('')}${presets.map((p) => row({ name: p.name, ph: p.ph, range: p.range, variable: p.variable })).join('')}${Array.from({ length: ui.extraBills }, () => row({ name: '' })).join('')}</div>
-    <div class="row-actions"><button class="btn small" data-action="setup-bill-add">+ Outra conta</button>${hidden.length ? `<button class="btn small ghost" data-action="setup-more-presets">+ ${hidden.map((p) => p.name).join(', ')}</button>` : ''}</div>
+    <div class="row-actions"><button class="btn small" data-action="setup-bill-add">+ Outra conta</button>${hidden.map((p) => `<button class="btn small ghost" data-action="setup-more-presets" data-value="${esc(p.name)}">+ ${esc(p.name)}</button>`).join('')}</div>
     <p class="note">Luz, água e gás ficam como <b>valor que varia</b>: o app usa a média dos últimos pagamentos. Depois de importar o extrato, a conta fica “paga” sozinha quando o pagamento aparece.</p>`;
 }
 
@@ -595,7 +596,13 @@ function finish(host: SetupHost): void {
 /** Digitou o nome de uma pessoa nova: a linha de renda dela já aparece. */
 let personTimer: ReturnType<typeof setTimeout> | undefined;
 export function setupChange(action: string, el: HTMLElement, host: SetupHost): boolean {
-  if (action === 'setup-var') {
+  if (action === 'setup-ha') {
+    // escolheu o cartão da casa pela primeira vez: todo mundo passa a gastar o pessoal nele (dá para trocar logo abaixo)
+    if (!houseOf(host.data()).personalOnCard && (el as HTMLSelectElement).value)
+      for (const x of document.querySelectorAll<HTMLSelectElement>('.si-pocket')) if (!x.dataset.touched) x.value = 'card';
+    return true;
+  }
+  if (action === 'setup-var' || action === 'setup-pocket') {
     el.dataset.touched = '1';
     return true;
   }
@@ -691,7 +698,7 @@ export function setupAction(action: string, el: HTMLElement, host: SetupHost): b
     case 'setup-more-presets':
       if (!saveBills(data)) return true;
       host.persist();
-      ui.morePresets = true;
+      if (v && !ui.morePresets.includes(v)) ui.morePresets.push(v);
       break;
     case 'setup-bill-add':
       if (!saveBills(data)) return true;

@@ -197,6 +197,7 @@ export interface BillSuggestion {
   day: number;
   /** veio de fatura de cartão: a conta nasce como “vem no cartão” */
   card?: boolean;
+  category?: string;
 }
 
 /** Nome curto para a conta: no extrato, o que vem depois de "Pagamento de boleto efetuado - " / "Pix - ". */
@@ -217,7 +218,7 @@ export function suggestBills(data: AppData, v: HouseView): BillSuggestion[] {
   for (const h of v.txs) {
     // já é conta (pelo trecho/loja ou pelo nome): não sugere de novo
     if (!h.fixed || no.has(h.tx.key) || bills.some((b) => billMatches(b, h.tx)) || names.has(norm(billName(h.tx)))) continue;
-    const s = map.get(h.tx.key) ?? { key: h.tx.key, name: billName(h.tx), amount: 0, day: +h.tx.date.slice(8, 10), ...(cardKeys.has(h.tx.key) ? { card: true } : {}) };
+    const s = map.get(h.tx.key) ?? { key: h.tx.key, name: billName(h.tx), amount: 0, day: +h.tx.date.slice(8, 10), category: h.tx.category, ...(cardKeys.has(h.tx.key) ? { card: true } : {}) };
     s.amount += h.value;
     map.set(h.tx.key, s);
   }

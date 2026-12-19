@@ -97,6 +97,10 @@ function previewText(q: QuickEntry | null): string {
 
 /** Barra de entrada rápida. `full` mostra os campos editáveis (página Lançamentos). */
 const QUICK_KEY = 'raiox:quick:v1';
+function defaultMethod(data: AppData): string {
+  const onCard = (houseOf(data).personalOnCard ?? []).length || (houseOf(data).houseAccounts ?? []).length;
+  return onCard ? CARD : '';
+}
 function quickPrefs(data: AppData): { method: string; person: string } {
   if (ui.method === undefined || ui.person === undefined) {
     let saved: { method?: string; person?: string } = {};
@@ -105,8 +109,7 @@ function quickPrefs(data: AppData): { method: string; person: string } {
     } catch {
       saved = {};
     }
-    const onCard = (houseOf(data).personalOnCard ?? []).length || (houseOf(data).houseAccounts ?? []).length;
-    ui.method ??= typeof saved.method === 'string' ? saved.method : onCard ? CARD : '';
+    ui.method ??= typeof saved.method === 'string' ? saved.method : defaultMethod(data);
     ui.person ??= typeof saved.person === 'string' ? saved.person : '';
   }
   if (ui.person && !(data.people ?? []).some((p) => p.id === ui.person)) ui.person = '';
@@ -136,18 +139,18 @@ export function quickForm(host: PlanHost, full: boolean): string {
   const data = host.data();
   const q = parseQuick(ui.draft, today(), ctxOf(data));
   const fields = full
-    ? `<div class="entry-fields">
+    ? `<details class="entry-more"><summary>Preencher campo a campo</summary><div class="entry-fields">
         <label>Tipo<select id="q-kind" data-action="q-kind"><option value="gasto"${!q || q.amount > 0 ? ' selected' : ''}>Gasto</option><option value="entrada"${q && q.amount < 0 ? ' selected' : ''}>Entrada</option></select></label>
         <label>Valor<span class="money-input"><span>R$</span><input type="text" inputmode="decimal" id="q-amount" value="${esc(moneyText(q?.amount))}" placeholder="0,00"></span></label>
         <label class="grow">Descrição<input type="text" id="q-desc" value="${esc(q?.desc ?? '')}" placeholder="Padaria, feira, presente…" maxlength="120"></label>
         <label>Data<input type="date" id="q-date" value="${q?.date ?? today()}"></label>
         <label>Categoria<select id="q-cat">${catOptions(planCategories(data), q && q.amount > 0 ? q.category : UNCLASSIFIED)}</select></label>
         <label>Como pagou<select id="q-method"><option value="">—</option>${METHODS.map((m) => `<option${q?.method === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
-      </div>`
+      </div></details>`
     : '';
   return `<div class="quick${full ? ' full' : ''}">
     <div class="quick-row">
-      <input type="text" id="q-text" data-action="q-text" value="${esc(ui.draft)}" placeholder="Ex.: 35,90 padaria ontem · feira 42 dinheiro · +1200 freela" autocomplete="off" aria-label="Anotar gasto ou entrada">
+      <input type="text" id="q-text" data-action="q-text" value="${esc(ui.draft)}" placeholder="Ex.: 35,90 padaria ontem" autocomplete="off" aria-label="Anotar gasto ou entrada">
       <button class="btn primary" data-action="q-add">Anotar</button>
     </div>
     ${full ? '' : quickChips(data)}
@@ -208,9 +211,11 @@ function addEntry(host: PlanHost): void {
   (data.manual ??= []).push(m);
   const who = document.getElementById('q-amount') ? '' : quickPrefs(data).person;
   if (who && m.amount > 0) ((data.notes ??= {})[m.id] ??= {}).person = who;
-  // a pessoa volta para "Da casa" depois de cada anotação (o próximo gasto não vai para a pessoa errada); onde pagou fica
-  if (who) {
+  // pessoa e onde pagou voltam ao padrão depois de cada anotação (o próximo gasto não vai para o lugar errado)
+  const def = defaultMethod(data);
+  if (who || ui.method !== def) {
     ui.person = '';
+    ui.method = def;
     saveQuickPrefs();
   }
   ui.draft = '';

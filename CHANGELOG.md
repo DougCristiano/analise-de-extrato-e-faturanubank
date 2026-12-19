@@ -2,6 +2,20 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- **Correções da 3ª rodada de testadores** (um configura, outro usa no dia a dia sem falar com o primeiro):
+  - contas sugeridas na configuração têm um botão cada ("+ Gás", "+ Celular"…), em vez de um que adicionava todas;
+  - dinheiro pessoal começa como "gasta no cartão da casa" quando a casa tem cartão;
+  - as telas do Mês continuam no mês de hoje depois de importar um documento;
+  - o Hoje avisa quando as compras do mês passado (a fatura que vence agora) passaram do limite do cartão;
+  - Arquivos importados mostra de quem é cada documento;
+  - "onde pagou" volta para o padrão depois de cada anotação (um gasto no débito não deixa o próximo preso no débito);
+  - nos 10 primeiros dias do mês, as contas do mês passado ainda sem pagar continuam no Hoje, com o mês no nome;
+  - o lembrete "Fechar o mês" aparece mesmo sem nada anotado no mês;
+  - perguntas rápidas do Hoje sem assinaturas pequenas (streaming e apps abaixo de R$ 100) e sem nomes repetidos; a lista completa continua em Contas;
+  - "e mais N" das contas virou link para a lista toda; texto de exemplo do campo de anotar mais curto;
+  - em Anotados, o formulário campo a campo fica recolhido abaixo do campo de texto;
+  - Ritmo do mês explica que cada dia sem documento conta a média de um dia normal, ou o anotado, se foi mais.
+
 - **Configuração inicial mais completa e mais curta**:
   - passo 1 pergunta de quem é o cartão **e a conta** da casa e **quanto da casa costuma ir no cartão** por mês (mercado, farmácia…), que entra no limite do cartão;
   - passo 2 ganhou **objetivo com prazo** (nome, valor, até quando), que vai para Guardado e objetivos;

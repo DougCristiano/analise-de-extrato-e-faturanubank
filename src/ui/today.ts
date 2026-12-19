@@ -56,6 +56,10 @@ function heroCard(data: AppData, today: string): string {
           })
           .join('')}</ul><p class="muted small">O de cada um é o pessoal dele; as compras da casa no cartão saem só do total.</p>`
       : '';
+    // o mês anterior (fatura já importada) passou do limite: avisa aqui, para o número de hoje não parecer que está tudo bem
+    const prevM = addMonths(month, -1);
+    const pc0 = cardRoom(data, prevM, today, rules);
+    const prevOver = pc0 && !pc0.partial && pc0.left < 0 ? `<p class="hj-note warn">Em ${monthLabel(prevM)} as compras no cartão passaram <b>${brl(-pc0.left)}</b> do limite de ${brl(pc0.ceiling)} (fatura que vence agora). <button class="link-btn" data-action="goto" data-tab="plano" data-value="${prevM}">Ver</button></p>` : '';
     const fresh = c.partial
       ? `<p class="hj-note">${c.until ? `Fatura importada com compras até ${dateShort(c.until)}.` : 'A fatura deste mês ainda não foi importada.'} ${c.noted ? 'O que você anota no cartão já entra aqui.' : 'Anote as compras no cartão (botão “Cartão” abaixo) para o número ficar certo até a fatura chegar.'} <button class="link-btn" data-action="import">Importar a fatura aberta</button></p>`
       : '';
@@ -64,7 +68,7 @@ function heroCard(data: AppData, today: string): string {
       <div class="hj-big num">${over ? '−' : ''}${brl(Math.abs(c.left))}</div>
       <div class="hj-bar" role="img" aria-label="${brl(c.used)} usados de ${brl(c.ceiling)}"><span class="u" style="width:${usedPct.toFixed(1)}%"></span>${pendPct > 0 ? `<span class="p" style="width:${pendPct.toFixed(1)}%"></span>` : ''}</div>
       <div class="hj-legend"><span><i class="u"></i>já passou ${brl(c.used)}${c.noted ? ` (${brl(c.noted)} anotado por você)` : ''}</span>${pendingTotal ? `<span><i class="p"></i>contas que ainda vêm ${brl(pendingTotal)}</span>` : ''}<span class="muted">limite ${brl(c.ceiling)}</span></div>
-      ${people}${fresh}
+      ${people}${prevOver}${fresh}
       <button class="btn small ghost hj-more" data-action="tab" data-value="plano">Ver a divisão do mês</button>
     </section>`;
   }
@@ -85,19 +89,25 @@ function billsCard(data: AppData, today: string): string {
   const rules = parseRules(data.rulesText).rules;
   const month = today.slice(0, 7);
   const b = billsView(data, month, today, rules);
-  const items: { name: string; value: number; due?: string; late: boolean; mark?: string }[] = [];
+  const items: { name: string; value: number; due?: string; late: boolean; mark?: string; month: string }[] = [];
+  // contas do mês passado que ficaram sem pagar não somem quando o mês vira
+  const prevM = addMonths(month, -1);
+  if (Number(today.slice(8, 10)) <= 10 && monthPeriods(data).some((p) => p <= prevM) && !houseOf(data).closed?.[prevM]) {
+    const pb = billsView(data, prevM, today, rules);
+    for (const r of pb.rows) if (r.state !== 'paga' && !r.bill.onCard && r.dueDate && r.dueDate < today) items.push({ name: `${r.bill.name} (${monthLabel(prevM)})`, value: r.value, due: r.dueDate, late: true, mark: r.bill.id, month: prevM });
+  }
   for (const r of b.rows) {
     if (r.state === 'paga' || r.bill.onCard) continue; // a que vem no cartão é paga junto com a fatura
     const due = r.dueDate;
     const days = due ? daysBetween(today, due) : undefined;
     if (r.state !== 'atrasada' && days !== undefined && days > 10) continue;
-    items.push({ name: r.bill.name, value: r.value, due, late: r.state === 'atrasada' || (days !== undefined && days < 0), mark: r.bill.id });
+    items.push({ name: r.bill.name, value: r.value, due, late: r.state === 'atrasada' || (days !== undefined && days < 0), mark: r.bill.id, month });
   }
   for (const c of b.cards) {
     if (c.state === 'paga') continue;
     const days = daysBetween(today, c.dueDate);
     if (c.state !== 'atrasada' && days > 10) continue;
-    items.push({ name: `Fatura do cartão (compras de ${monthLabel(c.st.period)})`, value: c.due - c.paid, due: c.dueDate, late: c.state === 'atrasada' || days < 0, mark: cardMarkKey(c.st.id) });
+    items.push({ name: `Fatura do cartão (compras de ${monthLabel(c.st.period)})`, value: c.due - c.paid, due: c.dueDate, late: c.state === 'atrasada' || days < 0, mark: cardMarkKey(c.st.id), month });
   }
   items.sort((x, y) => (x.due ?? '9') < (y.due ?? '9') ? -1 : 1);
   const open = b.rows.filter((r) => r.state !== 'paga').length + b.cards.filter((c) => c.state !== 'paga').length;
@@ -111,10 +121,10 @@ function billsCard(data: AppData, today: string): string {
     .map((x) => {
       const days = x.due ? daysBetween(today, x.due) : undefined;
       const when = days === undefined ? 'sem dia certo' : whenText(days);
-      return `<li class="hj-bill${x.late ? ' late' : days !== undefined && days <= 2 ? ' soon' : ''}"><div class="hj-bill-main"><b>${esc(x.name)}</b><span class="small">${x.due ? `${dateShort(x.due)} · ` : ''}${when}</span></div><span class="num hj-bill-val">${brl(x.value)}</span>${x.mark ? `<button class="btn small" data-action="bill-mark" data-key="${esc(x.mark)}" data-value="yes" data-month="${month}">Paguei</button>` : '<span></span>'}</li>`;
+      return `<li class="hj-bill${x.late ? ' late' : days !== undefined && days <= 2 ? ' soon' : ''}"><div class="hj-bill-main"><b>${esc(x.name)}</b><span class="small">${x.due ? `${dateShort(x.due)} · ` : ''}${when}</span></div><span class="num hj-bill-val">${brl(x.value)}</span>${x.mark ? `<button class="btn small" data-action="bill-mark" data-key="${esc(x.mark)}" data-value="yes" data-month="${x.month}">Paguei</button>` : '<span></span>'}</li>`;
     })
     .join('');
-  return `<section class="card hj-bills">${head}<ul class="hj-bill-list">${list}</ul>${items.length > 6 ? `<p class="muted small">e mais ${items.length - 6}…</p>` : ''}</section>`;
+  return `<section class="card hj-bills">${head}<ul class="hj-bill-list">${list}</ul>${items.length > 6 ? `<p class="muted small"><button class="link-btn" data-action="tab" data-value="contas">e mais ${items.length - 6} — ver todas</button></p>` : ''}</section>`;
 }
 
 /** Dia do salário: só o progresso e o próximo passo; o detalhe fica na Divisão. */
@@ -198,7 +208,7 @@ function paceCard(data: AppData, today: string): string {
     </svg><div class="pc-hits">${hits}</div></div>
     <div class="pc-axis small"><span>dia 1</span><span>hoje, dia ${pc.todayDay}</span><span>dia ${pc.days}</span></div>
     <div class="hj-legend"><span><i class="lg-real"></i>${monthLabel(month)}</span><span><i class="lg-est"></i>previsão</span>${prevPts.length ? `<span><i class="lg-prev"></i>${prevMonth}</span>` : ''}</div>`;
-  const gap = pc.dataDay < pc.todayDay ? `<p class="muted small">${pc.dataDay ? `Os documentos vão até o dia ${pc.dataDay}: daí em diante é estimativa (o que você anotou já entra).` : `Os documentos ainda não têm ${monthLabel(month)}: a linha é estimativa (o que você anotou já entra).`} Importe a fatura aberta e o extrato, ou anote os gastos, para a linha ficar real.</p>` : '';
+  const gap = pc.dataDay < pc.todayDay ? `<p class="muted small">${pc.dataDay ? `Os documentos vão até o dia ${pc.dataDay}: daí em diante cada dia conta a média de um dia normal, ou o que você anotou nele, se foi mais.` : `Os documentos ainda não têm ${monthLabel(month)}: cada dia conta a média de um dia normal, ou o que você anotou nele, se foi mais.`} Importe a fatura aberta e o extrato, ou anote os gastos, para a linha ficar real.</p>` : '';
   return `<section class="card hj-pace"><header><h2>Ritmo do mês</h2><span class="sub">gastos do dia a dia, sem as contas</span></header>
     <div class="pc-tomorrow"><div class="pc-k">Amanhã, ${wd}</div><div class="pc-v num">~ ${brl(pc.tomorrow.value)}</div><div class="muted small">o que vocês costumam gastar ${/^(sábado|domingo)$/i.test(wd) ? 'num' : 'numa'} ${wd}</div>
     ${dueTomorrow.length ? `<div class="pc-due small">+ vence amanhã: ${dueTomorrow.map((b) => `${esc(b.name)} <b class="num">${brl(b.value)}</b>`).join(' · ')}</div>` : ''}</div>
@@ -237,7 +247,8 @@ function keepCard(data: AppData, today: string): string {
 function closeCard(data: AppData, today: string): string {
   const day = Number(today.slice(8, 10));
   const period = day >= 25 ? today.slice(0, 7) : day <= 7 ? addMonths(today.slice(0, 7), -1) : '';
-  if (!period || !hasPeriod(data, period) || houseOf(data).closed?.[period]) return '';
+  // vale mesmo sem nada anotado no mês: basta a casa já ter dados desde então
+  if (!period || !monthPeriods(data).some((p) => p <= period) || houseOf(data).closed?.[period]) return '';
   return `<section class="card hj-close"><div><b>Fechar ${monthLabel(period)}</b><div class="muted small">conferir o que falta, ver o que sobrou em cada área, decidir a sobra e guardar o mês</div></div><button class="btn small primary" data-action="goto" data-tab="fechamento" data-value="${period}">Fechar o mês</button></section>`;
 }
 
@@ -270,7 +281,16 @@ function askCard(data: AppData, today: string): string {
   const house = houseOf(data);
   const v = houseView(data, period, rules);
   const incomeQs = house.incomes.length ? v.income.unconfirmed : [];
-  const billQs = suggestBills(data, v);
+  // no Hoje só o que pesa: assinatura pequena (streaming, app) e nome repetido ficam para a lista em Contas
+  const seenName = new Set<string>();
+  const allBills = suggestBills(data, v);
+  const billQs = allBills.filter((b) => {
+    if (b.category === 'Streaming e apps' && b.amount < 10000) return false;
+    const n = b.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (seenName.has(n)) return false;
+    seenName.add(n);
+    return true;
+  });
   const total = incomeQs.length + billQs.length;
   if (!total) return '';
   const more = total > 1 ? `<span class="sub">mais ${plural(total - 1, 'pergunta')} depois desta</span>` : '';
@@ -288,7 +308,7 @@ function askCard(data: AppData, today: string): string {
   return `<section class="card hj-ask"><header><h2>Uma pergunta rápida</h2>${more}</header>
     <p class="ask-q"><b>${esc(b.name)}</b> aparece todo mês (<span class="num">${brl(b.amount)}</span>, perto do dia ${b.day}${b.card ? ', no cartão' : ''}). É uma conta fixa da casa?</p>
     <p class="muted small">Virando conta, ela entra no previsto de todo mês e fica “paga” sozinha quando aparecer.</p>
-    <div class="ask-actions"><button class="btn small primary" data-action="bill-from" data-key="${esc(b.key)}" data-name="${esc(b.name)}" data-amount="${b.amount}" data-day="${b.day}"${b.card ? ' data-card="1"' : ''}>Sim, é conta fixa</button><button class="btn small" data-action="not-bill" data-key="${esc(b.key)}">Não é</button>${billQs.length > 2 ? `<button class="btn small ghost" data-action="tab" data-value="contas">Ver as ${billQs.length} de uma vez</button>` : ''}<button class="btn small ghost" data-action="ask-later">Agora não</button></div>
+    <div class="ask-actions"><button class="btn small primary" data-action="bill-from" data-key="${esc(b.key)}" data-name="${esc(b.name)}" data-amount="${b.amount}" data-day="${b.day}"${b.card ? ' data-card="1"' : ''}>Sim, é conta fixa</button><button class="btn small" data-action="not-bill" data-key="${esc(b.key)}">Não é</button>${allBills.length > 2 ? `<button class="btn small ghost" data-action="tab" data-value="contas">Ver as ${allBills.length} de uma vez</button>` : ''}<button class="btn small ghost" data-action="ask-later">Agora não</button></div>
   </section>`;
 }
 
