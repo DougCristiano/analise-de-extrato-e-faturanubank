@@ -2,6 +2,9 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- **Configuração inicial mais curta**: no passo 1 o app pergunta de quem é o cartão da casa e onde cada pessoa gasta o dinheiro pessoal (no cartão da casa ou por Pix/débito). As metas por área ficaram só com a %; “quais áreas cada um gasta por conta própria” virou uma pergunta opcional. Cada conta fixa tem um único campo “Como paga” e luz, água e gás ficam como “varia” sozinhos. Carro e animais foram para o último passo, e o fim leva direto ao Hoje.
+- **Uma pergunta rápida** no Hoje: uma pergunta por vez para ensinar o app (de quem é uma entrada no extrato, se um gasto que se repete é conta fixa), com “Sim” e “Não é”, que não volta a perguntar.
+- **Divisão** com só dois números no topo (Depositar e Livre); contas e cartão continuam nas seções abaixo.
 - Anotar no Hoje ganhou botões de **onde pagou** (Cartão, Débito ou Pix, Dinheiro) e **de quem é** (lembra a última escolha). O que é anotado no cartão já baixa o “Ainda dá para gastar” e o pessoal da pessoa até a fatura trazer a mesma compra (sem contar duas vezes).
 - **Saldo família** no Hoje: quanto precisa ficar no saldo até o fim do mês (contas a pagar, compras do cartão, o que ainda dá para passar, investir e depositar que faltam). Digite o saldo que o banco mostra e o app diz se sobra ou falta.
 - **Fechar o mês** (em Mês): cada área separado × gasto × mês anterior, a sobra das despesas aleatórias e o que falta conferir (fatura, extrato, contas, dia do salário, lançamentos sem categoria). No fim e no começo do mês o Hoje lembra de fechar.

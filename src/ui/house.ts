@@ -33,7 +33,7 @@ import {
   type IncomeGroup,
   type IncomeRow,
 } from '../core/house.ts';
-import { addLoanBill, cardMarkKey, incomeWhen, type IncomeWhen, targetsFromReal, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
+import { addLoanBill, cardMarkKey, VARIABLE_BILL, incomeWhen, type IncomeWhen, targetsFromReal, billsView, emptyReserve, loansWithoutBill, houseCompare, houseHistory, planView, reserveView, suggestBills, type BillState, type BillsView } from '../core/houseplan.ts';
 import { cleanNote, newId } from '../core/planning.ts';
 import { addMonths, norm, parseMoney, sum } from '../core/text.ts';
 import { esc, toast } from './dom.ts';
@@ -1025,8 +1025,6 @@ export function renderPlan(host: HouseHost): string {
   const depRows = pv.rows.filter((r) => r.allowance !== undefined);
   const strip = `<div class="grid kpis">
     <div class="card kpi"><div class="kpi-label">Depositar em ${monthLabel(month)}</div><div class="kpi-value num">${depRows.length ? brl(pv.depositTotal) : '—'}</div><div class="kpi-sub">${depRows.length ? depRows.map((r) => `${esc(r.name)} ${brl(r.deposit ?? 0)}`).join(' · ') : 'marque uma área como “de cada um” na tabela abaixo'}</div></div>
-    <div class="card kpi"><div class="kpi-label">Contas a pagar</div><div class="kpi-value num">${brl(Math.max(0, p.bills.open))}</div><div class="kpi-sub">de ${brl(p.bills.total)} no mês · <button class="btn small" data-action="tab" data-value="contas">Ver contas</button></div></div>
-    <div class="card kpi"><div class="kpi-label">Cartão da casa${p.bills.cards.some((c) => isOpenFatura(c.st, today())) ? ' <span class="badge info">aberta · parcial</span>' : ''}</div><div class="kpi-value num">${p.card && ha.size ? brl(p.card.due) : brl(sum(p.bills.cards.map((c) => c.due)))}</div><div class="kpi-sub">${p.card && ha.size ? (p.card.over ? `<b class="lvl-text lvl-bad">${brl(p.card.over)} acima do teto</b> (${brl(p.card.ceiling)})` : `teto ${brl(p.card.ceiling)}`) : 'faturas que vencem no mês'}</div></div>
     <div class="card kpi"><div class="kpi-label">${p.free >= 0 ? 'Livre' : 'Faltou'}</div><div class="kpi-value num">${brl(p.free)}</div><div class="kpi-sub">o que sobra de fato: renda − contas − investimento − dinheiro pessoal${sv.lines.some((l) => l.id === 'sem-destino' && l.pct > 0) ? ' (inclui a % “Sem área”)' : ''}</div></div>
   </div>`;
   // o essencial à vista; o resto abre com um toque (nada some, só fica guardado)
@@ -1358,6 +1356,13 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
       toast(`“${d.name}” virou conta da casa${d.card ? ' (vem no cartão: não soma de novo, já está na fatura)' : ''}.`);
       return done(host);
     }
+    case 'not-bill': {
+      // "não é conta fixa": não pergunta de novo
+      const house = ensureHouse(data);
+      const k = el.dataset.key ?? '';
+      if (k) house.notBills = [...new Set([...(house.notBills ?? []), k])];
+      return done(host);
+    }
     case 'bill-del': {
       const house = ensureHouse(data);
       const b = house.bills?.find((x) => x.id === el.dataset.value);
@@ -1461,7 +1466,6 @@ export function houseAction(action: string, el: HTMLElement, host: HouseHost): b
 }
 
 /** Conta nova: "valor varia" marca sozinho quando o nome é luz, água ou gás (dá para desmarcar). */
-export const VARIABLE_BILL = /^(luz|energia|enel|light|cemig|copel|celesc|agua|água|saneamento|sabesp|cedae|gas|gás|comgas|comgás)\b/i;
 export function houseInput(el: HTMLInputElement): void {
   // mexeu na caixa: a escolha é da pessoa, o nome não muda mais
   if (el.id === 'bill-variable') el.dataset.touched = '1';

@@ -3,10 +3,11 @@
 import type { AppData } from '../core/types.ts';
 import { parseRules } from '../core/categories.ts';
 import { cardRoom, keepInBalance, salaryDay } from '../core/family.ts';
-import { billsView, cardMarkKey, planView } from '../core/houseplan.ts';
-import { hasPeriod, monthView } from '../core/month.ts';
+import { billsView, cardMarkKey, planView, suggestBills } from '../core/houseplan.ts';
+import { hasPeriod, monthPeriods, monthView } from '../core/month.ts';
 import { pace } from '../core/pace.ts';
-import { houseOf } from '../core/house.ts';
+import { EXTRA_INCOME, houseOf, houseView, OUT_OF_INCOME } from '../core/house.ts';
+import { personName } from '../core/people.ts';
 import { brl, dateShort, monthLabel, plural } from '../core/format.ts';
 import { addMonths, sum } from '../core/text.ts';
 import { esc } from './dom.ts';
@@ -240,6 +241,38 @@ function closeCard(data: AppData, today: string): string {
   return `<section class="card hj-close"><div><b>Fechar ${monthLabel(period)}</b><div class="muted small">ver o que sobrou em cada área e decidir a sobra das despesas aleatórias</div></div><button class="btn small primary" data-action="goto" data-tab="fechamento" data-value="${period}">Fechar o mês</button></section>`;
 }
 
+/**
+ * Uma pergunta por vez: o app aprende com o que aparece nos documentos, em vez de pedir tudo na configuração.
+ * Primeiro as entradas que podem ser renda; depois os gastos que se repetem e podem virar conta.
+ */
+function askCard(data: AppData): string {
+  const rules = parseRules(data.rulesText).rules;
+  const period = monthPeriods(data).find((p) => data.statements.some((s) => s.period === p && s.source !== 'manual'));
+  if (!period) return '';
+  const house = houseOf(data);
+  const v = houseView(data, period, rules);
+  const incomeQs = house.incomes.length ? v.income.unconfirmed : [];
+  const billQs = suggestBills(data, v);
+  const total = incomeQs.length + billQs.length;
+  if (!total) return '';
+  const more = total > 1 ? `<span class="sub">mais ${plural(total - 1, 'pergunta')} depois desta</span>` : '';
+  const g = incomeQs[0];
+  if (g) {
+    const names = new Map((data.people ?? []).map((p) => [p.id, p.name]));
+    return `<section class="card hj-ask"><header><h2>Uma pergunta rápida</h2>${more}</header>
+      <p class="ask-q">Entrou <b class="num">${brl(g.value)}</b> de <b>${esc(g.desc)}</b> (${g.txs.map((t) => dateShort(t.date)).join(', ')}). O que é?</p>
+      <p class="muted small">Respondendo uma vez, nos próximos meses o app reconhece sozinho.</p>
+      <select data-action="inc-key" data-key="${esc(g.key)}" aria-label="O que é esta entrada"><option value="">escolha…</option>${house.incomes.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} de ${esc(names.get(x.person) ?? personName(data, x.person))}</option>`).join('')}<option value="${EXTRA_INCOME}">renda extra (conta na renda do mês)</option><option value="${OUT_OF_INCOME}">não é renda (reembolso, transferência…)</option></select>
+    </section>`;
+  }
+  const b = billQs[0];
+  return `<section class="card hj-ask"><header><h2>Uma pergunta rápida</h2>${more}</header>
+    <p class="ask-q"><b>${esc(b.name)}</b> aparece todo mês (<span class="num">${brl(b.amount)}</span>, perto do dia ${b.day}${b.card ? ', no cartão' : ''}). É uma conta fixa da casa?</p>
+    <p class="muted small">Virando conta, ela entra no previsto de todo mês e fica “paga” sozinha quando aparecer.</p>
+    <div class="ask-actions"><button class="btn small primary" data-action="bill-from" data-key="${esc(b.key)}" data-name="${esc(b.name)}" data-amount="${b.amount}" data-day="${b.day}"${b.card ? ' data-card="1"' : ''}>Sim, é conta fixa</button><button class="btn small" data-action="not-bill" data-key="${esc(b.key)}">Não é</button></div>
+  </section>`;
+}
+
 export function renderToday(host: HouseHost & PlanHost, today: string): string {
   const data = host.data();
   const now = new Date(`${today}T12:00:00`);
@@ -254,6 +287,7 @@ export function renderToday(host: HouseHost & PlanHost, today: string): string {
     </div>
     <div class="hj-col">
       ${billsCard(data, today)}
+      ${askCard(data)}
       ${closeCard(data, today)}
       ${keepCard(data, today)}
       ${salaryCard(data, today)}

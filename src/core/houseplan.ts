@@ -133,6 +133,9 @@ export function billActive(data: AppData, b: Bill, period: string): boolean {
   return (!r.from || period >= r.from) && (!r.until || period <= r.until);
 }
 
+/** Nome de conta que costuma variar todo mês (luz, água, gás). */
+export const VARIABLE_BILL = /^(luz|energia|enel|light|cemig|copel|celesc|agua|água|saneamento|sabesp|cedae|gas|gás|comgas|comgás)\b/i;
+
 /** chave da marcação à mão de uma fatura do cartão em billPaid */
 export const cardMarkKey = (stId: string) => `card:${stId}`;
 
@@ -208,11 +211,12 @@ export function billName(t: TxView): string {
 export function suggestBills(data: AppData, v: HouseView): BillSuggestion[] {
   const bills = houseOf(data).bills ?? [];
   const names = new Set(bills.map((b) => norm(b.name)));
+  const no = new Set(houseOf(data).notBills ?? []);
   const cardKeys = new Set(v.month.docs.filter((a) => a.st.kind === 'fatura').flatMap((a) => a.spendTxs.map((t) => t.key)));
   const map = new Map<string, BillSuggestion>();
   for (const h of v.txs) {
     // já é conta (pelo trecho/loja ou pelo nome): não sugere de novo
-    if (!h.fixed || bills.some((b) => billMatches(b, h.tx)) || names.has(norm(billName(h.tx)))) continue;
+    if (!h.fixed || no.has(h.tx.key) || bills.some((b) => billMatches(b, h.tx)) || names.has(norm(billName(h.tx)))) continue;
     const s = map.get(h.tx.key) ?? { key: h.tx.key, name: billName(h.tx), amount: 0, day: +h.tx.date.slice(8, 10), ...(cardKeys.has(h.tx.key) ? { card: true } : {}) };
     s.amount += h.value;
     map.set(h.tx.key, s);

@@ -246,6 +246,8 @@ export interface Household {
   personalCats?: string[];
   /** pessoas cujos cartões e contas são o dinheiro da casa (pagam mercado e contas) */
   houseAccounts?: string[];
+  /** gastos que a pessoa disse que não são conta fixa (chave do estabelecimento): o app não pergunta de novo */
+  notBills?: string[];
   /** meta de guardar por mês, em % da renda (inteiro, 0–100) */
   saveTarget?: number;
   /** sobra das despesas aleatórias por mês (AAAA-MM): 'acumular' = fica para o mês seguinte; sem = vai para investimento */

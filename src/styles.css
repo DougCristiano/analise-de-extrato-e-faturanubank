@@ -1131,3 +1131,9 @@ table.house-split td:first-child label.check { display: flex; margin-top: 3px; f
 .hj-close { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: var(--accent); }
 .close-checks { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
 .close-checks li::marker { color: var(--warn); }
+.setup-q { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.setup-q span { font-weight: 600; }
+/* uma pergunta por vez no Hoje */
+.hj-ask { border-color: var(--accent); }
+.hj-ask .ask-q { font-size: 15px; margin: 0 0 4px; }
+.hj-ask .ask-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
