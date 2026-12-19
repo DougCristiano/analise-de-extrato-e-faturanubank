@@ -1145,3 +1145,5 @@ table.house-split td:first-child label.check { display: flex; margin-top: 3px; f
 .hj-fold .fold-body > .card { border: 0; box-shadow: none; background: transparent; padding: 0; margin: 0; }
 .hj-fold .fold-body > .card > header h2 { display: none; }
 .hj-fold .fold-body > .card > header:not(:has(button, .sub)) { display: none; }
+.setup-docs { margin: 4px 0 0; padding-left: 18px; }
+.setup-bill .sb-var { white-space: nowrap; align-self: center; }

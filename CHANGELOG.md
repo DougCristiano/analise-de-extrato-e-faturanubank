@@ -2,6 +2,11 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- **Configuração inicial mais completa e mais curta**:
+  - passo 1 pergunta de quem é o cartão **e a conta** da casa e **quanto da casa costuma ir no cartão** por mês (mercado, farmácia…), que entra no limite do cartão;
+  - passo 2 ganhou **objetivo com prazo** (nome, valor, até quando), que vai para Guardado e objetivos;
+  - passo 3 mostra só as 5 contas mais comuns (as outras com um toque), os exemplos aparecem como “ex.: 1.800,00” e **“varia” virou uma caixa** que dá para marcar e desmarcar em qualquer conta;
+  - passo 4 mostra carro e animais sem ficar escondido e, depois de importar, **o que o app entendeu** de cada documento (tipo, mês, lançamentos) e se o mês de hoje ainda vai ser estimado.
 - **Hoje mais curto** (de ~3.200 px para ~1.500 px no celular): ficam abertos só o cartão (“ainda dá para gastar”), anotar, as contas que vencem, o lembrete de fechar o mês e a pergunta rápida. Ritmo do mês, Saldo família, Dia do salário e Últimos gastos viraram blocos recolhidos que mostram o número principal no título (ex.: “amanhã ~ R$ 51 · o mês ~ R$ 5.928”, “precisa ficar R$ 4.800”) e abrem com um toque; o app lembra quais você deixou abertos. Dia do salário só aparece quando ainda há passo a fazer.
 - Correções da 2ª rodada de testes:
   - **Configuração**: um toque em “+ Pessoa” basta; o primeiro campo de renda vem vazio (“Salário” só como dica); ao terminar, os documentos sem dono ficam com quem é dono do cartão e da conta da casa (antes ficavam “sem pessoa definida”); a aba Pets começa no mês mais antigo importado.
