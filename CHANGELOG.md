@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- **Menos repetição**: Objetivos ficou dentro de Guardado (“Guardado e objetivos”). Orçamentos virou “Limites por categoria” e foi para Ajustes, ao lado de Áreas e metas. O Resumo do mês não repete mais a caixa de anotar (fica no Hoje e no botão Anotar), e “Anotar gastos” virou “Anotados”, a lista para conferir. A aba do extrato da conta passou a se chamar “Entradas e saídas da conta”, sem confundir com o card Saldo família do Hoje. Em Arquivos importados, os gráficos de comparação ficaram recolhidos sob a lista.
 - Correções dos testes de configuração e de uso diário: digitar o nome de uma nova pessoa já mostra a renda dela; “+ Outra renda” abre linha só para quem foi clicado; os nomes dos animais não se perdem ao importar no último passo; Ajustes abre em Família, não no assistente.
 - Entrada anotada à mão (“+500 bônus”) já conta como renda extra e aparece nos últimos lançamentos. Depois de cada anotação, “de quem é” volta para “Da casa”.
 - Mês e Anotar abrem no mês de hoje. Conta que vem no cartão sai de “Contas que vencem logo” (é paga com a fatura). A pergunta rápida mostra só o nome de quem mandou o dinheiro (sem CPF e conta) e tem “Agora não”. A previsão do Ritmo do mês diz que é só o dia a dia e explica a diferença para Próximos meses. A Divisão explica o que é “Depositar”.

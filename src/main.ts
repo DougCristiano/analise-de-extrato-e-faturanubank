@@ -24,7 +24,7 @@ import { renderSetup, setupAction, setupChange, setupFlush, setupImportedEarly, 
 import { CAR_ICON, TRACK_ICON, carAction, carChange, renderCar, renderTrack, trackNav } from './ui/car.ts';
 import { EXPLORE_ICON, exploreAction, exploreChange, renderExplore } from './ui/explore.ts';
 import { FAMILY_ICON, familyAction, familyChange, homeFamilyCard, renderFamily, type FamilyHost } from './ui/people.ts';
-import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, homeQuickCard, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
+import { ENTRIES_ICON, focusQuick, GOALS_ICON, homeCards, noteBadges, noteButton, planAction, planChange, planInput, planKeydown, quickShortcut, renderEntries, renderGoals, type PlanHost } from './ui/planning.ts';
 import { backupJson, getTheme, loadData, loadPrefs, sanitize, saveData, savePrefs, setTheme } from './ui/storage.ts';
 import { saveTextFile } from './ui/save.ts';
 import { isEnvelope } from './core/crypto.ts';
@@ -36,7 +36,7 @@ type Tab = 'hoje' | 'saldo' | 'fechamento' | 'casa' | 'ano' | 'explorar' | 'carr
 
 const TAB_LABELS: Record<Tab, string> = {
   hoje: 'Hoje',
-  saldo: 'Saldo família',
+  saldo: 'Entradas e saídas da conta',
   fechamento: 'Fechar o mês',
   casa: "Divisão do salário",
   ano: 'Visão do ano',
@@ -45,14 +45,14 @@ const TAB_LABELS: Record<Tab, string> = {
   renda: 'Renda',
   contas: 'Contas da casa',
   plano: 'Divisão do salário',
-  guardado: 'Guardado',
+  guardado: 'Guardado e objetivos',
   areas: 'Áreas e metas',
   area: 'Área',
   inicio: 'Resumo do mês',
-  lancamentos: 'Anotar gastos',
+  lancamentos: 'Anotados',
   familia: 'Família',
   metas: 'Objetivos',
-  orcamentos: 'Orçamentos',
+  orcamentos: 'Limites por categoria',
   projecao: 'Próximos meses',
   assistente: 'Assistente',
   resumo: 'Resumo',
@@ -305,9 +305,9 @@ type Section = 'hoje' | 'mes' | 'analise' | 'ajustes';
 const GEAR_ICON = svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>');
 const SECTIONS: { id: Section; label: string; icon: string; tabs: Tab[] }[] = [
   { id: 'hoje', label: 'Hoje', icon: TODAY_ICON, tabs: ['hoje', 'lancamentos'] },
-  { id: 'mes', label: 'Mês', icon: PLAN_ICON, tabs: ['plano', 'contas', 'renda', 'fechamento', 'guardado', 'metas', 'orcamentos', 'projecao', 'area'] },
+  { id: 'mes', label: 'Mês', icon: PLAN_ICON, tabs: ['plano', 'contas', 'renda', 'fechamento', 'guardado', 'projecao', 'area'] },
   { id: 'analise', label: 'Análise', icon: EXPLORE_ICON, tabs: ['resumo', 'parcelas', 'assinaturas', 'transacoes', 'inicio', 'explorar', 'ano', 'saldo', 'carro', 'aba'] },
-  { id: 'ajustes', label: 'Ajustes', icon: GEAR_ICON, tabs: ['familia', 'areas', 'regras', 'historico', 'assistente', 'setup'] },
+  { id: 'ajustes', label: 'Ajustes', icon: GEAR_ICON, tabs: ['familia', 'areas', 'orcamentos', 'regras', 'historico', 'assistente', 'setup'] },
 ];
 /** nome curto na barra de baixo do celular */
 const SHORT_SECTION: Record<Section, string> = { hoje: 'Hoje', mes: 'Mês', analise: 'Análise', ajustes: 'Ajustes' };
@@ -316,7 +316,7 @@ const sectionOf = (t: Tab): Section => SECTIONS.find((s) => s.tabs.includes(t))?
 const lastInSection: Partial<Record<Section, Tab>> = {};
 
 /** Telas que a pessoa pode tirar do menu (Configurações → Telas do menu). O carro só aparece se existe ou não foi escondido. */
-const OPTIONAL_TABS: Tab[] = ['saldo', 'guardado', 'carro', 'familia', 'lancamentos', 'ano', 'explorar', 'projecao', 'inicio', 'orcamentos', 'metas', 'assistente'];
+const OPTIONAL_TABS: Tab[] = ['saldo', 'guardado', 'carro', 'familia', 'lancamentos', 'ano', 'explorar', 'projecao', 'inicio', 'orcamentos', 'assistente'];
 function tabHidden(t: Tab): boolean {
   if (t === tab) return false;
   if (t === 'carro' && (data.cars ?? []).length) return false;
@@ -355,6 +355,7 @@ function render(): void {
     (document.getElementById('vault-pass') as HTMLInputElement | null)?.focus();
     return;
   }
+  if (tab === 'metas') tab = 'guardado'; // Objetivos agora fica dentro de Guardado
   const st = selected();
   if (st && st.id !== selectedId) selectedId = st.id;
   current = st ? analyze(st, { data }) : null;
@@ -384,10 +385,10 @@ function render(): void {
     sec === 'hoje'
       ? `${navItem('hoje')}${navItem('lancamentos')}`
       : sec === 'mes'
-        ? `${navItem('plano')}${navItem('contas')}${navItem('renda')}${navItem('fechamento')}${navItem('guardado')}${navItem('metas')}${navItem('orcamentos')}${navItem('projecao')}`
+        ? `${navItem('plano')}${navItem('contas')}${navItem('renda')}${navItem('fechamento')}${navItem('guardado')}${navItem('projecao')}`
         : sec === 'analise'
           ? `${navItem('inicio')}${docNav}${navItem('explorar')}${navItem('ano')}${navItem('saldo')}${navItem('carro')}${trackNav(data, tab)}`
-          : `${navItem('familia')}${navItem('areas')}${navItem('regras')}${navItem('historico')}${navItem('assistente')}${navItem('setup')}`;
+          : `${navItem('familia')}${navItem('areas')}${navItem('orcamentos')}${navItem('regras')}${navItem('historico')}${navItem('assistente')}${navItem('setup')}`;
   // menu no topo: marca, as 5 seções e as ações numa linha; as telas da seção aberta na linha de baixo
   const secLabel = SECTIONS.find((x) => x.id === sec)?.label ?? '';
   const tabBtns = SECTIONS.map((x) => `<button class="tab-btn" data-action="section" data-value="${x.id}" aria-current="${x.id === sec ? 'page' : 'false'}">${x.icon}<span>${SHORT_SECTION[x.id]}</span></button>`);
@@ -461,13 +462,12 @@ function renderTab(st: Statement | undefined): string {
   if (tab === 'renda') return renderIncome(host);
   if (tab === 'contas') return renderBills(host);
   if (tab === 'plano') return renderPlan(host);
-  if (tab === 'guardado') return renderSavings(host);
+  if (tab === 'guardado') return renderSavings(host).replace(/<\/div>\s*$/, `${renderGoals(host, true)}</div>`);
   if (tab === 'areas') return renderAreas(host);
   if (tab === 'area') return renderAreaDetail(host);
   if (tab === 'regras') return renderRules();
   if (tab === 'orcamentos') return renderBudgets();
   if (tab === 'lancamentos') return renderEntries(host);
-  if (tab === 'metas') return renderGoals(host);
   if (tab === 'familia') return renderFamily(host);
   if (tab === 'inicio' && monthSel) return renderHome();
   if (tab === 'projecao') return st ? renderProjection() : emptyState();
@@ -618,7 +618,7 @@ function renderHome(): string {
   ].filter(Boolean);
 
   const budgetCard = hasBudget
-    ? `<section class="card"><header><h2>Orçamentos</h2><button class="btn small" data-action="tab" data-value="orcamentos">Editar</button></header>
+    ? `<section class="card"><header><h2>Limites por categoria</h2><button class="btn small" data-action="tab" data-value="orcamentos">Editar</button></header>
         <div class="budget-list">${bs.rows.map((r) => budgetRowHtml(r, incompleteMonth, !hasPeriod(data, monthSel!))).join('')}</div>
         ${bs.unbudgeted.length ? `<p class="note">Fora do orçamento: ${brl(bs.unbudgeted.reduce((s, b) => s + b.value, 0))} em ${plural(bs.unbudgeted.length, 'categoria')} (${esc(bs.unbudgeted.slice(0, 3).map((b) => b.label).join(', '))}${bs.unbudgeted.length > 3 ? '…' : ''}).</p>` : ''}
       </section>`
@@ -681,7 +681,6 @@ function renderHome(): string {
   <div class="stack">
     <div class="grid hero-row">${hero}<div class="grid kpis">${kpis.join('')}</div></div>
     <div class="grid home">
-      ${homeQuickCard(host)}
       ${budgetCard}
       ${evoCard}
       ${catCard}
@@ -800,7 +799,7 @@ function renderBudgets(): string {
     .join('');
 
   const unb = bs.unbudgeted.reduce((s, b) => s + b.value, 0);
-  return `<div class="page-head"><div><h1>Orçamentos</h1><div class="meta">Limite em R$ por categoria (ex.: Delivery até R$ 300), para quem quer um controle mais fino. O limite principal da casa é a meta de cada área em % da renda, em Áreas e metas. O uso é calculado com a fatura e o extrato do mês${monthSel ? ` (${monthLabel(monthSel)})` : ''}.</div></div>
+  return `<div class="page-head"><div><h1>Limites por categoria</h1><div class="meta">Limite em R$ por categoria (ex.: Delivery até R$ 300), para quem quer um controle mais fino. O limite principal da casa é a meta de cada área em % da renda, em Áreas e metas. O uso é calculado com a fatura e o extrato do mês${monthSel ? ` (${monthLabel(monthSel)})` : ''}.</div></div>
     <div class="head-actions">${monthPicker()}<button class="btn" data-action="budget-suggest" title="Preenche as categorias sem limite com a média arredondada">Sugerir pela média</button>${Object.keys(budgets).length ? '<button class="btn danger" data-action="budget-clear">Limpar</button>' : ''}</div></div>
   <div class="stack">
     ${monthSel && !hasPeriod(data, monthSel) ? `<div class="callout warn"><span class="ico">●</span><span>Não há fatura nem extrato de ${monthLabel(monthSel)}: o gasto deste mês não aparece, então o uso dos limites aparece menor do que é.</span></div>` : ''}
@@ -1287,12 +1286,13 @@ function renderHistory(): string {
     .join('');
   return `<div class="page-head"><div><h1>Arquivos importados</h1><div class="meta">${plural(data.statements.length, 'documento importado', 'documentos importados')}</div></div>${toggle}</div>
   <div class="stack">
+    <section class="card"><header><h2>Documentos importados</h2></header>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Documento</th><th>Arquivo</th><th class="num">Lançamentos</th><th class="num">Gasto</th><th></th></tr></thead><tbody>${docs}</tbody></table></div></section>
+    <details class="how"><summary>Comparar os documentos (gasto e categorias de cada um)</summary>
     ${card(histKind === 'fatura' ? 'Gasto por fatura' : 'Gasto por extrato', chart)}
     <section class="card"><header><h2>Categorias mês a mês</h2><span class="sub">▲▼ variação em relação ao anterior</span></header>
       <div class="table-wrap"><table class="data"><thead><tr><th>Categoria</th>${catHead}</tr></thead><tbody>${catRows}</tbody>
-      <tfoot><tr><td>Total</td>${totals}</tr></tfoot></table></div></section>
-    <section class="card"><header><h2>Documentos importados</h2></header>
-      <div class="table-wrap"><table class="data"><thead><tr><th>Documento</th><th>Arquivo</th><th class="num">Lançamentos</th><th class="num">Gasto</th><th></th></tr></thead><tbody>${docs}</tbody></table></div></section>
+      <tfoot><tr><td>Total</td>${totals}</tr></tfoot></table></div></section></details>
   </div>`;
 }
 

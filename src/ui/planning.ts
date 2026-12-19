@@ -326,7 +326,7 @@ export function renderEntries(host: PlanHost): string {
         <tfoot><tr><td colspan="4">${plural(list.length, 'lançamento')}${list.length !== counted.length ? ` · ${list.length - counted.length} já no documento importado` : ''}</td><td class="num">${brl(spent - inc)}</td></tr></tfoot>
       </table></div>`
     : `<p class="muted">${all.length ? `Nada anotado em ${month ? monthLabel(month) : 'este mês'}.` : 'Nenhum lançamento manual ainda.'}</p>`;
-  return `<div class="page-head"><div><h1>Anotar gastos</h1><div class="meta">Anote gastos em dinheiro, de outros bancos ou que ainda não chegaram na fatura. Quando o extrato ou a fatura trouxer o mesmo valor (até 6 dias depois), o app junta os dois — não conta duas vezes.</div></div>${host.monthPicker()}</div>
+  return `<div class="page-head"><div><h1>Anotados</h1><div class="meta">Tudo o que foi anotado no mês, para conferir e corrigir. Anote gastos em dinheiro, de outros bancos ou que ainda não chegaram na fatura. Quando o extrato ou a fatura trouxer o mesmo valor (até 6 dias depois), o app junta os dois — não conta duas vezes.</div></div>${host.monthPicker()}</div>
   <div class="stack">
     <section class="card"><header><h2>Anotar</h2><span class="sub">Enter para salvar · atalho: tecla N em qualquer tela</span></header>${quickForm(host, true)}</section>
     <section class="card"><header><h2>${month ? monthLabel(month) : 'Lançamentos'}</h2><span class="sub">${spent ? `gastos ${brl(spent)}` : ''}${inc ? ` · entradas ${brl(inc)}` : ''}</span></header>${table}</section>
@@ -378,7 +378,8 @@ function goalCard(g: Goal, period: string, leftover: number | undefined): string
   </section>`;
 }
 
-export function renderGoals(host: PlanHost): string {
+/** Objetivos (viagem, reforma…). `inside`: só o conteúdo, para ficar dentro da tela Guardado. */
+export function renderGoals(host: PlanHost, inside = false): string {
   const data = host.data();
   const goals = data.goals ?? [];
   const period = periodOf(today());
@@ -400,6 +401,9 @@ export function renderGoals(host: PlanHost): string {
       </div>`
     : '';
   const form = ui.newGoal || !goals.length ? `<section class="card"><header><h2>Nova meta</h2></header>${goalForm()}</section>` : '';
+  if (inside)
+    return `<section class="card"><header><h2>Objetivos</h2><span class="sub">viagem, troca do carro, reforma: quanto juntar e até quando</span>${goals.length && !ui.newGoal ? '<button class="btn small primary" data-action="g-new">Nova meta</button>' : ''}</header><p class="muted small">O app calcula quanto guardar por mês para cada objetivo, além da reserva acima.</p></section>
+    ${kpis}${form}${goals.length ? `<div class="grid goals">${goals.map((g) => goalCard(g, period, leftover)).join('')}</div>` : ''}`;
   return `<div class="page-head"><div><h1>Objetivos</h1><div class="meta">Objetivos com nome e prazo (viagem, troca do carro, reforma): quanto juntar e até quando. O app calcula quanto guardar por mês para cada um. Para a reserva da casa e quanto guardar por mês em % da renda, use Guardado; para limites de gasto, Áreas e metas.</div></div>
     <div class="head-actions">${goals.length && !ui.newGoal ? '<button class="btn primary" data-action="g-new">Nova meta</button>' : ''}</div></div>
   <div class="stack">

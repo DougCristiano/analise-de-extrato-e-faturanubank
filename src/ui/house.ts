@@ -826,7 +826,7 @@ export function renderClose(host: HouseHost): string {
 export function renderFamilyMoney(host: HouseHost): string {
   const data = host.data();
   const month = host.month();
-  const head = `<div class="page-head"><div><h1>Saldo família</h1><div class="meta">O extrato da conta da casa: quem colocou dinheiro, para onde saiu e se o saldo cobre a fatura e as contas.</div></div>${month ? host.monthPicker() : ''}</div>`;
+  const head = `<div class="page-head"><div><h1>Entradas e saídas da conta</h1><div class="meta">O extrato da conta da casa: quem colocou dinheiro, para onde saiu e se o saldo cobre a fatura e as contas. Quanto precisa ficar no saldo hoje está no card Saldo família, no Hoje.</div></div>${month ? host.monthPicker() : ''}</div>`;
   const card = month ? familyCard(data, month) : '';
   return `${head}<div class="stack">${card || `<section class="card"><p class="muted">Importe o extrato da conta da casa (OFX ou PDF do Nubank) para ver quem colocou dinheiro no saldo e para onde ele saiu.</p><p><button class="btn primary" data-action="import">Importar extrato</button></p></section>`}</div>`;
 }
@@ -1048,7 +1048,7 @@ export function renderSavings(host: HouseHost): string {
   const house = houseOf(data);
   const r = reserveView(data, rules(data));
   const res = house.reserve ?? emptyReserve();
-  const head = `<div class="page-head"><div><h1>Guardado</h1><div class="meta">Quanto a casa guardou em cada mês e o saldo acumulado da reserva.</div></div></div>`;
+  const head = `<div class="page-head"><div><h1>Guardado e objetivos</h1><div class="meta">Quanto a casa guardou em cada mês, o saldo da reserva e os objetivos com prazo (viagem, reforma…).</div></div></div>`;
   const status = r.goal
     ? r.reachedAt
       ? callout('good', `<b>Meta batida</b> em ${monthLabel(r.reachedAt)}: a reserva tem ${brl(r.balance)} de ${brl(r.goal)}.`)
