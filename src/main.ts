@@ -12,7 +12,7 @@ import { anomalies } from './core/anomalies.ts';
 import { allCategories, resetAssistant, ASSISTANT_ICON, assistantAction, assistantChange, assistantInput, assistantKeydown, renderAssistant, type Host } from './ui/assistant.ts';
 import { esc, installTooltip, toast } from './ui/dom.ts';
 import { AREAS_ICON, BILLS_ICON, CASH_TABS, docSplitCard, HOUSE_ICON, houseAction, houseChange, houseInput, houseMoneyConfig, INCOME_ICON, PLAN_ICON, renderAreaDetail, renderAreas, renderBills, renderHouse, renderIncome, renderClose, renderFamilyMoney, renderPlan, renderSavings, SAVE_ICON, today, type HouseHost } from './ui/house.ts';
-import { PLUS_ICON, renderToday, TODAY_ICON, snoozeAsk } from './ui/today.ts';
+import { PLUS_ICON, renderToday, TODAY_ICON, snoozeAsk, rememberFold } from './ui/today.ts';
 import { renderYear, YEAR_ICON, yearAction, yearChange } from './ui/year.ts';
 import { dataFileCard, fileAction, type FileHost, fileForget, noteLocalSave, primeLocal, startDataFile, storageBanner } from './ui/datafile.ts';
 import { houseOf } from './core/house.ts';
@@ -1727,6 +1727,16 @@ app.addEventListener('keydown', (e) => {
     el.click();
   }
 });
+
+// blocos recolhidos do Hoje: lembra quais a pessoa deixou abertos
+app.addEventListener(
+  'toggle',
+  (e) => {
+    const d = e.target as HTMLDetailsElement;
+    if (d instanceof HTMLDetailsElement && d.dataset.fold) rememberFold(d.dataset.fold, d.open);
+  },
+  true,
+);
 
 app.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement | HTMLSelectElement;

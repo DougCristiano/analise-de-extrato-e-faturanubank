@@ -292,25 +292,64 @@ function askCard(data: AppData, today: string): string {
   </section>`;
 }
 
+/** Bloco recolhido do Hoje: o título e o número principal; o resto abre com um toque (e fica aberto da próxima vez). */
+const FOLD_KEY = 'raiox:hoje:abertos';
+function openFolds(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]') as string[]);
+  } catch {
+    return new Set();
+  }
+}
+/** Lembra quais blocos do Hoje a pessoa deixou abertos. */
+export function rememberFold(key: string, open: boolean): void {
+  const s = openFolds();
+  if (open) s.add(key);
+  else s.delete(key);
+  try {
+    localStorage.setItem(FOLD_KEY, JSON.stringify([...s]));
+  } catch {
+    /* sem armazenamento */
+  }
+}
+function hjFold(key: string, title: string, sub: string, html: string, opened: Set<string>): string {
+  if (!html) return '';
+  return `<details class="fold hj-fold" data-fold="${key}"${opened.has(key) ? ' open' : ''}><summary><span class="fold-t">${title}</span><span class="fold-s">${sub}</span></summary><div class="fold-body">${html}</div></details>`;
+}
+
 export function renderToday(host: HouseHost & PlanHost, today: string): string {
   const data = host.data();
   const now = new Date(`${today}T12:00:00`);
   const real = new Date();
   const dateLine = `${WEEKDAYS[now.getDay()]}, ${now.getDate()} de ${MONTHS[now.getMonth()]}`;
+  const rules = parseRules(data.rulesText).rules;
+  const opened = openFolds();
+  // o essencial fica aberto: quanto ainda dá no cartão, anotar e as contas que vencem; o resto recolhido, com o número principal à vista
+  const pc = pace(data, today, rules);
+  const paceSub = pc && pc.basisDays >= 7 ? `amanhã ~ ${brl(pc.tomorrow.value)} · o mês ~ ${brl(pc.projected)}` : '';
+  const k = keepInBalance(data, today);
+  const keepSub = k.lines.length ? (k.have ? (k.have.value - k.need >= 0 ? `sobram ${brl(k.have.value - k.need)}` : `faltam ${brl(k.need - k.have.value)}`) : `precisa ficar ${brl(k.need)}`) : '';
+  const sd = salaryDay(data, today.slice(0, 7), today, rules);
+  const sdDone = sd.steps.filter((x) => x.ok).length;
+  const sdNext = sd.steps.find((x) => !x.ok);
+  const salary = sdNext ? salaryCard(data, today) : '';
+  const recent = recentCard(data, today);
   return `<div class="page-head hj-head"><div><div class="hj-hello">${greeting(real)}</div><h1>${dateLine}</h1></div></div>
   <div class="hj-grid">
     <div class="hj-col">
       ${heroCard(data, today)}
       <section class="card hj-quick"><header><h2>Anotar um gasto ou entrada</h2></header>${quickForm(host, false)}</section>
-      ${paceCard(data, today)}
     </div>
     <div class="hj-col">
       ${billsCard(data, today)}
-      ${askCard(data, today)}
       ${closeCard(data, today)}
-      ${keepCard(data, today)}
-      ${salaryCard(data, today)}
-      ${recentCard(data, today)}
+      ${askCard(data, today)}
+      <div class="folds">
+        ${hjFold('ritmo', 'Ritmo do mês', paceSub, paceSub ? paceCard(data, today) : '', opened)}
+        ${hjFold('saldo', 'Saldo família', keepSub, keepCard(data, today), opened)}
+        ${hjFold('salario', 'Dia do salário', sdNext ? `${sdDone} de ${sd.steps.length} · próximo: ${esc(sdNext.label)}` : '', salary, opened)}
+        ${hjFold('recentes', 'Últimos gastos', '', recent, opened)}
+      </div>
     </div>
   </div>`;
 }

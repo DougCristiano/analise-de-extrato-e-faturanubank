@@ -2,6 +2,7 @@
 
 ## Em desenvolvimento — gestão da casa
 
+- **Hoje mais curto** (de ~3.200 px para ~1.500 px no celular): ficam abertos só o cartão (“ainda dá para gastar”), anotar, as contas que vencem, o lembrete de fechar o mês e a pergunta rápida. Ritmo do mês, Saldo família, Dia do salário e Últimos gastos viraram blocos recolhidos que mostram o número principal no título (ex.: “amanhã ~ R$ 51 · o mês ~ R$ 5.928”, “precisa ficar R$ 4.800”) e abrem com um toque; o app lembra quais você deixou abertos. Dia do salário só aparece quando ainda há passo a fazer.
 - Correções da 2ª rodada de testes:
   - **Configuração**: um toque em “+ Pessoa” basta; o primeiro campo de renda vem vazio (“Salário” só como dica); ao terminar, os documentos sem dono ficam com quem é dono do cartão e da conta da casa (antes ficavam “sem pessoa definida”); a aba Pets começa no mês mais antigo importado.
   - **Dia a dia**: “Paguei” mostra um aviso com **Desfazer**; anotar num mês já fechado avisa na hora; o app sempre abre no mês de hoje; entradas aparecem com “+” em Anotados; no formulário completo, sem categoria escolhida, a categoria vem da descrição (“uber” → Transporte), e “pão” é Mercado; “num domingo”/“num sábado”.
